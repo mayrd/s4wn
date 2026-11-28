@@ -2,21 +2,33 @@
  * S4WN v2 — RTS Camera Controller
  *
  * Classic isometric ArcRotateCamera with smooth WASD/Arrow panning,
- * Q/E rotation, wheel zoom, and strict map-bounds clamping.
+ * right-mouse-button drag panning, middle-mouse/Q/E rotation,
+ * wheel zoom, and strict map-bounds clamping.
  */
 
 import { Scene, ArcRotateCamera, Vector3 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
+import { clampCameraXZ, computeKeyboardPan, computeScreenDragPan } from '../game/CameraMath';
+
+const RIGHT_DRAG_THRESHOLD_PX = 5;
 
 export class CameraController {
   public readonly camera: ArcRotateCamera;
   private keys = new Set<string>();
+  private rightDragStart: { x: number; y: number } | null = null;
+  private rightDragLast: { x: number; y: number } | null = null;
+  private isRightDragging = false;
+
   private onKeyDown: (e: KeyboardEvent) => void;
   private onKeyUp: (e: KeyboardEvent) => void;
+  private onPointerDown: (e: PointerEvent) => void;
+  private onPointerMove: (e: PointerEvent) => void;
+  private onPointerUp: (e: PointerEvent) => void;
+  private onWindowBlur: () => void;
 
   constructor(
     scene: Scene,
-    canvas: HTMLCanvasElement,
+    private canvas: HTMLCanvasElement,
     private map: GameMap,
     startX: number,
     startZ: number,
@@ -32,7 +44,8 @@ export class CameraController {
     this.camera.attachControl(canvas, true);
     // Disable default arrow-key camera orbit so arrows pan the RTS camera cleanly
     this.camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput');
-    // Restrict pointer orbit to middle-mouse drag so left-drag is reserved for RTS box-select
+    // Restrict Babylon pointer orbit to middle-mouse drag so left-drag is RTS box-select
+    // and right-drag is custom ground-plane RTS camera panning.
     const pointers = this.camera.inputs.attached.pointers as { buttons?: number[] } | undefined;
     if (pointers) {
       pointers.buttons = [1];
@@ -42,7 +55,7 @@ export class CameraController {
     this.camera.lowerBetaLimit = 0.32;
     this.camera.upperBetaLimit = 1.25;
     this.camera.wheelPrecision = 10;
-    this.camera.panningSensibility = 0; // Use WASD/arrows + middle-drag or minimap
+    this.camera.panningSensibility = 0; // Custom ground-plane pan via right-drag & WASD/arrows
     scene.activeCamera = this.camera;
 
     this.onKeyDown = (e: KeyboardEvent) => {
@@ -51,8 +64,74 @@ export class CameraController {
     this.onKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.code);
     };
+
+    this.onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 2) return;
+      this.rightDragStart = { x: e.clientX, y: e.clientY };
+      this.rightDragLast = { x: e.clientX, y: e.clientY };
+      this.isRightDragging = false;
+    };
+
+    this.onPointerMove = (e: PointerEvent) => {
+      if (!this.rightDragLast || !this.rightDragStart) return;
+      // If the right mouse button is no longer pressed (e.g., released outside window), stop dragging
+      if ((e.buttons & 2) === 0) {
+        this.endRightDrag();
+        return;
+      }
+
+      if (!this.isRightDragging) {
+        const totalDist = Math.hypot(e.clientX - this.rightDragStart.x, e.clientY - this.rightDragStart.y);
+        if (totalDist < RIGHT_DRAG_THRESHOLD_PX) return;
+        this.isRightDragging = true;
+        this.canvas.style.cursor = 'grabbing';
+      }
+
+      const dx = e.clientX - this.rightDragLast.x;
+      const dy = e.clientY - this.rightDragLast.y;
+      this.rightDragLast = { x: e.clientX, y: e.clientY };
+
+      const target = this.camera.target;
+      const next = computeScreenDragPan(
+        target.x,
+        target.z,
+        this.camera.alpha,
+        this.camera.radius,
+        dx,
+        dy,
+        this.map.width,
+        this.map.height,
+      );
+      this.camera.setTarget(new Vector3(next.x, this.map.getHeightAt(next.x, next.z), next.z));
+    };
+
+    this.onPointerUp = (e: PointerEvent) => {
+      if (e.button === 2) {
+        this.endRightDrag();
+      }
+    };
+
+    this.onWindowBlur = () => {
+      this.keys.clear();
+      this.endRightDrag();
+    };
+
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('blur', this.onWindowBlur);
+  }
+
+  private endRightDrag(): void {
+    this.rightDragStart = null;
+    this.rightDragLast = null;
+    if (this.isRightDragging) {
+      this.isRightDragging = false;
+      this.canvas.style.cursor = '';
+    }
   }
 
   update(dt: number): void {
@@ -69,23 +148,24 @@ export class CameraController {
     if (this.keys.has('KeyE')) this.camera.alpha += 1.4 * dt;
 
     if (forward !== 0 || right !== 0) {
-      // Project camera forward/right onto the XZ plane
-      const fx = -Math.cos(this.camera.alpha);
-      const fz = -Math.sin(this.camera.alpha);
-      const rx = -fz;
-      const rz = fx;
-
       const target = this.camera.target;
-      const nx = Math.max(4, Math.min(this.map.width - 5, target.x + (fx * forward + rx * right) * speed));
-      const nz = Math.max(4, Math.min(this.map.height - 5, target.z + (fz * forward + rz * right) * speed));
-      this.camera.setTarget(new Vector3(nx, this.map.getHeightAt(nx, nz), nz));
+      const next = computeKeyboardPan(
+        target.x,
+        target.z,
+        this.camera.alpha,
+        forward,
+        right,
+        speed,
+        this.map.width,
+        this.map.height,
+      );
+      this.camera.setTarget(new Vector3(next.x, this.map.getHeightAt(next.x, next.z), next.z));
     }
   }
 
   focusOn(x: number, z: number): void {
-    const cx = Math.max(4, Math.min(this.map.width - 5, x));
-    const cz = Math.max(4, Math.min(this.map.height - 5, z));
-    this.camera.setTarget(new Vector3(cx, this.map.getHeightAt(cx, cz), cz));
+    const clamped = clampCameraXZ(x, z, this.map.width, this.map.height);
+    this.camera.setTarget(new Vector3(clamped.x, this.map.getHeightAt(clamped.x, clamped.z), clamped.z));
   }
 
   getTargetXZ(): { x: number; z: number } {
@@ -93,8 +173,14 @@ export class CameraController {
   }
 
   dispose(): void {
+    this.endRightDrag();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('blur', this.onWindowBlur);
     this.camera.dispose();
   }
 }
