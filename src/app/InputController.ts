@@ -390,6 +390,21 @@ export class InputController {
       return;
     }
     building.ownerId = PLAYER_ID;
+
+    // Spawn the already-paid construction crates beside the player's Castle/StorageYard
+    // so carriers can physically haul them to the new construction site.
+    const supplyHub =
+      this.gameLoop.economy.getCompleteBuildings().find(
+        b => b.ownerId === PLAYER_ID && (b.kind === BuildingType.StorageYard || b.kind === BuildingType.Castle),
+      ) ?? building;
+    const supplyX = Math.max(1, Math.min(this.gameLoop.map.width - 2, supplyHub.x - 1));
+    const supplyY = Math.max(1, Math.min(this.gameLoop.map.height - 2, supplyHub.y - 1));
+    for (const c of buildCost(kind)) {
+      for (let i = 0; i < c.amount; i++) {
+        this.gameLoop.economy.logistics.spawnItem(c.resource, supplyX, supplyY);
+      }
+    }
+
     this.gameLoop.constructionManager.registerSite(
       building.index,
       kind,

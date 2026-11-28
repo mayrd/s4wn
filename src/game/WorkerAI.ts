@@ -37,9 +37,9 @@ export class WorkerAI {
   logisticsTick(): void {
     // 1. Process active carriers (either moving to pick up an item or moving to deliver it)
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (unit.kind !== UnitKind.Settler) continue;
-      // If they are assigned to a building, they are handled by processWorkerTasks, not global logistics
-      if (unit.assignedBuilding !== null) continue;
+      if (unit.kind !== UnitKind.Settler && unit.kind !== UnitKind.Worker) continue;
+      // Skip units assigned to a building or active construction role (digger/builder)
+      if (unit.assignedBuilding !== null || unit.constructionRole !== null) continue;
 
       // Case A: Moving to pick up an item
       if (unit.logisticsTargetItemId !== null) {
@@ -56,11 +56,10 @@ export class WorkerAI {
 
         const dist = Math.sqrt((unit.x - item.x) ** 2 + (unit.y - item.y) ** 2);
         if (dist < 1.5) {
-          // Pick up item
+          // Pick up item and immediately transition to delivery in Case B below
           this.economy.logistics.removeItem(item.id);
           unit.carrying = { resource: item.type, amount: 1 };
           unit.logisticsTargetItemId = null;
-          unit.state = UnitState.Idle; // Let next tick start the journey or handle below
           unit.path = null;
         } else {
           // Continue moving/pathfinding to item
@@ -116,11 +115,13 @@ export class WorkerAI {
       }
     }
 
-    // 2. Assign idle carriers to unmatched demands
+    // 2. Assign idle carriers to unmatched demands belonging to the SAME owner
     const idleCarriers = this.unitManager.getAliveUnits().filter(
-      u => u.kind === UnitKind.Settler &&
+      u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
            u.assignedBuilding === null &&
+           u.constructionRole === null &&
            u.logisticsTargetItemId === null &&
+           u.logisticsTargetBuildingIndex === null &&
            u.carrying === null &&
            u.isIdle()
     );
@@ -128,8 +129,11 @@ export class WorkerAI {
     if (idleCarriers.length === 0) return;
 
     for (const carrier of idleCarriers) {
-      const match = this.economy.logistics.matchDemand();
-      if (!match) break; // No more matched demands
+      const match = this.economy.logistics.matchDemand((d) => {
+        const b = this.economy.getBuilding(d.buildingIndex);
+        return b !== undefined && b.ownerId === carrier.ownerId;
+      });
+      if (!match) continue; // No matching demand for this faction
 
       const { demand, item } = match;
       // Reserve item so another carrier doesn't target it
@@ -245,14 +249,20 @@ export class WorkerAI {
 
   private assignIdleSettlers(): void {
     const idleSettlers = this.unitManager.getAliveUnits().filter(
-      u => u.kind === UnitKind.Settler && u.isIdle() && u.assignedBuilding === null
+      u => u.kind === UnitKind.Settler &&
+           u.isIdle() &&
+           u.assignedBuilding === null &&
+           u.constructionRole === null &&
+           u.carrying === null &&
+           u.logisticsTargetItemId === null &&
+           u.logisticsTargetBuildingIndex === null
     );
 
     if (idleSettlers.length === 0) return;
 
-    // Find buildings that need settlers
+    // Find buildings belonging to the SAME owner that need settlers
     for (const settler of idleSettlers) {
-      const building = this.findBuildingNeedingSettler();
+      const building = this.findBuildingNeedingSettler(settler.ownerId);
       if (building) {
         building.assignedSettlers.push(settler.id);
         settler.assignTo(building.index);
@@ -260,8 +270,9 @@ export class WorkerAI {
     }
   }
 
-  private findBuildingNeedingSettler(): BuildingData | undefined {
+  private findBuildingNeedingSettler(ownerId: number): BuildingData | undefined {
     for (const building of this.economy.getCompleteBuildings()) {
+      if (building.ownerId !== ownerId) continue;
       if (!requiresSettler(building.kind)) continue;
       if (building.assignedSettlers.length >= building.maxSettlers) continue;
       if (building.destructionTimer !== null) continue;

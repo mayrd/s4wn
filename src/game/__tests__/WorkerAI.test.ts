@@ -33,6 +33,7 @@ describe('WorkerAI — idle settler assignment', () => {
     expect(woodcutter.constructionProgress).toBeCloseTo(1.0);
 
     const settler = um.spawnUnit(UnitKind.Settler, 0, 0);
+    settler.ownerId = 1;
     const ai = new WorkerAI(economy, um, map);
     ai.tick();
 
@@ -142,8 +143,9 @@ describe('WorkerAI — Logistics Carrier AI', () => {
     const economy = new Economy();
     const um = new UnitManager();
 
-    // Spawn a free settler (carrier)
+    // Spawn a free settler (carrier) belonging to owner 1
     const carrier = um.spawnUnit(UnitKind.Settler, 2, 2);
+    carrier.ownerId = 1;
 
     // Place a building that has demands (e.g., Sawmill needs Wood)
     const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 10, 10, map, 1)!;
@@ -196,5 +198,59 @@ describe('WorkerAI — Logistics Carrier AI', () => {
     expect(carrier.carrying).toBeNull();
     expect(carrier.logisticsTargetBuildingIndex).toBeNull();
     expect(carrier.state).toBe(UnitState.Idle);
+  });
+
+  test('player settlers are never assigned to enemy buildings or enemy logistics demands', () => {
+    const map = makeOpenMap(20, 20, 2);
+    const economy = new Economy();
+    const um = new UnitManager();
+
+    // Enemy (ownerId = 2) completed Woodcutter
+    const enemyWoodcutter = economy.tryPlaceBuilding(BuildingType.Woodcutter, 15, 15, map, 2)!;
+    for (let i = 0; i < 25; i++) economy.tick(1.0);
+    expect(enemyWoodcutter.constructionProgress).toBeCloseTo(1.0);
+
+    // Enemy demand registered
+    economy.logistics.registerDemand(enemyWoodcutter.index, ResourceType.Planks, 2, 15, 15);
+    economy.logistics.spawnItem(ResourceType.Planks, 3, 3);
+
+    // Player 1 settler
+    const playerSettler = um.spawnUnit(UnitKind.Settler, 2, 2);
+    playerSettler.ownerId = 1;
+
+    const ai = new WorkerAI(economy, um, map);
+    ai.tick();
+    ai.logisticsTick();
+
+    expect(playerSettler.assignedBuilding).toBeNull();
+    expect(playerSettler.logisticsTargetItemId).toBeNull();
+    expect(playerSettler.logisticsTargetBuildingIndex).toBeNull();
+    expect(enemyWoodcutter.assignedSettlers).not.toContain(playerSettler.id);
+  });
+
+  test('assignIdleSettlers does not hijack carriers holding resources or construction workers', () => {
+    const map = makeOpenMap(20, 20, 1);
+    const economy = new Economy();
+    const um = new UnitManager();
+
+    const woodcutter = economy.tryPlaceBuilding(BuildingType.Woodcutter, 10, 10, map, 1)!;
+    for (let i = 0; i < 25; i++) economy.tick(1.0);
+
+    const carrier = um.spawnUnit(UnitKind.Settler, 4, 4);
+    carrier.ownerId = 1;
+    carrier.carrying = { resource: ResourceType.Planks, amount: 1 };
+    carrier.logisticsTargetBuildingIndex = 99;
+
+    const builder = um.spawnUnit(UnitKind.Settler, 5, 5);
+    builder.ownerId = 1;
+    builder.constructionRole = 'builder';
+    builder.constructionTargetSite = 99;
+
+    const ai = new WorkerAI(economy, um, map);
+    ai.tick();
+
+    expect(carrier.assignedBuilding).toBeNull();
+    expect(builder.assignedBuilding).toBeNull();
+    expect(woodcutter.assignedSettlers).toHaveLength(0);
   });
 });
