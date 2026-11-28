@@ -37,11 +37,11 @@ export class CameraController {
     if (pointers) {
       pointers.buttons = [1];
     }
-    this.camera.lowerRadiusLimit = 12;
+    this.camera.lowerRadiusLimit = 6;
     this.camera.upperRadiusLimit = 85;
-    this.camera.lowerBetaLimit = 0.35;
-    this.camera.upperBetaLimit = 1.15;
-    this.camera.wheelPrecision = 8;
+    this.camera.lowerBetaLimit = 0.32;
+    this.camera.upperBetaLimit = 1.25;
+    this.camera.wheelPrecision = 10;
     this.camera.panningSensibility = 0; // Use WASD/arrows + middle-drag or minimap
     scene.activeCamera = this.camera;
 
