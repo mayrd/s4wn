@@ -23,6 +23,7 @@ export interface InputCallbacks {
   onPlacingChanged: (kind: BuildingType | null) => void;
   onHoverTile: (tile: { x: number; y: number; terrain: string; owner: number; elev: number } | null) => void;
   onStatus: (msg: string) => void;
+  onOrderPulse?: (x: number, z: number, isAttack: boolean) => void;
   onTogglePause: () => void;
   onToggleDebug: () => void;
 }
@@ -260,6 +261,7 @@ export class InputController {
           }
         }
         if (attackers > 0) {
+          this.callbacks.onOrderPulse?.(target.x, target.y, true);
           this.callbacks.onStatus(`Attacking enemy unit #${target.id}`);
           return;
         }
@@ -271,6 +273,7 @@ export class InputController {
       const b = this.gameLoop.economy.getBuilding(meta.entityId);
       if (b && b.ownerId === ENEMY_ID) {
         this.gameLoop.unitManager.moveUnitsTo(ids, b.x, b.y, this.gameLoop.map);
+        this.callbacks.onOrderPulse?.(b.x, b.y, true);
         this.callbacks.onStatus(`Marching on enemy ${buildingName(b.kind)}`);
         return;
       }
@@ -293,6 +296,7 @@ export class InputController {
       }
     }
     if (moved > 0) {
+      this.callbacks.onOrderPulse?.(tile.x, tile.y, false);
       this.callbacks.onStatus(`Moving ${moved} unit${moved > 1 ? 's' : ''} to (${tile.x}, ${tile.y})`);
     }
   }

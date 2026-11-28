@@ -15,6 +15,7 @@ import { TerritoryManager } from './TerritoryManager';
 import { SaveManager } from '../core/SaveManager';
 import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager } from './ConstructionManager';
+import { EnemyAI } from './EnemyAI';
 import { BuildingType } from '../economy/types';
 
 export interface GameState {
@@ -34,6 +35,7 @@ export class GameLoop {
   territoryManager: TerritoryManager;
   workerAI: WorkerAI;
   combatAI: CombatAI;
+  enemyAI: EnemyAI;
   constructionManager: ConstructionManager;
 
   state: GameState = {
@@ -67,6 +69,7 @@ export class GameLoop {
     this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
     this.combatAI = new CombatAI(this.unitManager);
     this.territoryManager = new TerritoryManager(map, this.unitManager, this.economy);
+    this.enemyAI = new EnemyAI(map, this.economy, this.unitManager);
     this.constructionManager = new ConstructionManager();
   }
 
@@ -115,8 +118,9 @@ export class GameLoop {
     this.workerAI.tick();
     this.workerAI.logisticsTick();
 
-    // Combat AI
+    // Combat AI & Enemy Outpost AI
     this.combatAI.tick();
+    this.enemyAI.tick();
 
     // Update territory (only on full ticks for performance)
     if (isFullTick || this.state.showFullMap) {
@@ -227,6 +231,7 @@ export class GameLoop {
     this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
     this.combatAI = new CombatAI(this.unitManager);
     this.territoryManager = new TerritoryManager(this.map, this.unitManager, this.economy);
+    this.enemyAI = new EnemyAI(this.map, this.economy, this.unitManager);
     this.tickAccumulator = 0;
     return true;
   }

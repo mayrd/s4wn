@@ -27,6 +27,7 @@ import { TerritoryRenderer } from '../rendering/TerritoryRenderer';
 import { EnvironmentRenderer } from '../rendering/EnvironmentRenderer';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { UnitRenderer } from '../rendering/UnitRenderer';
+import { EffectsRenderer } from '../rendering/EffectsRenderer';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot } from './GameStore';
@@ -42,6 +43,7 @@ export class GameController {
   private envRenderer: EnvironmentRenderer;
   private buildingRenderer: BuildingRenderer;
   private unitRenderer: UnitRenderer;
+  private effectsRenderer: EffectsRenderer;
   private cameraController: CameraController;
   private inputController: InputController;
 
@@ -105,6 +107,7 @@ export class GameController {
 
     this.buildingRenderer = new BuildingRenderer(this.scene, map);
     this.unitRenderer = new UnitRenderer(this.scene, map);
+    this.effectsRenderer = new EffectsRenderer(this.scene, map);
 
     // Center camera on Player 1 Castle
     const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
@@ -126,14 +129,25 @@ export class GameController {
           this.debugState = { ...this.debugState, hoverTile: tile };
         },
         onStatus: (msg) => this.setStatus(msg),
+        onOrderPulse: (x, z, isAttack) => this.effectsRenderer.spawnOrderPulse(x, z, isAttack),
         onTogglePause: () => this.togglePause(),
         onToggleDebug: () => this.toggleDebug(),
       },
     );
 
-    // Refresh overlays & check building siege damage each simulation tick
+    // Refresh overlays, spawn projectile arcs, & check building siege damage each simulation tick
     this.gameLoop.onTick(() => {
       this.processBuildingSiege();
+      for (const proj of this.gameLoop.enemyAI.recentProjectiles) {
+        this.effectsRenderer.spawnArrow(proj.fromX, proj.fromY, proj.toX, proj.toY);
+      }
+      if (this.gameLoop.state.ticks % 8 === 0) {
+        for (const u of this.gameLoop.unitManager.getAliveUnits()) {
+          if (u.projectileTargetX !== null && u.projectileTargetY !== null) {
+            this.effectsRenderer.spawnArrow(u.x, u.y, u.projectileTargetX, u.projectileTargetY);
+          }
+        }
+      }
       this.territoryRenderer.refresh();
       this.fogRenderer.refresh();
     });
@@ -180,6 +194,7 @@ export class GameController {
 
     this.gameLoop.update(dt);
     this.waterRenderer.update(dt);
+    this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,
@@ -384,6 +399,7 @@ export class GameController {
     window.removeEventListener('resize', this.onResize);
     this.inputController.dispose();
     this.cameraController.dispose();
+    this.effectsRenderer.dispose();
     this.unitRenderer.dispose();
     this.buildingRenderer.dispose();
     this.envRenderer.dispose();
