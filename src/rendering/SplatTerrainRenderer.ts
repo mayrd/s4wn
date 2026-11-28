@@ -256,6 +256,13 @@ export class SplatTerrainRenderer {
     }
   }
 
+  rebuild(): void {
+    const wasWireframe = this.material?.wireframe ?? false;
+    this.dispose();
+    this.build();
+    if (wasWireframe) this.setWireframe(true);
+  }
+
   dispose(): void {
     this.mesh?.dispose();
     this.material?.dispose();

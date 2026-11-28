@@ -25,6 +25,7 @@ export interface InputCallbacks {
   onHoverTile: (tile: { x: number; y: number; terrain: string; owner: number; elev: number } | null) => void;
   onStatus: (msg: string) => void;
   onOrderPulse?: (x: number, z: number, isAttack: boolean) => void;
+  onEditorClick?: (x: number, y: number) => boolean;
   onTogglePause: () => void;
   onToggleDebug: () => void;
 }
@@ -114,6 +115,14 @@ export class InputController {
     }
 
     if (e.button !== 0) return;
+
+    // Left-click in Map Editor mode: paint terrain brush
+    if (this.callbacks.onEditorClick) {
+      const tile = this.pickTerrainTile(px, py);
+      if (tile && this.callbacks.onEditorClick(tile.x, tile.y)) {
+        return;
+      }
+    }
 
     // Left-click in placement mode: try placing building
     if (this.placingKind !== null) {

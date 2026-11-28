@@ -78,6 +78,13 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
         <button class="btn btn-sm" onClick={() => commands.saveGame()}>
           Save
         </button>
+        <button
+          class={`btn btn-sm ${snapshot.editor.open ? 'btn-active' : ''}`}
+          data-testid="btn-editor"
+          onClick={() => commands.toggleEditor()}
+        >
+          Editor
+        </button>
         <button class="btn btn-sm" onClick={() => commands.toggleDebug()}>
           F3
         </button>

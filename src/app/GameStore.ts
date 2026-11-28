@@ -13,8 +13,15 @@ import { TutorialSnapshot } from '../game/TutorialSteps';
 import { ThemeId } from '../game/VisualThemes';
 import { SpellId } from '../game/MagicSystem';
 import { QualityTier } from '../game/GraphicsQuality';
+import { EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { SaveSlotInfo } from '../core/SaveManager';
 import { PlayableNation } from './AssetManifest';
+
+export interface EditorStateSnapshot {
+  open: boolean;
+  tool: EditorTool;
+  radius: BrushRadius;
+}
 
 export type ScreenMode = 'menu' | 'playing';
 export type MapSizeOption = 64 | 80 | 100;
@@ -78,6 +85,7 @@ export interface GameSnapshot {
   hasSave: boolean;
   pauseMenuOpen: boolean;
   saveSlots: Array<SaveSlotInfo | null>;
+  editor: EditorStateSnapshot;
   isPaused: boolean;
   gameSpeed: number;
   gameTime: number;
@@ -104,6 +112,11 @@ export interface GameCommands {
   loadSavedGame: () => void;
   exitToMenu: () => void;
   togglePauseMenu: () => void;
+  toggleEditor: () => void;
+  setEditorTool: (tool: EditorTool) => void;
+  setEditorRadius: (radius: BrushRadius) => void;
+  rebuildNature: () => void;
+  exportMapJson: () => void;
   saveGame: () => void;
   saveSlot: (slot: number) => void;
   loadSlot: (slot: number) => void;
@@ -146,6 +159,7 @@ export class GameStore {
       hasSave,
       pauseMenuOpen: false,
       saveSlots: [null, null, null],
+      editor: { open: false, tool: 'forest', radius: 2 },
       isPaused: false,
       gameSpeed: 1,
       gameTime: 0,
