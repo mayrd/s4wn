@@ -136,26 +136,26 @@ export class EnvironmentRenderer {
             }
           }
 
-          // Dense meadow grass tufts (2-3 tufts per grass tile outside castle courtyards)
-          const tuftCount = nearCastle ? 1 : (r1 > 0.45 ? 3 : 2);
+          // Dense meadow grass tufts (1-2 lush tufts per grass tile outside castle courtyards)
+          const tuftCount = nearCastle ? 1 : (r1 > 0.55 ? 2 : 1);
           for (let k = 0; k < tuftCount; k++) {
             const gx = x + (hash2(x, z, 40 + k) - 0.5) * 0.85;
             const gz = z + (hash2(x, z, 50 + k) - 0.5) * 0.85;
             const gy = this.map.getHeightAt(gx, gz);
-            const sc = 0.65 + hash2(x, z, 60 + k) * 0.65;
+            const sc = 0.78 + hash2(x, z, 60 + k) * 0.62;
             const yaw = hash2(x, z, 70 + k) * Math.PI;
-            pushM(grassA, new Vector3(gx, gy + 0.14 * sc, gz), new Vector3(sc, sc, sc), yaw);
-            pushM(grassB, new Vector3(gx, gy + 0.14 * sc, gz), new Vector3(sc, sc, sc), yaw + Math.PI / 2);
+            pushM(grassA, new Vector3(gx, gy + 0.16 * sc, gz), new Vector3(sc, sc, sc), yaw);
+            pushM(grassB, new Vector3(gx, gy + 0.16 * sc, gz), new Vector3(sc, sc, sc), yaw + Math.PI / 2);
           }
 
           // Wildflower clusters nestled in the grass
-          if (!nearCastle && r2 > 0.62) {
+          if (!nearCastle && r2 > 0.65) {
             const fx = x + (r1 - 0.5) * 0.7;
             const fz = z + (r3 - 0.5) * 0.7;
             const fy = this.map.getHeightAt(fx, fz);
-            const sc = 0.7 + r3 * 0.5;
+            const sc = 0.75 + r3 * 0.55;
             const target = r3 < 0.42 ? flowerYellow : r3 < 0.76 ? flowerWhite : flowerRed;
-            pushM(target, new Vector3(fx, fy + 0.18 * sc, fz), new Vector3(sc, sc, sc), r1 * 6.28);
+            pushM(target, new Vector3(fx, fy + 0.19 * sc, fz), new Vector3(sc, sc, sc), r1 * 6.28);
           }
 
           // Occasional scenic meadow bush or lone oak tree
@@ -207,26 +207,28 @@ export class EnvironmentRenderer {
       }
     }
 
-    // ── Build ThinInstance Batches (1 draw call each) ─────────────────
-    this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 6 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
-    this.createBatch('pine-low', () => MeshBuilder.CreateCylinder('pine-low', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.92, tessellation: 7 }, this.scene), new Color3(0.14, 0.36, 0.14), pineLow);
-    this.createBatch('pine-mid', () => MeshBuilder.CreateCylinder('pine-mid', { diameterTop: 0.14, diameterBottom: 0.98, height: 0.85, tessellation: 7 }, this.scene), new Color3(0.19, 0.44, 0.17), pineMid);
-    this.createBatch('pine-top', () => MeshBuilder.CreateCylinder('pine-top', { diameterTop: 0, diameterBottom: 0.75, height: 0.78, tessellation: 7 }, this.scene), new Color3(0.25, 0.52, 0.20), pineTop);
+    // ── Build ThinInstance Batches (1 draw call each, GPU-lightweight) ──
+    this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
+    this.createBatch('pine-low', () => MeshBuilder.CreateCylinder('pine-low', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.14, 0.36, 0.14), pineLow);
+    this.createBatch('pine-mid', () => MeshBuilder.CreateCylinder('pine-mid', { diameterTop: 0.14, diameterBottom: 0.98, height: 0.85, tessellation: 5 }, this.scene), new Color3(0.19, 0.44, 0.17), pineMid);
+    this.createBatch('pine-top', () => MeshBuilder.CreateCylinder('pine-top', { diameterTop: 0, diameterBottom: 0.75, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.25, 0.52, 0.20), pineTop);
 
-    this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 7 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
-    this.createBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 1 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns);
-    this.createBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 1 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes);
+    this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
+    this.createBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns);
+    this.createBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes);
 
-    this.createBatch('grass-a', () => MeshBuilder.CreateBox('grass-a', { width: 0.34, height: 0.30, depth: 0.03 }, this.scene), new Color3(0.32, 0.62, 0.22), grassA);
-    this.createBatch('grass-b', () => MeshBuilder.CreateBox('grass-b', { width: 0.34, height: 0.28, depth: 0.03 }, this.scene), new Color3(0.38, 0.68, 0.24), grassB);
+    // Crossed double-sided grass blades (2 tris each — 6x lighter than boxes)
+    this.createBatch('grass-a', () => MeshBuilder.CreatePlane('grass-a', { width: 0.42, height: 0.34, sideOrientation: Mesh.DOUBLESIDE }, this.scene), new Color3(0.32, 0.62, 0.22), grassA);
+    this.createBatch('grass-b', () => MeshBuilder.CreatePlane('grass-b', { width: 0.42, height: 0.32, sideOrientation: Mesh.DOUBLESIDE }, this.scene), new Color3(0.38, 0.68, 0.24), grassB);
 
-    this.createBatch('flower-yellow', () => MeshBuilder.CreateIcoSphere('flower-yellow', { radius: 0.09, subdivisions: 1 }, this.scene), new Color3(0.98, 0.85, 0.22), flowerYellow);
-    this.createBatch('flower-white', () => MeshBuilder.CreateIcoSphere('flower-white', { radius: 0.08, subdivisions: 1 }, this.scene), new Color3(0.98, 0.97, 0.92), flowerWhite);
-    this.createBatch('flower-red', () => MeshBuilder.CreateIcoSphere('flower-red', { radius: 0.085, subdivisions: 1 }, this.scene), new Color3(0.92, 0.28, 0.32), flowerRed);
+    // Stylized octahedron wildflower blossoms (8 tris each — 10x lighter than IcoSphere)
+    this.createBatch('flower-yellow', () => MeshBuilder.CreatePolyhedron('flower-yellow', { type: 1, size: 0.09 }, this.scene), new Color3(0.98, 0.85, 0.22), flowerYellow);
+    this.createBatch('flower-white', () => MeshBuilder.CreatePolyhedron('flower-white', { type: 1, size: 0.085 }, this.scene), new Color3(0.98, 0.97, 0.92), flowerWhite);
+    this.createBatch('flower-red', () => MeshBuilder.CreatePolyhedron('flower-red', { type: 1, size: 0.09 }, this.scene), new Color3(0.92, 0.28, 0.32), flowerRed);
 
-    this.createBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 5 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds);
+    this.createBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds);
     this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
-    this.createBatch('desert-cactus', () => MeshBuilder.CreateCylinder('desert-cactus', { diameter: 0.24, height: 0.96, tessellation: 6 }, this.scene), new Color3(0.22, 0.54, 0.24), cacti);
+    this.createBatch('desert-cactus', () => MeshBuilder.CreateCylinder('desert-cactus', { diameter: 0.24, height: 0.96, tessellation: 5 }, this.scene), new Color3(0.22, 0.54, 0.24), cacti);
 
     // ── High-Altitude Drifting Clouds ─────────────────────────────────
     this.buildClouds(w, h);
@@ -238,9 +240,10 @@ export class EnvironmentRenderer {
     cloudMat.emissiveColor = new Color3(0.55, 0.58, 0.62);
     cloudMat.specularColor = Color3.Black();
     cloudMat.alpha = 0.55;
+    cloudMat.freeze();
 
     for (let i = 0; i < 10; i++) {
-      const c = MeshBuilder.CreateSphere(`cloud-${i}`, { diameterX: 9 + (i % 4) * 3, diameterY: 2.0, diameterZ: 6 + (i % 3) * 2.5, segments: 6 }, this.scene);
+      const c = MeshBuilder.CreateSphere(`cloud-${i}`, { diameterX: 9 + (i % 4) * 3, diameterY: 2.0, diameterZ: 6 + (i % 3) * 2.5, segments: 5 }, this.scene);
       c.position.set(hash2(i, 1, 99) * w, 24 + (i % 3) * 3, hash2(i, 2, 99) * h);
       c.material = cloudMat;
       c.isPickable = false;
@@ -270,9 +273,13 @@ export class EnvironmentRenderer {
     const mat = new StandardMaterial(`${name}-mat`, this.scene);
     mat.diffuseColor = color;
     mat.specularColor = new Color3(0.05, 0.05, 0.05);
+    mat.freeze();
     mesh.material = mat;
     mesh.isPickable = false;
+    mesh.doNotSyncBoundingInfo = true;
+    mesh.alwaysSelectAsActiveMesh = true;
     mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
+    mesh.freezeWorldMatrix();
     this.meshes.push(mesh);
   }
 
