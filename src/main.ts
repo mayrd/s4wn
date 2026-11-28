@@ -68,6 +68,7 @@ store.commands = {
     store.update({
       screen: 'menu',
       hasSave: SaveManager.hasSave(),
+      pauseMenuOpen: false,
       placingBuilding: null,
       selectedBuilding: null,
       selectedUnits: [],
@@ -76,7 +77,11 @@ store.commands = {
       tutorial: null,
     });
   },
+  togglePauseMenu: () => controller?.togglePauseMenu(),
   saveGame: () => controller?.saveGame(),
+  saveSlot: (slot) => controller?.saveSlot(slot),
+  loadSlot: (slot) => controller?.loadSlot(slot),
+  exportSave: () => controller?.exportSave(),
   togglePause: () => controller?.togglePause(),
   toggleMute: () => controller?.toggleMute(),
   cycleTheme: () => controller?.cycleTheme(),

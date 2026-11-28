@@ -12,6 +12,7 @@ import { MatchOutcome } from '../game/SkirmishSetup';
 import { TutorialSnapshot } from '../game/TutorialSteps';
 import { ThemeId } from '../game/VisualThemes';
 import { SpellId } from '../game/MagicSystem';
+import { SaveSlotInfo } from '../core/SaveManager';
 import { PlayableNation } from './AssetManifest';
 
 export type ScreenMode = 'menu' | 'playing';
@@ -73,6 +74,8 @@ export interface GameSnapshot {
   theme: ThemeId;
   muted: boolean;
   hasSave: boolean;
+  pauseMenuOpen: boolean;
+  saveSlots: Array<SaveSlotInfo | null>;
   isPaused: boolean;
   gameSpeed: number;
   gameTime: number;
@@ -98,7 +101,11 @@ export interface GameCommands {
   startTutorial: () => void;
   loadSavedGame: () => void;
   exitToMenu: () => void;
+  togglePauseMenu: () => void;
   saveGame: () => void;
+  saveSlot: (slot: number) => void;
+  loadSlot: (slot: number) => void;
+  exportSave: () => void;
   togglePause: () => void;
   toggleMute: () => void;
   cycleTheme: () => void;
@@ -133,6 +140,8 @@ export class GameStore {
       theme: 'spring',
       muted: false,
       hasSave,
+      pauseMenuOpen: false,
+      saveSlots: [null, null, null],
       isPaused: false,
       gameSpeed: 1,
       gameTime: 0,

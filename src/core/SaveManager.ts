@@ -12,14 +12,28 @@ import { GameState } from '../game/GameLoop';
 
 const STORAGE_KEY = 's4wn_save';
 const SAVE_VERSION = 1;
+export const MAX_SAVE_SLOTS = 3;
+
+export interface SaveSlotInfo {
+  slot: number;
+  label: string;
+  timestamp: number;
+  gameTime: number;
+  nation?: string;
+}
 
 export interface SaveData {
   version: number;
   timestamp: number;
+  nation?: string;
   gameState: GameState;
   map: object;
   economy: object;
   units: object;
+}
+
+function keyForSlot(slot: number): string {
+  return slot === 0 ? STORAGE_KEY : `${STORAGE_KEY}_slot_${slot}`;
 }
 
 export class SaveManager {
@@ -30,11 +44,14 @@ export class SaveManager {
     map: GameMap,
     economy: Economy,
     unitManager: UnitManager,
+    slot = 0,
+    nation?: string,
   ): boolean {
     try {
       const data: SaveData = {
         version: SAVE_VERSION,
         timestamp: Date.now(),
+        nation,
         gameState: { ...gameState, isPaused: true }, // always load paused
         map: map.toJSON(),
         economy: economy.toJSON(),
@@ -55,7 +72,12 @@ export class SaveManager {
           })),
         },
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      const serialized = JSON.stringify(data);
+      localStorage.setItem(keyForSlot(slot), serialized);
+      // Mirror slot saves to quick-save slot 0 so "Continue Saved Game" always works
+      if (slot !== 0) {
+        localStorage.setItem(STORAGE_KEY, serialized);
+      }
       return true;
     } catch (e) {
       console.error('SaveManager: failed to save', e);
@@ -65,9 +87,9 @@ export class SaveManager {
 
   /* ── Load ─────────────────────────────────────────────────── */
 
-  static load(): SaveData | null {
+  static load(slot = 0): SaveData | null {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(keyForSlot(slot));
       if (!raw) return null;
       const data: SaveData = JSON.parse(raw);
       if (data.version !== SAVE_VERSION) {
@@ -129,20 +151,44 @@ export class SaveManager {
 
   /* ── Slot Management ──────────────────────────────────────── */
 
-  static hasSave(): boolean {
-    return localStorage.getItem(STORAGE_KEY) !== null;
+  static hasSave(slot = 0): boolean {
+    return localStorage.getItem(keyForSlot(slot)) !== null;
   }
 
-  static deleteSave(): void {
-    localStorage.removeItem(STORAGE_KEY);
+  static deleteSave(slot = 0): void {
+    localStorage.removeItem(keyForSlot(slot));
   }
 
-  static getSaveInfo(): { timestamp: number; gameTime: number } | null {
-    const data = SaveManager.load();
+  static getSaveInfo(slot = 0): { timestamp: number; gameTime: number; nation?: string } | null {
+    const data = SaveManager.load(slot);
     if (!data) return null;
     return {
       timestamp: data.timestamp,
       gameTime: data.gameState.gameTime,
+      nation: data.nation,
     };
+  }
+
+  static listSlots(): Array<SaveSlotInfo | null> {
+    const result: Array<SaveSlotInfo | null> = [];
+    for (let slot = 1; slot <= MAX_SAVE_SLOTS; slot++) {
+      const info = SaveManager.getSaveInfo(slot);
+      if (!info) {
+        result.push(null);
+      } else {
+        result.push({
+          slot,
+          label: `Slot ${slot}`,
+          timestamp: info.timestamp,
+          gameTime: info.gameTime,
+          nation: info.nation,
+        });
+      }
+    }
+    return result;
+  }
+
+  static exportSlotJson(slot = 0): string | null {
+    return localStorage.getItem(keyForSlot(slot));
   }
 }
