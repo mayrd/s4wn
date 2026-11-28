@@ -11,6 +11,7 @@ import { UnitKind, UnitState, UnitStance } from '../game/types';
 import { MatchOutcome } from '../game/SkirmishSetup';
 import { TutorialSnapshot } from '../game/TutorialSteps';
 import { ThemeId } from '../game/VisualThemes';
+import { SpellId } from '../game/MagicSystem';
 import { PlayableNation } from './AssetManifest';
 
 export type ScreenMode = 'menu' | 'playing';
@@ -76,6 +77,8 @@ export interface GameSnapshot {
   gameSpeed: number;
   gameTime: number;
   outcome: MatchOutcome;
+  mana: number;
+  maxMana: number;
   resources: Record<number, number>;
   storageCapacity: number;
   population: number;
@@ -102,6 +105,7 @@ export interface GameCommands {
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
   recruitUnit: (kind: UnitKind) => void;
+  castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
   demolishBuilding: (buildingIndex: number) => void;
   setSelectedUnitsStance: (stance: UnitStance) => void;
@@ -133,6 +137,8 @@ export class GameStore {
       gameSpeed: 1,
       gameTime: 0,
       outcome: 'playing',
+      mana: 30,
+      maxMana: 100,
       resources: {
         [ResourceType.Wood]: 0,
         [ResourceType.Planks]: 0,

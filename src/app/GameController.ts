@@ -34,6 +34,7 @@ import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
 import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
+import { MagicSystem, SpellId } from '../game/MagicSystem';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption } from './GameStore';
@@ -60,6 +61,7 @@ export class GameController {
   private cameraController: CameraController;
   private inputController: InputController;
   private tutorial: TutorialTracker;
+  private magic = new MagicSystem();
   private themeId: ThemeId;
 
   private lastProdCount = new Map<number, number>();
@@ -204,6 +206,7 @@ export class GameController {
     this.gameLoop.onTick(() => {
       this.processBuildingSiege();
       this.checkBuildingFeedback();
+      this.magic.tick(this.gameLoop.economy, this.gameLoop.unitManager);
       if (this.tutorial.evaluate({
         loop: this.gameLoop,
         cameraMoved: this.cameraMoved,
@@ -334,6 +337,27 @@ export class GameController {
     } else {
       soundManager.play('error', 0.45);
       this.setStatus(res.reason ?? 'Cannot recruit unit');
+    }
+    this.pushSnapshot();
+  }
+
+  castSpell(spellId: SpellId): void {
+    const res = this.magic.castSpell(
+      spellId,
+      this.playerNation,
+      this.gameLoop.economy,
+      this.gameLoop.unitManager,
+    );
+    if (res.ok) {
+      soundManager.play('win', 0.5);
+      if (res.targetX !== undefined && res.targetY !== undefined) {
+        this.effectsRenderer.spawnConstructionBurst(res.targetX, res.targetY);
+        this.effectsRenderer.spawnFloatingLabel(res.targetX, res.targetY, 'Divine Power!', '#d8b4ff');
+      }
+      this.setStatus(res.message);
+    } else {
+      soundManager.play('error', 0.45);
+      this.setStatus(res.message);
     }
     this.pushSnapshot();
   }
@@ -526,6 +550,8 @@ export class GameController {
       gameSpeed: this.gameLoop.state.gameSpeed,
       gameTime: this.gameLoop.state.gameTime,
       outcome,
+      mana: this.magic.mana,
+      maxMana: this.magic.maxMana,
       resources: resCopy,
       storageCapacity: eco.storageCapacity,
       population: playerUnits.length,
