@@ -110,5 +110,21 @@ describe('SaveManager', () => {
       SaveManager.deleteSave();
       expect(SaveManager.hasSave()).toBe(false);
     });
+
+    it('should support multi-slot save, listSlots, and JSON export', () => {
+      const map = new Map(4, 4);
+      const economy = new Economy();
+      const gs = { gameTime: 42, ticks: 100, isPaused: false, gameSpeed: 1, dayPhase: 0.3, showFullMap: false };
+      const um = { units: [], nextUnitId: 1 } as any;
+
+      expect(SaveManager.save(gs, map, economy, um, 2, 'Romans')).toBe(true);
+      const slots = SaveManager.listSlots();
+      expect(slots).toHaveLength(3);
+      expect(slots[0]).toBeNull();
+      expect(slots[1]?.nation).toBe('Romans');
+      expect(slots[1]?.gameTime).toBe(42);
+      expect(SaveManager.exportSlotJson(2)).toContain('"Romans"');
+      SaveManager.deleteSave(2);
+    });
   });
 });

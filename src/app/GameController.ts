@@ -86,8 +86,10 @@ export class GameController {
   private elapsedSec = 0;
   private disposed = false;
   private outcomeAnnounced = false;
+  private pauseMenuOpen = false;
   private playerNation: PlayableNation;
   private onResize: () => void;
+  private onKeyDown: (e: KeyboardEvent) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -231,6 +233,21 @@ export class GameController {
     // Resize handling
     this.onResize = () => this.engine.resize();
     window.addEventListener('resize', this.onResize);
+
+    this.onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const k = e.key.toLowerCase();
+      if (k === 'h') {
+        this.cameraController.focusOn(this.startCamX, this.startCamZ);
+        this.setStatus('Centered on Castle');
+        this.pushSnapshot();
+      } else if (k === 't') {
+        this.cycleTheme();
+      } else if (k === 'm') {
+        this.toggleMute();
+      }
+    };
+    window.addEventListener('keydown', this.onKeyDown);
 
     // Initialize audio safely on first click
     soundManager.generateDefaults();
@@ -409,9 +426,70 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  togglePauseMenu(): void {
+    this.pauseMenuOpen = !this.pauseMenuOpen;
+    this.gameLoop.state.isPaused = this.pauseMenuOpen;
+    this.pushSnapshot();
+  }
+
   saveGame(): void {
-    const ok = this.gameLoop.save();
+    const ok = SaveManager.save(
+      this.gameLoop.state,
+      this.gameLoop.map,
+      this.gameLoop.economy,
+      this.gameLoop.unitManager,
+      0,
+      this.playerNation,
+    );
     this.setStatus(ok ? 'Game saved' : 'Failed to save game');
+    this.pushSnapshot();
+  }
+
+  saveSlot(slot: number): void {
+    const ok = SaveManager.save(
+      this.gameLoop.state,
+      this.gameLoop.map,
+      this.gameLoop.economy,
+      this.gameLoop.unitManager,
+      slot,
+      this.playerNation,
+    );
+    this.setStatus(ok ? `Saved to Slot ${slot}` : `Failed to save Slot ${slot}`);
+    this.pushSnapshot();
+  }
+
+  loadSlot(slot: number): void {
+    const data = SaveManager.load(slot);
+    if (!data) {
+      this.setStatus(`Slot ${slot} is empty`);
+      this.pushSnapshot();
+      return;
+    }
+    this.gameLoop.economy.restoreFromJSON(data.economy);
+    this.gameLoop.state.gameTime = data.gameState.gameTime;
+    this.gameLoop.state.ticks = data.gameState.ticks;
+    this.pauseMenuOpen = false;
+    this.gameLoop.state.isPaused = false;
+    this.setStatus(`Loaded Slot ${slot}`);
+    this.pushSnapshot();
+  }
+
+  exportSave(): void {
+    this.saveGame();
+    const json = SaveManager.exportSlotJson(0);
+    if (!json) return;
+    try {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `s4wn-${this.playerNation}-${Math.floor(this.gameLoop.state.gameTime)}s.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      this.setStatus('Exported save JSON');
+    } catch {
+      this.setStatus('Export unavailable');
+    }
     this.pushSnapshot();
   }
 
@@ -546,6 +624,8 @@ export class GameController {
       theme: this.themeId,
       muted: soundManager.muted,
       hasSave: SaveManager.hasSave(),
+      pauseMenuOpen: this.pauseMenuOpen,
+      saveSlots: SaveManager.listSlots(),
       isPaused: this.gameLoop.state.isPaused,
       gameSpeed: this.gameLoop.state.gameSpeed,
       gameTime: this.gameLoop.state.gameTime,
@@ -577,6 +657,7 @@ export class GameController {
   dispose(): void {
     this.disposed = true;
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onKeyDown);
     this.inputController.dispose();
     this.cameraController.dispose();
     this.resourceRenderer.dispose();

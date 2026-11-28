@@ -81,7 +81,7 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
         <button class="btn btn-sm" onClick={() => commands.toggleDebug()}>
           F3
         </button>
-        <button class="btn btn-sm" onClick={() => commands.exitToMenu()}>
+        <button class="btn btn-sm" data-testid="btn-menu" onClick={() => commands.togglePauseMenu()}>
           Menu
         </button>
       </div>

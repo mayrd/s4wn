@@ -7,6 +7,7 @@ import { SelectionPanel } from './SelectionPanel';
 import { Minimap } from './Minimap';
 import { DebugOverlay } from './DebugOverlay';
 import { TutorialBanner } from './TutorialBanner';
+import { PauseModal } from './PauseModal';
 
 interface AppProps {
   store: GameStore;
@@ -32,6 +33,7 @@ export function App({ store }: AppProps) {
       {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
+      {snap.pauseMenuOpen && <PauseModal slots={snap.saveSlots} commands={commands} />}
 
       {snap.statusMessage && (
         <div class="status-toast" data-testid="status-toast">
