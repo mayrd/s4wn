@@ -16,6 +16,7 @@ import {
 } from '@babylonjs/core';
 import { GameLoop } from '../game/GameLoop';
 import { createRomanSkirmish, recruitPlayerUnit, checkMatchOutcome, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
+import { TutorialTracker } from '../game/TutorialSteps';
 import { BuildingType, buildingName, buildingOutputs, resourceName } from '../economy/types';
 import { UnitKind, UnitStance } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
@@ -32,8 +33,8 @@ import { ResourceRenderer } from '../rendering/ResourceRenderer';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
-import { GameStore, DebugSnapshot } from './GameStore';
-import { PlayableNation } from './AssetManifest';
+import { GameStore, DebugSnapshot, MapSizeOption } from './GameStore';
+import { PlayableNation, getOpposingNation } from './AssetManifest';
 
 export class GameController {
   private engine: Engine;
@@ -51,9 +52,14 @@ export class GameController {
   private resourceRenderer: ResourceRenderer;
   private cameraController: CameraController;
   private inputController: InputController;
+  private tutorial: TutorialTracker;
 
   private lastProdCount = new Map<number, number>();
   private completedBuildings = new Set<number>();
+  private startCamX = 0;
+  private startCamZ = 0;
+  private cameraMoved = false;
+  private recruitedCount = 0;
 
   private debugState: DebugSnapshot = {
     open: false,
@@ -76,24 +82,32 @@ export class GameController {
   constructor(
     canvas: HTMLCanvasElement,
     private store: GameStore,
-    mode: 'new' | 'load' = 'new',
+    mode: 'new' | 'load' | 'tutorial' = 'new',
     nation: PlayableNation = 'romans',
+    mapSize: MapSizeOption = 80,
   ) {
-    this.playerNation = nation;
+    this.playerNation = mode === 'tutorial' ? 'romans' : nation;
+    this.tutorial = new TutorialTracker(mode === 'tutorial');
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
-    this.scene.clearColor = new Color4(0.45, 0.68, 0.9, 1.0);
+    this.scene.skipPointerMovePicking = true;
+    this.scene.clearColor = new Color4(0.55, 0.76, 0.94, 1.0);
+    // Warm aerial-perspective horizon haze for landscape depth
+    this.scene.fogMode = Scene.FOGMODE_EXP2;
+    this.scene.fogColor = new Color3(0.68, 0.80, 0.92);
+    this.scene.fogDensity = 0.0042;
 
-    // Warm Mediterranean lighting
+    // Warm Mediterranean sunlight
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), this.scene);
-    hemi.intensity = 0.72;
-    hemi.groundColor = new Color3(0.28, 0.25, 0.2);
+    hemi.intensity = 0.78;
+    hemi.groundColor = new Color3(0.32, 0.30, 0.22);
 
     const sun = new DirectionalLight('sun', new Vector3(-0.45, -0.85, -0.35), this.scene);
-    sun.intensity = 0.85;
+    sun.intensity = 0.92;
 
     // Create or restore match
-    this.gameLoop = createRomanSkirmish({ width: 80, height: 80, nation });
+    const size = mode === 'tutorial' ? 80 : mapSize;
+    this.gameLoop = createRomanSkirmish({ width: size, height: size, nation: this.playerNation });
     if (mode === 'load') {
       if (this.gameLoop.load()) {
         this.gameLoop.state.isPaused = false;
@@ -130,8 +144,8 @@ export class GameController {
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
     this.resourceRenderer = new ResourceRenderer(this.scene, map);
 
-    // Preload Roman .glb prefabs asynchronously and seamlessly upgrade meshes
-    void this.glbCache.preloadAll().then(() => {
+    // Preload only the 2 active nations' .glb prefabs asynchronously
+    void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
@@ -141,6 +155,8 @@ export class GameController {
     const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
     const startX = pCastle ? pCastle.x : Math.floor(map.width * 0.28);
     const startZ = pCastle ? pCastle.y : Math.floor(map.height * 0.28);
+    this.startCamX = startX;
+    this.startCamZ = startZ;
     this.cameraController = new CameraController(this.scene, canvas, map, startX, startZ);
 
     // Wire RTS input
@@ -167,6 +183,13 @@ export class GameController {
     this.gameLoop.onTick(() => {
       this.processBuildingSiege();
       this.checkBuildingFeedback();
+      if (this.tutorial.evaluate({
+        loop: this.gameLoop,
+        cameraMoved: this.cameraMoved,
+        recruitedCount: this.recruitedCount,
+      })) {
+        soundManager.play('win', 0.4);
+      }
       for (const proj of this.gameLoop.enemyAI.recentProjectiles) {
         this.effectsRenderer.spawnArrow(proj.fromX, proj.fromY, proj.toX, proj.toY);
       }
@@ -242,10 +265,14 @@ export class GameController {
 
     this.cameraController.update(dt);
     const camPos = this.cameraController.getTargetXZ();
+    if (!this.cameraMoved && (Math.hypot(camPos.x - this.startCamX, camPos.z - this.startCamZ) > 2 || Math.abs(this.cameraController.camera.radius - 36) > 3)) {
+      this.cameraMoved = true;
+    }
     this.gameLoop.viewCuller.setCenter(camPos.x, camPos.z);
 
     this.gameLoop.update(dt);
     this.waterRenderer.update(dt);
+    this.envRenderer.update(dt);
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
@@ -278,12 +305,23 @@ export class GameController {
   recruitUnit(kind: UnitKind): void {
     const res = recruitPlayerUnit(this.gameLoop, kind);
     if (res.ok) {
+      this.recruitedCount++;
       soundManager.play('select', 0.45);
       this.setStatus(`Recruited ${UnitKind[kind]}`);
     } else {
       soundManager.play('error', 0.45);
       this.setStatus(res.reason ?? 'Cannot recruit unit');
     }
+    this.pushSnapshot();
+  }
+
+  skipTutorialStep(): void {
+    this.tutorial.skipStep();
+    this.pushSnapshot();
+  }
+
+  closeTutorial(): void {
+    this.tutorial.close();
     this.pushSnapshot();
   }
 
@@ -449,6 +487,7 @@ export class GameController {
       selectedBuilding,
       selectedUnits,
       statusMessage: this.statusMessage,
+      tutorial: this.tutorial.getSnapshot(),
       minimap: {
         width: this.gameLoop.map.width,
         height: this.gameLoop.map.height,

@@ -6,6 +6,7 @@ import { BuildPanel } from './BuildPanel';
 import { SelectionPanel } from './SelectionPanel';
 import { Minimap } from './Minimap';
 import { DebugOverlay } from './DebugOverlay';
+import { TutorialBanner } from './TutorialBanner';
 
 interface AppProps {
   store: GameStore;
@@ -28,6 +29,7 @@ export function App({ store }: AppProps) {
       <TopBar snapshot={snap} commands={commands} />
       <BuildPanel snapshot={snap} commands={commands} />
       <SelectionPanel snapshot={snap} commands={commands} />
+      {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
 

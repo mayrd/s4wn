@@ -9,9 +9,11 @@
 import { BuildingType, ResourceType } from '../economy/types';
 import { UnitKind, UnitState, UnitStance } from '../game/types';
 import { MatchOutcome } from '../game/SkirmishSetup';
+import { TutorialSnapshot } from '../game/TutorialSteps';
 import { PlayableNation } from './AssetManifest';
 
 export type ScreenMode = 'menu' | 'playing';
+export type MapSizeOption = 64 | 80 | 100;
 
 export interface SelectionBox {
   x1: number;
@@ -81,12 +83,14 @@ export interface GameSnapshot {
   selectedUnits: SelectedUnitSnapshot[];
   selectionBox: SelectionBox | null;
   statusMessage: string | null;
+  tutorial: TutorialSnapshot | null;
   minimap: MinimapSnapshot | null;
   debug: DebugSnapshot;
 }
 
 export interface GameCommands {
-  startNewSkirmish: (nation?: PlayableNation) => void;
+  startNewSkirmish: (nation?: PlayableNation, mapSize?: MapSizeOption) => void;
+  startTutorial: () => void;
   loadSavedGame: () => void;
   exitToMenu: () => void;
   saveGame: () => void;
@@ -99,6 +103,8 @@ export interface GameCommands {
   demolishBuilding: (buildingIndex: number) => void;
   setSelectedUnitsStance: (stance: UnitStance) => void;
   focusCamera: (x: number, z: number) => void;
+  skipTutorialStep: () => void;
+  closeTutorial: () => void;
   toggleDebug: () => void;
   toggleFog: () => void;
   toggleTerritory: () => void;
@@ -142,6 +148,7 @@ export class GameStore {
       selectedUnits: [],
       selectionBox: null,
       statusMessage: null,
+      tutorial: null,
       minimap: null,
       debug: {
         open: false,

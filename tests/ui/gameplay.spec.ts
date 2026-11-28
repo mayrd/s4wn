@@ -91,6 +91,12 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     await page.getByTestId('explorer-item-vikings-castle').click();
     await expect(page.getByTestId('explorer-stats')).toContainText('Viking Great Hall · Loaded', { timeout: 15000 });
 
+    await page.getByTestId('explorer-item-mayans-castle').click();
+    await expect(page.getByTestId('explorer-stats')).toContainText('Mayan Castle · Loaded', { timeout: 15000 });
+
+    await page.getByTestId('explorer-item-dark-castle').click();
+    await expect(page.getByTestId('explorer-stats')).toContainText('Dark Castle · Loaded', { timeout: 15000 });
+
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });

@@ -80,10 +80,16 @@ void main() {
     texture2D(texSwamp, tiledUV).rgb    * wB.b;
   col /= total;
 
-  // Directional + warm hemisphere shading
+  // Lightweight procedural close-up micro-detail (zero extra texture fetches)
+  vec2 g = vWorldPos.xz * 7.5;
+  float micro = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453);
+  col *= 0.91 + micro * 0.16;
+
+  // Directional + warm Mediterranean hemisphere shading
   float ndl = max(dot(normalize(vNormal), normalize(sunDir)), 0.0);
-  float light = 0.48 + 0.52 * ndl;
-  gl_FragColor = vec4(col * light, 1.0);
+  vec3 skyTint = mix(vec3(0.86, 0.90, 0.96), vec3(1.06, 1.02, 0.93), ndl);
+  float light = 0.50 + 0.54 * ndl;
+  gl_FragColor = vec4(col * skyTint * light, 1.0);
 }
 `;
 

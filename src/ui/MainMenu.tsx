@@ -1,46 +1,77 @@
 import { useState } from 'preact/hooks';
-import { GameCommands } from '../app/GameStore';
-import { REQUIRED_ASSETS, PlayableNation } from '../app/AssetManifest';
+import { GameCommands, MapSizeOption } from '../app/GameStore';
+import { REQUIRED_ASSETS, ALL_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 
 interface MainMenuProps {
   hasSave: boolean;
   commands: GameCommands;
 }
 
+const MAP_SIZES: Array<[MapSizeOption, string]> = [
+  [64, 'Small (64×64)'],
+  [80, 'Medium (80×80)'],
+  [100, 'Large (100×100)'],
+];
+
 export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [nation, setNation] = useState<PlayableNation>('romans');
+  const [mapSize, setMapSize] = useState<MapSizeOption>(80);
+  const meta = NATION_META[nation];
 
   return (
     <div class="menu-backdrop" data-testid="main-menu">
-      <div class="menu-card">
+      <div class="menu-card" style={{ width: '380px' }}>
         <img class="menu-logo" src={REQUIRED_ASSETS.ui.logo} alt="S4WN" />
         <p class="menu-subtitle">Settlers IV · Web-Native v2</p>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-          <button
-            class={`btn btn-sm ${nation === 'romans' ? 'btn-active' : ''}`}
-            data-testid="select-romans"
-            onClick={() => setNation('romans')}
-          >
-            Romans
-            <div style={{ fontSize: '0.68rem', color: '#c2b294', marginTop: '2px' }}>Stone &amp; Bread</div>
-          </button>
-          <button
-            class={`btn btn-sm ${nation === 'vikings' ? 'btn-active' : ''}`}
-            data-testid="select-vikings"
-            onClick={() => setNation('vikings')}
-          >
-            Vikings
-            <div style={{ fontSize: '0.68rem', color: '#c2b294', marginTop: '2px' }}>Timber &amp; Mead</div>
-          </button>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+          {ALL_NATIONS.map((id) => {
+            const m = NATION_META[id];
+            return (
+              <button
+                key={id}
+                class={`btn btn-sm ${nation === id ? 'btn-active' : ''}`}
+                data-testid={`select-${id}`}
+                style={{
+                  borderLeft: `3px solid ${m.color}`,
+                  gridColumn: id === 'dark' ? 'span 2' : undefined,
+                }}
+                onClick={() => setNation(id)}
+              >
+                {m.label}
+                <div style={{ fontSize: '0.67rem', color: '#c2b294', marginTop: '1px' }}>{m.tagline}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+          {MAP_SIZES.map(([size, label]) => (
+            <button
+              key={size}
+              class={`btn btn-sm ${mapSize === size ? 'btn-active' : ''}`}
+              data-testid={`mapsize-${size}`}
+              onClick={() => setMapSize(size)}
+            >
+              {label.split(' ')[0]}
+            </button>
+          ))}
         </div>
 
         <button
           class="btn btn-primary"
           data-testid="btn-new-skirmish"
-          onClick={() => commands.startNewSkirmish(nation)}
+          onClick={() => commands.startNewSkirmish(nation, mapSize)}
         >
-          Start {nation === 'vikings' ? 'Viking' : 'Roman'} Skirmish
+          Start {meta.label} Skirmish
+        </button>
+
+        <button
+          class="btn"
+          data-testid="btn-tutorial"
+          onClick={() => commands.startTutorial()}
+        >
+          Guided Roman Tutorial (7 Steps)
         </button>
 
         {hasSave && (
@@ -55,9 +86,8 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
 
         <div class="menu-hints">
           <strong>Controls</strong>
-          <br />• WASD / Arrows: Pan camera · Wheel: Zoom · Q/E: Rotate
-          <br />• Left-click / Drag: Select units or building
-          <br />• Right-click: Move or attack enemy
+          <br />• WASD / Arrows: Pan · Wheel: Zoom close into meadows · Q/E: Rotate
+          <br />• Left-click / Drag: Select · Right-click: Move or attack
           <br />• Space: Pause · F3: Debug · <a href="/?explorer=1" style={{ color: '#e6b85c' }}>Asset Explorer</a>
         </div>
       </div>

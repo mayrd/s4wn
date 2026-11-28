@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { GameSnapshot, GameCommands } from '../app/GameStore';
+import { NATION_META } from '../app/AssetManifest';
 import { BuildingType, buildCost, buildingName, resourceName, ResourceType } from '../economy/types';
 import { UnitKind } from '../game/types';
 
@@ -58,18 +59,25 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
   };
 
   const buildingsForTab = (t: Exclude<TabId, 'recruit'>): BuildingType[] => {
-    if (t === 'food' && snapshot.nation === 'vikings') {
-      return [
-        BuildingType.Farm,
-        BuildingType.Apiary,
-        BuildingType.MeadMaker,
-        BuildingType.Fisherman,
-      ];
+    if (t === 'food') {
+      if (snapshot.nation === 'vikings') {
+        return [BuildingType.Farm, BuildingType.Apiary, BuildingType.MeadMaker, BuildingType.Fisherman];
+      }
+      if (snapshot.nation === 'mayans') {
+        return [BuildingType.Farm, BuildingType.AgaveFarm, BuildingType.Distillery, BuildingType.Fisherman];
+      }
+      if (snapshot.nation === 'trojans') {
+        return [BuildingType.TrojanFarm, BuildingType.OilPress, BuildingType.PowderMill, BuildingType.Fisherman];
+      }
+      if (snapshot.nation === 'dark') {
+        return [BuildingType.MushroomFarm, BuildingType.DarkGarden, BuildingType.DarkTemple];
+      }
     }
     return BUILDING_TABS[t];
   };
 
-  const nationLabel = snapshot.nation === 'vikings' ? 'Viking' : 'Roman';
+  const nationMeta = NATION_META[snapshot.nation];
+  const shortLabel = nationMeta.label.replace(' Tribe', '');
 
   return (
     <aside class="build-panel" data-testid="build-panel">
@@ -95,7 +103,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               disabled={(snapshot.resources[ResourceType.Weapons] ?? 0) < 1}
               onClick={() => commands.recruitUnit(UnitKind.Swordsman)}
             >
-              <span class="build-name">{nationLabel} {snapshot.nation === 'vikings' ? 'Axe Warrior' : 'Swordsman'}</span>
+              <span class="build-name">{nationMeta.warriorName}</span>
               <span class="build-cost">Cost: 1 Weapon</span>
             </button>
             <button
@@ -104,7 +112,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               disabled={(snapshot.resources[ResourceType.Weapons] ?? 0) < 1}
               onClick={() => commands.recruitUnit(UnitKind.Bowman)}
             >
-              <span class="build-name">{nationLabel} Bowman</span>
+              <span class="build-name">{shortLabel} Bowman</span>
               <span class="build-cost">Cost: 1 Weapon</span>
             </button>
             <button

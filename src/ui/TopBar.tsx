@@ -1,4 +1,5 @@
 import { GameSnapshot, GameCommands } from '../app/GameStore';
+import { NATION_META } from '../app/AssetManifest';
 import { ResourceType } from '../economy/types';
 
 interface TopBarProps {
@@ -21,13 +22,14 @@ const DISPLAY_RESOURCES: Array<[ResourceType, string]> = [
 export function TopBar({ snapshot, commands }: TopBarProps) {
   const mins = Math.floor(snapshot.gameTime / 60);
   const secs = Math.floor(snapshot.gameTime % 60).toString().padStart(2, '0');
+  const nationMeta = NATION_META[snapshot.nation];
 
   return (
     <header class="top-bar" data-testid="top-bar">
       <div class="res-strip">
         <span class="res-item">
-          <span class="res-val" style={{ color: '#e6b85c' }}>
-            {snapshot.nation === 'vikings' ? 'Vikings' : 'Romans'}
+          <span class="res-val" style={{ color: nationMeta.color }}>
+            {nationMeta.label}
           </span>
         </span>
         {DISPLAY_RESOURCES.map(([res, label]) => (

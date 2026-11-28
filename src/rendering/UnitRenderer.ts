@@ -18,7 +18,7 @@ import { Unit } from '../game/Unit';
 import { UnitState } from '../game/types';
 import { buildProceduralUnit } from './AssetRegistry';
 import { GlbAssetCache, resolveUnitGlbUrl } from './GlbAssetCache';
-import { PlayableNation } from '../app/AssetManifest';
+import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
 import { getResourceColor } from './ResourceRenderer';
 
 interface RenderedUnit {
@@ -54,10 +54,7 @@ export class UnitRenderer {
   }
 
   private nationForOwner(ownerId: number): PlayableNation {
-    if (ownerId === 2) {
-      return this.playerNation === 'romans' ? 'vikings' : 'romans';
-    }
-    return this.playerNation;
+    return ownerId === 2 ? getOpposingNation(this.playerNation) : this.playerNation;
   }
 
   rebuildAll(): void {
