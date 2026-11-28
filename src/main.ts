@@ -31,7 +31,7 @@ const store = new GameStore(SaveManager.hasSave());
 type ControllerType = import('./app/GameController').GameController;
 let controller: ControllerType | null = null;
 
-async function startMatch(mode: 'new' | 'load'): Promise<void> {
+async function startMatch(mode: 'new' | 'load', nation: import('./app/AssetManifest').PlayableNation = 'romans'): Promise<void> {
   if (controller) {
     controller.dispose();
     controller = null;
@@ -41,13 +41,13 @@ async function startMatch(mode: 'new' | 'load'): Promise<void> {
     throw new Error('Missing #renderCanvas element');
   }
   const { GameController } = await import('./app/GameController');
-  controller = new GameController(canvas, store, mode);
+  controller = new GameController(canvas, store, mode, nation);
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
-  startNewSkirmish: () => {
-    void startMatch('new').catch((err) => errorHandler.handleError('StartMatch', err));
+  startNewSkirmish: (nation = 'romans') => {
+    void startMatch('new', nation).catch((err) => errorHandler.handleError('StartMatch', err));
   },
   loadSavedGame: () => {
     void startMatch('load').catch((err) => errorHandler.handleError('LoadMatch', err));
@@ -69,6 +69,7 @@ store.commands = {
   },
   saveGame: () => controller?.saveGame(),
   togglePause: () => controller?.togglePause(),
+  toggleMute: () => controller?.toggleMute(),
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
   recruitUnit: (kind) => controller?.recruitUnit(kind),

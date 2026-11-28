@@ -71,4 +71,12 @@ describe('SkirmishSetup & Core Fixes', () => {
     }
     expect(checkMatchOutcome(loop)).toBe('victory');
   });
+
+  test('Viking skirmish starts with bonus timber and honey/mead', () => {
+    const loop = createRomanSkirmish({ width: 80, height: 80, nation: 'vikings' });
+    expect(loop.economy.resources[ResourceType.Wood]).toBe(32);
+    expect(loop.economy.resources[ResourceType.Planks]).toBe(22);
+    expect(loop.economy.resources[ResourceType.Honey]).toBe(6);
+    expect(loop.economy.resources[ResourceType.Mead]).toBe(4);
+  });
 });

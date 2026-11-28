@@ -16,6 +16,7 @@ import { Terrain } from '../game/types';
 import { PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { SelectionBox } from './GameStore';
+import { soundManager } from '../audio/SoundManager';
 
 export interface InputCallbacks {
   onSelectionChanged: (unitIds: Set<number>, buildingIndex: number | null) => void;
@@ -344,11 +345,13 @@ export class InputController {
 
   private tryPlaceBuilding(kind: BuildingType, x: number, y: number): void {
     if (!this.isValidPlacement(kind, x, y)) {
-      this.callbacks.onStatus('Cannot place here (needs Roman territory, valid terrain & resources)');
+      soundManager.play('error', 0.45);
+      this.callbacks.onStatus('Cannot place here (needs your territory, valid terrain & resources)');
       return;
     }
     const building = this.gameLoop.economy.tryPlaceBuilding(kind, x, y, this.gameLoop.map, PLAYER_ID);
     if (!building) {
+      soundManager.play('error', 0.45);
       this.callbacks.onStatus('Not enough resources to place building');
       return;
     }
@@ -361,6 +364,7 @@ export class InputController {
       PLAYER_ID,
       this.gameLoop.map,
     );
+    soundManager.play('place', 0.55);
     this.callbacks.onStatus(`Placed ${buildingName(kind)} at (${x}, ${y})`);
     this.setPlacingBuilding(null);
   }

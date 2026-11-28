@@ -84,9 +84,12 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     await expect(page.getByTestId('asset-explorer')).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('explorer-stats')).toContainText('Loaded', { timeout: 15000 });
 
-    // Switch to Roman Swordsman .glb
-    await page.getByTestId('explorer-item-swordsman').click();
+    // Switch to Roman Swordsman and Viking Great Hall .glb models
+    await page.getByTestId('explorer-item-romans-swordsman').click();
     await expect(page.getByTestId('explorer-stats')).toContainText('Roman Swordsman · Loaded', { timeout: 15000 });
+
+    await page.getByTestId('explorer-item-vikings-castle').click();
+    await expect(page.getByTestId('explorer-stats')).toContainText('Viking Great Hall · Loaded', { timeout: 15000 });
 
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);

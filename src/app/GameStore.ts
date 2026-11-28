@@ -9,6 +9,7 @@
 import { BuildingType, ResourceType } from '../economy/types';
 import { UnitKind, UnitState, UnitStance } from '../game/types';
 import { MatchOutcome } from '../game/SkirmishSetup';
+import { PlayableNation } from './AssetManifest';
 
 export type ScreenMode = 'menu' | 'playing';
 
@@ -64,6 +65,8 @@ export interface DebugSnapshot {
 
 export interface GameSnapshot {
   screen: ScreenMode;
+  nation: PlayableNation;
+  muted: boolean;
   hasSave: boolean;
   isPaused: boolean;
   gameSpeed: number;
@@ -83,11 +86,12 @@ export interface GameSnapshot {
 }
 
 export interface GameCommands {
-  startNewSkirmish: () => void;
+  startNewSkirmish: (nation?: PlayableNation) => void;
   loadSavedGame: () => void;
   exitToMenu: () => void;
   saveGame: () => void;
   togglePause: () => void;
+  toggleMute: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
   recruitUnit: (kind: UnitKind) => void;
@@ -112,6 +116,8 @@ export class GameStore {
   constructor(hasSave = false) {
     this.snapshot = {
       screen: 'menu',
+      nation: 'romans',
+      muted: false,
       hasSave,
       isPaused: false,
       gameSpeed: 1,

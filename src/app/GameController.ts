@@ -32,6 +32,7 @@ import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot } from './GameStore';
+import { PlayableNation } from './AssetManifest';
 
 export class GameController {
   private engine: Engine;
@@ -63,13 +64,17 @@ export class GameController {
   private uiSyncAccum = 0;
   private elapsedSec = 0;
   private disposed = false;
+  private outcomeAnnounced = false;
+  private playerNation: PlayableNation;
   private onResize: () => void;
 
   constructor(
     canvas: HTMLCanvasElement,
     private store: GameStore,
     mode: 'new' | 'load' = 'new',
+    nation: PlayableNation = 'romans',
   ) {
+    this.playerNation = nation;
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(0.45, 0.68, 0.9, 1.0);
@@ -83,7 +88,7 @@ export class GameController {
     sun.intensity = 0.85;
 
     // Create or restore match
-    this.gameLoop = createRomanSkirmish();
+    this.gameLoop = createRomanSkirmish({ width: 80, height: 80, nation });
     if (mode === 'load') {
       if (this.gameLoop.load()) {
         this.gameLoop.state.isPaused = false;
@@ -109,8 +114,8 @@ export class GameController {
     this.envRenderer.build();
 
     this.glbCache = new GlbAssetCache(this.scene);
-    this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache);
-    this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache);
+    this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache, nation);
+    this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
 
     // Preload Roman .glb prefabs asynchronously and seamlessly upgrade meshes
@@ -236,8 +241,10 @@ export class GameController {
   recruitUnit(kind: UnitKind): void {
     const res = recruitPlayerUnit(this.gameLoop, kind);
     if (res.ok) {
+      soundManager.play('select', 0.45);
       this.setStatus(`Recruited ${UnitKind[kind]}`);
     } else {
+      soundManager.play('error', 0.45);
       this.setStatus(res.reason ?? 'Cannot recruit unit');
     }
     this.pushSnapshot();
@@ -245,6 +252,11 @@ export class GameController {
 
   togglePause(): void {
     this.gameLoop.togglePause();
+    this.pushSnapshot();
+  }
+
+  toggleMute(): void {
+    soundManager.toggleMute();
     this.pushSnapshot();
   }
 
@@ -372,6 +384,12 @@ export class GameController {
       resCopy[i] = eco.resources[i] ?? 0;
     }
 
+    const outcome = checkMatchOutcome(this.gameLoop);
+    if (!this.outcomeAnnounced && outcome !== 'playing') {
+      this.outcomeAnnounced = true;
+      soundManager.play(outcome === 'victory' ? 'win' : 'lose', 0.6);
+    }
+
     this.debugState = {
       ...this.debugState,
       fps: Math.round(this.engine.getFps()),
@@ -380,11 +398,13 @@ export class GameController {
 
     this.store.update({
       screen: 'playing',
+      nation: this.playerNation,
+      muted: soundManager.muted,
       hasSave: SaveManager.hasSave(),
       isPaused: this.gameLoop.state.isPaused,
       gameSpeed: this.gameLoop.state.gameSpeed,
       gameTime: this.gameLoop.state.gameTime,
-      outcome: checkMatchOutcome(this.gameLoop),
+      outcome,
       resources: resCopy,
       storageCapacity: eco.storageCapacity,
       population: playerUnits.length,

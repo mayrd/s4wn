@@ -1,8 +1,8 @@
 /**
- * S4WN v2 — glTF 2.0 (.glb) Asset Container Cache
+ * S4WN v2 — glTF 2.0 (.glb) Asset Container Cache (Multi-Nation)
  *
- * Preloads .glb prefabs via SceneLoader.LoadAssetContainerAsync and instantiates
- * reusable entities via container.instantiateModelsToScene().
+ * Preloads Roman & Viking .glb prefabs via SceneLoader.LoadAssetContainerAsync
+ * and instantiates reusable entities via container.instantiateModelsToScene().
  */
 
 import {
@@ -16,51 +16,92 @@ import {
 import '@babylonjs/loaders/glTF';
 import { BuildingType } from '../economy/types';
 import { UnitKind } from '../game/types';
-import { REQUIRED_ASSETS } from '../app/AssetManifest';
+import { REQUIRED_ASSETS, PlayableNation } from '../app/AssetManifest';
 
-export function resolveBuildingGlbUrl(kind: BuildingType): string {
-  const b = REQUIRED_ASSETS.models.buildings;
+export function resolveBuildingGlbUrl(kind: BuildingType, nation: PlayableNation = 'romans'): string {
+  if (nation === 'vikings') {
+    const v = REQUIRED_ASSETS.models.vikings.buildings;
+    switch (kind) {
+      case BuildingType.Castle:
+      case BuildingType.Fortress:
+        return v.castle;
+      case BuildingType.GuardTower:
+        return v.guard_tower;
+      case BuildingType.Barracks:
+        return v.barracks;
+      case BuildingType.Woodcutter:
+        return v.woodcutter;
+      case BuildingType.Forester:
+        return v.forester;
+      case BuildingType.Sawmill:
+        return v.sawmill;
+      case BuildingType.Farm:
+        return v.farm;
+      case BuildingType.Apiary:
+        return v.apiary;
+      case BuildingType.MeadMaker:
+        return v.mead_maker;
+      case BuildingType.CoalMine:
+      case BuildingType.IronOreMine:
+      case BuildingType.GoldMine:
+      case BuildingType.SulfurMine:
+        return v.mine;
+      case BuildingType.IronSmelter:
+      case BuildingType.GoldSmelter:
+        return v.smelter;
+      case BuildingType.Weaponsmith:
+      case BuildingType.Toolsmith:
+        return v.weaponsmith;
+      case BuildingType.StorageYard:
+      case BuildingType.Storehouse:
+        return v.storage_yard;
+      default:
+        return v.residence;
+    }
+  }
+
+  const r = REQUIRED_ASSETS.models.romans.buildings;
   switch (kind) {
     case BuildingType.Castle:
     case BuildingType.Fortress:
-      return b.castle;
+      return r.castle;
     case BuildingType.GuardTower:
-      return b.guard_tower;
+      return r.guard_tower;
     case BuildingType.Barracks:
-      return b.barracks;
+      return r.barracks;
     case BuildingType.Woodcutter:
-      return b.woodcutter;
+      return r.woodcutter;
     case BuildingType.Forester:
-      return b.forester;
+      return r.forester;
     case BuildingType.Sawmill:
-      return b.sawmill;
+      return r.sawmill;
     case BuildingType.Farm:
-      return b.farm;
+      return r.farm;
     case BuildingType.Mill:
-      return b.mill;
+      return r.mill;
     case BuildingType.Bakery:
-      return b.bakery;
+      return r.bakery;
     case BuildingType.CoalMine:
     case BuildingType.IronOreMine:
     case BuildingType.GoldMine:
     case BuildingType.SulfurMine:
-      return b.mine;
+      return r.mine;
     case BuildingType.IronSmelter:
     case BuildingType.GoldSmelter:
-      return b.smelter;
+      return r.smelter;
     case BuildingType.Weaponsmith:
     case BuildingType.Toolsmith:
-      return b.weaponsmith;
+      return r.weaponsmith;
     case BuildingType.StorageYard:
     case BuildingType.Storehouse:
-      return b.storage_yard;
+      return r.storage_yard;
     default:
-      return b.residence;
+      return r.residence;
   }
 }
 
-export function resolveUnitGlbUrl(kind: UnitKind): string {
-  const u = REQUIRED_ASSETS.models.units;
+export function resolveUnitGlbUrl(kind: UnitKind, nation: PlayableNation = 'romans'): string {
+  const u = nation === 'vikings' ? REQUIRED_ASSETS.models.vikings.units : REQUIRED_ASSETS.models.romans.units;
   switch (kind) {
     case UnitKind.Swordsman:
       return u.swordsman;
@@ -84,8 +125,10 @@ export class GlbAssetCache {
     this.loading = true;
 
     const urls = [
-      ...Object.values(REQUIRED_ASSETS.models.buildings),
-      ...Object.values(REQUIRED_ASSETS.models.units),
+      ...Object.values(REQUIRED_ASSETS.models.romans.buildings),
+      ...Object.values(REQUIRED_ASSETS.models.romans.units),
+      ...Object.values(REQUIRED_ASSETS.models.vikings.buildings),
+      ...Object.values(REQUIRED_ASSETS.models.vikings.units),
     ];
 
     await Promise.all(
@@ -114,14 +157,15 @@ export class GlbAssetCache {
       node.parent = root;
     }
 
-    // Recolor team-accent materials for Enemy (Player 2) to cobalt blue
-    if (ownerId === 2) {
+    // Ensure clear visual distinction for enemy team banners/tunics
+    const tint = ownerId === 2 ? new Color3(0.22, 0.45, 0.85) : null;
+    if (tint) {
       for (const mesh of root.getChildMeshes()) {
         const mat = mesh.material;
-        if (mat && (mat.name.includes('team_banner') || mat.name.includes('crimson') || mat.name.includes('tunic'))) {
+        if (mat && (mat.name.includes('team_banner') || mat.name.includes('crimson'))) {
           const cloned = mat.clone(`${prefix}-enemy-mat`);
           if (cloned && 'albedoColor' in cloned) {
-            (cloned as PBRMaterial).albedoColor = new Color3(0.22, 0.45, 0.85);
+            (cloned as PBRMaterial).albedoColor = tint;
           }
           mesh.material = cloned;
         }

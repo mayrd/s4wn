@@ -32,10 +32,15 @@ interface ModelStats {
 
 export function AssetExplorerApp() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [nationFilter, setNationFilter] = useState<'all' | 'romans' | 'vikings'>('all');
   const [selected, setSelected] = useState<ModelCatalogEntry>(MODEL_CATALOG[0]);
   const [wireframe, setWireframe] = useState(false);
   const [enemyTint, setEnemyTint] = useState(false);
   const [stats, setStats] = useState<ModelStats>({ meshes: 0, vertices: 0, status: 'Loading...' });
+
+  const filteredModels = nationFilter === 'all'
+    ? MODEL_CATALOG
+    : MODEL_CATALOG.filter((m) => m.nation === nationFilter);
 
   const sceneRef = useRef<Scene | null>(null);
   const loadedMeshesRef = useRef<AbstractMesh[]>([]);
@@ -134,24 +139,32 @@ export function AssetExplorerApp() {
 
   return (
     <div style={{ display: 'flex', width: '100vw', height: '100vh', background: '#12161b', color: '#f4ead5', pointerEvents: 'auto' }} data-testid="asset-explorer">
-      <aside style={{ width: '270px', borderRight: '1px solid #b88b4a', padding: '14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <aside style={{ width: '280px', borderRight: '1px solid #b88b4a', padding: '14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <strong style={{ fontFamily: 'Georgia, serif', color: '#e6b85c' }}>Asset Explorer</strong>
           <a href="/" style={{ color: '#c2b294', fontSize: '0.8rem' }}>← Game</a>
         </div>
-        <div style={{ fontSize: '0.75rem', color: '#c2b294' }}>{MODEL_CATALOG.length} Roman .glb models</div>
+        <div style={{ fontSize: '0.75rem', color: '#c2b294' }}>{filteredModels.length} .glb models</div>
+
+        <div style={{ display: 'flex', gap: '4px' }}>
+          {(['all', 'romans', 'vikings'] as const).map((n) => (
+            <button key={n} class={`btn btn-sm ${nationFilter === n ? 'btn-active' : ''}`} onClick={() => setNationFilter(n)}>
+              {n === 'all' ? 'All' : n === 'romans' ? 'Romans' : 'Vikings'}
+            </button>
+          ))}
+        </div>
 
         <div style={{ display: 'flex', gap: '6px' }}>
           <button class={`btn btn-sm ${wireframe ? 'btn-active' : ''}`} onClick={() => setWireframe(!wireframe)}>
             Wireframe
           </button>
           <button class={`btn btn-sm ${enemyTint ? 'btn-active' : ''}`} onClick={() => setEnemyTint(!enemyTint)}>
-            {enemyTint ? 'Enemy Blue' : 'Roman Red'}
+            {enemyTint ? 'Enemy Tint' : 'Base Color'}
           </button>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
-          {MODEL_CATALOG.map((item) => (
+          {filteredModels.map((item) => (
             <button
               key={item.id}
               data-testid={`explorer-item-${item.id}`}
@@ -159,7 +172,7 @@ export function AssetExplorerApp() {
               onClick={() => setSelected(item)}
             >
               <span class="build-name">{item.label}</span>
-              <span class="build-cost">{item.category} · {item.url}</span>
+              <span class="build-cost">{item.nation} · {item.category}</span>
             </button>
           ))}
         </div>

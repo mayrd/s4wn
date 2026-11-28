@@ -19,6 +19,7 @@ import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
 import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
+import { PlayableNation } from '../app/AssetManifest';
 
 interface RenderedBuilding {
   node: TransformNode;
@@ -35,7 +36,15 @@ export class BuildingRenderer {
     private scene: Scene,
     private map: GameMap,
     private glbCache?: GlbAssetCache,
+    private playerNation: PlayableNation = 'romans',
   ) {}
+
+  private nationForOwner(ownerId: number): PlayableNation {
+    if (ownerId === 2) {
+      return this.playerNation === 'romans' ? 'vikings' : 'romans';
+    }
+    return this.playerNation;
+  }
 
   /** Rebuild completed building visuals once GLB containers finish preloading. */
   rebuildCompleted(buildings: BuildingData[]): void {
@@ -86,7 +95,7 @@ export class BuildingRenderer {
     const owner = b.ownerId || 1;
     let node: TransformNode;
     if (isComplete) {
-      const glb = this.glbCache?.instantiate(resolveBuildingGlbUrl(b.kind), owner, prefix);
+      const glb = this.glbCache?.instantiate(resolveBuildingGlbUrl(b.kind, this.nationForOwner(owner)), owner, prefix);
       node = glb ?? buildProceduralBuilding(this.scene, b.kind, owner, prefix);
     } else {
       node = buildScaffoldingMesh(this.scene, `${prefix}-scaf`, b.constructionProgress);
