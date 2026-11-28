@@ -37,9 +37,10 @@ import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
 import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
+import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
-import { GameStore, DebugSnapshot, MapSizeOption } from './GameStore';
+import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
 import { PlayableNation, getOpposingNation } from './AssetManifest';
 
 export class GameController {
@@ -90,6 +91,7 @@ export class GameController {
   private disposed = false;
   private outcomeAnnounced = false;
   private pauseMenuOpen = false;
+  private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
@@ -211,6 +213,7 @@ export class GameController {
         },
         onStatus: (msg) => this.setStatus(msg),
         onOrderPulse: (x, z, isAttack) => this.effectsRenderer.spawnOrderPulse(x, z, isAttack),
+        onEditorClick: (x, y) => this.handleEditorPaint(x, y),
         onTogglePause: () => this.togglePause(),
         onToggleDebug: () => this.toggleDebug(),
       },
@@ -451,6 +454,64 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  toggleEditor(): void {
+    this.editorState = { ...this.editorState, open: !this.editorState.open };
+    this.setStatus(this.editorState.open ? 'Map Editor active — left-click terrain to paint' : 'Map Editor closed');
+    this.pushSnapshot();
+  }
+
+  setEditorTool(tool: EditorTool): void {
+    this.editorState = { ...this.editorState, tool };
+    this.pushSnapshot();
+  }
+
+  setEditorRadius(radius: BrushRadius): void {
+    this.editorState = { ...this.editorState, radius };
+    this.pushSnapshot();
+  }
+
+  private handleEditorPaint(tx: number, tz: number): boolean {
+    if (!this.editorState.open) return false;
+    const changed = applyMapBrush(
+      this.gameLoop.map,
+      tx,
+      tz,
+      this.editorState.tool,
+      this.editorState.radius,
+    );
+    if (changed > 0) {
+      this.terrainRenderer.rebuild();
+      this.terrainRenderer.applyThemeTint(getVisualTheme(this.themeId).terrainTint);
+      this.setStatus(`Painted ${changed} tiles (${this.editorState.tool})`);
+      this.pushSnapshot();
+    }
+    return true;
+  }
+
+  rebuildNature(): void {
+    this.envRenderer.rebuild();
+    this.envRenderer.applyTheme(getVisualTheme(this.themeId));
+    this.setStatus('Rebuilt forests, meadows & wildflowers');
+    this.pushSnapshot();
+  }
+
+  exportMapJson(): void {
+    try {
+      const json = JSON.stringify(this.gameLoop.map.toJSON());
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `s4wn-custom-map-${this.gameLoop.map.width}x${this.gameLoop.map.height}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      this.setStatus('Exported custom map JSON');
+    } catch {
+      this.setStatus('Map export unavailable');
+    }
+    this.pushSnapshot();
+  }
+
   saveGame(): void {
     const ok = SaveManager.save(
       this.gameLoop.state,
@@ -646,6 +707,7 @@ export class GameController {
       hasSave: SaveManager.hasSave(),
       pauseMenuOpen: this.pauseMenuOpen,
       saveSlots: SaveManager.listSlots(),
+      editor: this.editorState,
       isPaused: this.gameLoop.state.isPaused,
       gameSpeed: this.gameLoop.state.gameSpeed,
       gameTime: this.gameLoop.state.gameTime,
