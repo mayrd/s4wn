@@ -1,89 +1,84 @@
 /**
- * S4WN Babylon.js/TypeScript - Main Entry Point
+ * S4WN v2 — Lightweight Entry Point
  *
- * BOOTSTRAP ONLY. This file must stay lightweight: it initializes global error
- * handling and the splash-screen / main-menu UI (UIManager), then waits for the
- * user to actually start or load a game before pulling in the heavy Babylon.js
- * engine, map, terrain, units and buildings (GameApp).
- *
- * This keeps the initial page load fast — no map or 3D assets are loaded until
- * the player chooses to enter the game. The splash screen is reused to bridge
- * the heavier GameApp initialization if needed.
+ * Mounts the Preact UI immediately without loading Babylon.js.
+ * Dynamically imports GameController only when the player starts or loads a match.
  */
 
+import { render, h } from 'preact';
 import { errorHandler } from './core/ErrorHandler';
-import { UIManager } from './ui/UIManager';
-import { NationLoader } from './game/NationLoader';
-import { rebuildLegacyConstants, NATION_NAMES } from './game/Nation';
+import { SaveManager } from './core/SaveManager';
+import { GameStore } from './app/GameStore';
+import { App } from './ui/App';
 import './ui/styles.css';
 
-// NOTE: GameApp (and the entire Babylon.js engine) is intentionally NOT imported
-// here. It is loaded on demand via dynamic import() below so that the heavy
-// 3D engine, map, terrain and asset pipelines are only fetched/parsed once the
-// player actually starts or loads a game.
-
-// ── Initialize Global Error Handling ────────────────────────────────
 errorHandler.init();
 
-// ── Lightweight Menu Bootstrap (no engine, no map) ──────────────────
-const menu = new UIManager();
+const store = new GameStore(SaveManager.hasSave());
 
-// ── Bootstrap Nation Registry (loads nation packs, rebuilds legacy constants) ──
-// This runs early so all game logic sees the registry populated.
-NationLoader.discover().then(() => {
-  rebuildLegacyConstants();
-  console.log(`[NationLoader] ${NATION_NAMES.length} nations registered.`);
-});
+type ControllerType = import('./app/GameController').GameController;
+let controller: ControllerType | null = null;
 
-// Type-only reference used for the lazily-loaded app instance.
-type GameAppType = import('./GameApp').GameApp;
+async function startMatch(mode: 'new' | 'load'): Promise<void> {
+  if (controller) {
+    controller.dispose();
+    controller = null;
+  }
+  const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement | null;
+  if (!canvas) {
+    throw new Error('Missing #renderCanvas element');
+  }
+  const { GameController } = await import('./app/GameController');
+  controller = new GameController(canvas, store, mode);
+  (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
+}
 
-// Keep a reference so we can dispose on unload.
-let app: GameAppType | null = null;
-
-// ── Lazily start the heavy game only when requested ──────────────────
-window.addEventListener('game-start', async (event: Event) => {
-  const detail = (event as CustomEvent).detail || {};
-  const mode = detail.mode ?? 'new';
-  const nation = detail.nation;
-
-  // Bridge the (potentially heavy) engine initialization with the splash screen.
-  menu.showLoading(mode === 'load' ? 'Restoring your world...' : 'Loading the world...');
-
-  // Defer one frame so the splash screen actually paints before the
-  // (potentially large) Babylon.js chunk is fetched over the network.
-  window.requestAnimationFrame(async () => {
-    try {
-      const { GameApp } = await import('./GameApp');
-      app = new GameApp('renderCanvas', mode, nation);
-      // Wait for critical assets (terrain textures) to load before hiding loading screen
-      // This prevents the canvas from being unresponsive for a few seconds while textures load
-      await app.readyPromise;
-      menu.hideAll();
-      // Open any panel the user requested from the menu (e.g. Object Explorer)
-      // before the game had actually started.
-      menu.onGameReady();
-      // For global accessibility in debug/cleanup
-      (window as any).gameApp = app;
-    } catch (err) {
-      errorHandler.handleError('GameInit', err);
+store.commands = {
+  startNewSkirmish: () => {
+    void startMatch('new').catch((err) => errorHandler.handleError('StartMatch', err));
+  },
+  loadSavedGame: () => {
+    void startMatch('load').catch((err) => errorHandler.handleError('LoadMatch', err));
+  },
+  exitToMenu: () => {
+    if (controller) {
+      controller.dispose();
+      controller = null;
     }
-  });
-});
+    store.update({
+      screen: 'menu',
+      hasSave: SaveManager.hasSave(),
+      placingBuilding: null,
+      selectedBuilding: null,
+      selectedUnits: [],
+      selectionBox: null,
+      statusMessage: null,
+    });
+  },
+  saveGame: () => controller?.saveGame(),
+  togglePause: () => controller?.togglePause(),
+  setGameSpeed: (speed) => controller?.setGameSpeed(speed),
+  setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
+  recruitUnit: (kind) => controller?.recruitUnit(kind),
+  toggleBuildingPause: (idx) => controller?.toggleBuildingPause(idx),
+  demolishBuilding: (idx) => controller?.demolishBuilding(idx),
+  setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),
+  focusCamera: (x, z) => controller?.focusCamera(x, z),
+  toggleDebug: () => controller?.toggleDebug(),
+  toggleFog: () => controller?.toggleFog(),
+  toggleTerritory: () => controller?.toggleTerritory(),
+  toggleWireframe: () => controller?.toggleWireframe(),
+  openBabylonInspector: () => {
+    void controller?.openBabylonInspector();
+  },
+};
 
-// ── Return to Main Menu (e.g. tutorial completion) ──────────────────
-window.addEventListener('game-exit', () => {
-  if (app) {
-    app.dispose();
-    app = null;
-  }
-  (window as any).gameApp = null;
-});
+const uiRoot = document.getElementById('ui-root');
+if (uiRoot) {
+  render(h(App, { store }), uiRoot);
+}
 
-// ── Cleanup on Unload ───────────────────────────────────────────────
 window.addEventListener('beforeunload', () => {
-  if (app) {
-    app.dispose();
-    app = null;
-  }
+  controller?.dispose();
+  controller = null;
 });

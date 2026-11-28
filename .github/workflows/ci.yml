@@ -26,16 +26,20 @@ jobs:
       - name: TypeScript type check
         run: npx tsc --noEmit
 
+      - name: Validate static asset references
+        run: npm run validate:assets
+
       - name: Run unit tests
         run: npm test
+
+      - name: Build frontend
+        run: npm run build
 
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Run UI tests
-        run: |
-          echo "UI tests are disabled."
-          exit 0
+      - name: Run Playwright E2E tests
+        run: npm run test:ui
 
       - name: Upload Playwright report
         if: always()
@@ -46,17 +50,6 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
-
-      - name: Upload baseline snapshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-baselines
-          path: tests/ui/__snapshots__/
-          retention-days: 7
-
-      - name: Build frontend
-        run: npm run build
 
       - name: Upload frontend artifact
         uses: actions/upload-artifact@v4
@@ -73,9 +66,6 @@ jobs:
 
       - name: Validate test maps
         run: python3 scripts/validate_test_maps.py assets/maps/test
-
-      - name: Validate config
-        run: python3 scripts/validate_config.py
 
   docker-amd64:
     name: Build amd64 → GHCR

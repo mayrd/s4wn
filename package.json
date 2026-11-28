@@ -15,8 +15,9 @@
     "test:ui": "playwright test -c tests/playwright.config.ts",
     "generate": "python scripts/generate.py",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test",
-    "check:full": "npm run check && npm run test:ui"
+    "validate:assets": "node scripts/validate_assets.mjs",
+    "check": "npm run typecheck && npm run validate:assets && npm test",
+    "check:full": "npm run check && npm run build && npm run test:ui"
   },
   "repository": {
     "type": "git",
@@ -42,6 +43,7 @@
   },
   "dependencies": {
     "@babylonjs/core": "^9.15.0",
-    "@babylonjs/loaders": "^9.15.0"
+    "@babylonjs/loaders": "^9.15.0",
+    "preact": "^11.2.0"
   }
 }

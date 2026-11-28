@@ -1,0 +1,169 @@
+/**
+ * S4WN v2 — Typed GameStore (UI <-> Engine Bridge)
+ *
+ * Pure TypeScript, zero Babylon.js imports.
+ * Holds reactive UI state snapshots and command dispatchers so Preact components
+ * never touch Babylon.js or GameLoop internals directly.
+ */
+
+import { BuildingType, ResourceType } from '../economy/types';
+import { UnitKind, UnitState, UnitStance } from '../game/types';
+import { MatchOutcome } from '../game/SkirmishSetup';
+
+export type ScreenMode = 'menu' | 'playing';
+
+export interface SelectionBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface SelectedBuildingSnapshot {
+  index: number;
+  kind: BuildingType;
+  ownerId: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  constructionProgress: number;
+  isActive: boolean;
+}
+
+export interface SelectedUnitSnapshot {
+  id: number;
+  kind: UnitKind;
+  ownerId: number;
+  hp: number;
+  maxHp: number;
+  state: UnitState;
+  stance: UnitStance;
+}
+
+export interface MinimapSnapshot {
+  width: number;
+  height: number;
+  playerBuildings: Array<{ x: number; y: number }>;
+  enemyBuildings: Array<{ x: number; y: number }>;
+  playerUnits: Array<{ x: number; y: number }>;
+  enemyUnits: Array<{ x: number; y: number }>;
+  cameraX: number;
+  cameraZ: number;
+}
+
+export interface DebugSnapshot {
+  open: boolean;
+  fps: number;
+  ticks: number;
+  fogEnabled: boolean;
+  territoryVisible: boolean;
+  wireframe: boolean;
+  hoverTile: { x: number; y: number; terrain: string; owner: number; elev: number } | null;
+}
+
+export interface GameSnapshot {
+  screen: ScreenMode;
+  hasSave: boolean;
+  isPaused: boolean;
+  gameSpeed: number;
+  gameTime: number;
+  outcome: MatchOutcome;
+  resources: Record<number, number>;
+  storageCapacity: number;
+  population: number;
+  militaryCount: number;
+  placingBuilding: BuildingType | null;
+  selectedBuilding: SelectedBuildingSnapshot | null;
+  selectedUnits: SelectedUnitSnapshot[];
+  selectionBox: SelectionBox | null;
+  statusMessage: string | null;
+  minimap: MinimapSnapshot | null;
+  debug: DebugSnapshot;
+}
+
+export interface GameCommands {
+  startNewSkirmish: () => void;
+  loadSavedGame: () => void;
+  exitToMenu: () => void;
+  saveGame: () => void;
+  togglePause: () => void;
+  setGameSpeed: (speed: number) => void;
+  setPlacingBuilding: (kind: BuildingType | null) => void;
+  recruitUnit: (kind: UnitKind) => void;
+  toggleBuildingPause: (buildingIndex: number) => void;
+  demolishBuilding: (buildingIndex: number) => void;
+  setSelectedUnitsStance: (stance: UnitStance) => void;
+  focusCamera: (x: number, z: number) => void;
+  toggleDebug: () => void;
+  toggleFog: () => void;
+  toggleTerritory: () => void;
+  toggleWireframe: () => void;
+  openBabylonInspector: () => void;
+}
+
+type Listener = (snapshot: GameSnapshot) => void;
+
+export class GameStore {
+  private snapshot: GameSnapshot;
+  private listeners = new Set<Listener>();
+  public commands: GameCommands | null = null;
+
+  constructor(hasSave = false) {
+    this.snapshot = {
+      screen: 'menu',
+      hasSave,
+      isPaused: false,
+      gameSpeed: 1,
+      gameTime: 0,
+      outcome: 'playing',
+      resources: {
+        [ResourceType.Wood]: 0,
+        [ResourceType.Planks]: 0,
+        [ResourceType.Stone]: 0,
+        [ResourceType.Bread]: 0,
+        [ResourceType.Coal]: 0,
+        [ResourceType.IronIngots]: 0,
+        [ResourceType.Gold]: 0,
+        [ResourceType.Tools]: 0,
+        [ResourceType.Weapons]: 0,
+      },
+      storageCapacity: 50,
+      population: 0,
+      militaryCount: 0,
+      placingBuilding: null,
+      selectedBuilding: null,
+      selectedUnits: [],
+      selectionBox: null,
+      statusMessage: null,
+      minimap: null,
+      debug: {
+        open: false,
+        fps: 0,
+        ticks: 0,
+        fogEnabled: true,
+        territoryVisible: true,
+        wireframe: false,
+        hoverTile: null,
+      },
+    };
+  }
+
+  getSnapshot(): GameSnapshot {
+    return this.snapshot;
+  }
+
+  update(patch: Partial<GameSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const fn of this.listeners) {
+      fn(this.snapshot);
+    }
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+}

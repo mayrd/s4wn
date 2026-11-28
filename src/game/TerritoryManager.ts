@@ -43,36 +43,37 @@ export class TerritoryManager {
    * Also places border posts at territorial boundaries from Pioneers.
    */
   updateTerritory(): void {
-    const influencePoints: Array<{ x: number; y: number; radius: number }> = [];
-    
-    // Use the configured nation ID for this player
+    const influencePoints: InfluenceSource[] = [];
     const currentNationId = this.currentNationId;
 
     // 1. Collect influence from Pioneers
     const pioneers = this.unitManager.getAliveUnits().filter(u => u.kind === UnitKind.Pioneer);
     for (const p of pioneers) {
-      influencePoints.push({ x: p.x, y: p.y, radius: TerritoryManager.PIONEER_RADIUS });
+      const nationId = p.ownerId > 0 ? p.ownerId : currentNationId;
+      influencePoints.push({ x: p.x, y: p.y, radius: TerritoryManager.PIONEER_RADIUS, nationId });
     }
 
-    // 2. Collect influence from Towers and Castles
+    // 2. Collect influence from Towers, Fortresses, and Castles
     for (const b of this.economy.getCompleteBuildings()) {
       let radius = 0;
       if (b.kind === BuildingType.GuardTower) {
         radius = TerritoryManager.TOWER_RADIUS;
-      } else if (b.kind === BuildingType.Castle) {
+      } else if (b.kind === BuildingType.Castle || b.kind === BuildingType.Fortress) {
         radius = TerritoryManager.CASTLE_RADIUS;
       }
 
       if (radius > 0) {
-        influencePoints.push({ x: b.x, y: b.y, radius: radius });
+        const nationId = b.ownerId > 0 ? b.ownerId : currentNationId;
+        influencePoints.push({ x: b.x, y: b.y, radius, nationId });
       }
     }
 
-    // Update the map
-    this.map.updateTerritory(currentNationId, influencePoints);
+    // Update the map for all nations
+    this.map.updateMultiTerritory(influencePoints);
 
-    // 3. Place border posts where Pioneers are expanding territory
-    this.placeBorderPosts(currentNationId, pioneers);
+    // 3. Place border posts where player Pioneers are expanding territory
+    const playerPioneers = pioneers.filter(p => (p.ownerId > 0 ? p.ownerId : currentNationId) === currentNationId);
+    this.placeBorderPosts(currentNationId, playerPioneers);
   }
 
   /**

@@ -3,116 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>S4WN - Wildering New-Dawn</title>
+  <title>S4WN — Roman Vertical Slice</title>
   <link rel="icon" type="image/png" sizes="256x256" href="/ui/favicon-256.png" />
   <link rel="icon" type="image/x-icon" href="/ui/favicon.ico" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/ui/apple-touch-icon.png" />
-  <style>
-    body {
-      margin: 0;
-      padding: 0;
-      overflow: hidden;
-      background: #000;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    }
-    #game-container {
-      width: 100vw;
-      height: 100vh;
-      position: relative;
-    }
-    #renderCanvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-      outline: none;
-    }
-    #ui-overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 10;
-    }
-    .ui-screen {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.8s ease, visibility 0.8s ease;
-    }
-    .ui-screen.active {
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-    }
-
-    .splash-screen {
-      background-image: url('/ui/splash.png');
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-      color: white;
-      text-align: center;
-    }
-    .main-menu-screen {
-      background-image: url('/ui/splash.png');
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-    }
-    .splash-loading {
-      position: absolute;
-      bottom: 36px;
-      left: 50%;
-      transform: translateX(-50%);
-      font-size: 1.2rem;
-      opacity: 0.7;
-      white-space: nowrap;
-    }
-    .splash-note {
-      position: absolute;
-      bottom: 72px;
-      left: 50%;
-      transform: translateX(-50%);
-      margin-top: 1.5rem;
-      font-size: 0.95rem;
-      max-width: 80%;
-      line-height: 1.4;
-      opacity: 0.85;
-      text-align: center;
-    }
-    .splash-note.warn {
-      color: #ffd479;
-    }
-    .splash-note.error {
-      color: #ff6b6b;
-      font-weight: bold;
-    }
-    #fade-layer {
-      position: absolute;
-      inset: 0;
-      background: #000;
-      z-index: 100;
-      pointer-events: none;
-      opacity: 1;
-      transition: opacity 1.2s ease;
-    }
-    #fade-layer.clear {
-      opacity: 0;
-    }
-  </style>
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
   <div id="game-container">
     <canvas id="renderCanvas"></canvas>
-    <div id="ui-overlay"></div>
-    <div id="fade-layer"></div>
+    <div id="ui-root"></div>
   </div>
 </body>
 </html>

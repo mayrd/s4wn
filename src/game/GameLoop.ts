@@ -15,6 +15,7 @@ import { TerritoryManager } from './TerritoryManager';
 import { SaveManager } from '../core/SaveManager';
 import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager } from './ConstructionManager';
+import { BuildingType } from '../economy/types';
 
 export interface GameState {
   gameTime: number;
@@ -139,11 +140,17 @@ export class GameLoop {
     const sources: Array<{ x: number; y: number; radius: number }> = [];
 
     for (const building of this.economy.getCompleteBuildings()) {
-      sources.push({ x: building.x, y: building.y, radius: 5 });
+      if (building.ownerId !== 0 && building.ownerId !== 1) continue;
+      const isMajor =
+        building.kind === BuildingType.Castle ||
+        building.kind === BuildingType.Fortress ||
+        building.kind === BuildingType.GuardTower;
+      sources.push({ x: building.x, y: building.y, radius: isMajor ? 14 : 9 });
     }
 
     for (const unit of this.unitManager.getAliveUnits()) {
-      sources.push({ x: Math.floor(unit.x), y: Math.floor(unit.y), radius: 3 });
+      if (unit.ownerId !== 0 && unit.ownerId !== 1) continue;
+      sources.push({ x: Math.floor(unit.x), y: Math.floor(unit.y), radius: 7 });
     }
 
     this.map.computeVisibility(sources);
@@ -157,19 +164,25 @@ export class GameLoop {
 
     const sources: Array<{ x: number; y: number; radius: number }> = [];
 
-    // Only include buildings near the view
+    // Only include player buildings near the view
     for (const building of this.economy.getCompleteBuildings()) {
+      if (building.ownerId !== 0 && building.ownerId !== 1) continue;
       if (this.viewCuller.isWithinView(building.x, building.y)) {
-        sources.push({ x: building.x, y: building.y, radius: 5 });
+        const isMajor =
+          building.kind === BuildingType.Castle ||
+          building.kind === BuildingType.Fortress ||
+          building.kind === BuildingType.GuardTower;
+        sources.push({ x: building.x, y: building.y, radius: isMajor ? 14 : 9 });
       }
     }
 
-    // Only include units near the view
+    // Only include player units near the view
     for (const unit of this.unitManager.getAliveUnits()) {
+      if (unit.ownerId !== 0 && unit.ownerId !== 1) continue;
       const ux = Math.floor(unit.x);
       const uy = Math.floor(unit.y);
       if (this.viewCuller.isWithinView(ux, uy)) {
-        sources.push({ x: ux, y: uy, radius: 3 });
+        sources.push({ x: ux, y: uy, radius: 7 });
       }
     }
 

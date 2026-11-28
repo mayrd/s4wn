@@ -15,16 +15,13 @@ export default defineConfig({
     video: 'retain-on-failure',
     viewport: { width: 1280, height: 720 },
   },
-  expect: {
-    toHaveScreenshot: {
-      threshold: 0.3,
-      maxDiffPixelRatio: 0.15,
-    },
-  },
-  // Visual regression: baseline snapshots are committed, diffs go to test-results/
-  snapshotDir: './ui/__snapshots__',
-  snapshotPathTemplate: '{snapshotDir}/{testFileName}/{arg}{ext}',
   outputDir: '../test-results',
+  webServer: {
+    command: 'npm run preview',
+    url: 'http://127.0.0.1:8766',
+    reuseExistingServer: !process.env.CI,
+    timeout: 30000,
+  },
   projects: [
     {
       name: 'chromium',
