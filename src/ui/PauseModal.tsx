@@ -1,8 +1,10 @@
 import { GameCommands } from '../app/GameStore';
 import { SaveSlotInfo } from '../core/SaveManager';
+import { QualityTier, QUALITY_PRESETS } from '../game/GraphicsQuality';
 
 interface PauseModalProps {
   slots: Array<SaveSlotInfo | null>;
+  quality: QualityTier;
   commands: GameCommands;
 }
 
@@ -12,7 +14,7 @@ function formatTime(sec: number): string {
   return `${m}:${s}`;
 }
 
-export function PauseModal({ slots, commands }: PauseModalProps) {
+export function PauseModal({ slots, quality, commands }: PauseModalProps) {
   return (
     <div class="outcome-backdrop" data-testid="pause-modal">
       <div class="outcome-card" style={{ width: '400px', textAlign: 'left' }}>
@@ -78,6 +80,13 @@ export function PauseModal({ slots, commands }: PauseModalProps) {
             onClick={() => commands.togglePauseMenu()}
           >
             Resume Match
+          </button>
+          <button
+            class="btn"
+            data-testid="btn-quality"
+            onClick={() => commands.cycleQuality()}
+          >
+            Graphics Quality: {QUALITY_PRESETS[quality].label}
           </button>
           <button
             class="btn"

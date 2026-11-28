@@ -11,6 +11,7 @@ import {
   Scene,
   TransformNode,
   Mesh,
+  AbstractMesh,
   MeshBuilder,
   StandardMaterial,
   Color3,
@@ -37,6 +38,7 @@ export class BuildingRenderer {
     private map: GameMap,
     private glbCache?: GlbAssetCache,
     private playerNation: PlayableNation = 'romans',
+    private onShadowCaster?: (mesh: AbstractMesh) => void,
   ) {}
 
   private nationForOwner(ownerId: number): PlayableNation {
@@ -104,6 +106,10 @@ export class BuildingRenderer {
     for (const child of node.getChildMeshes()) {
       child.metadata = { entityType: 'building', entityId: b.index };
       child.isPickable = true;
+      child.receiveShadows = true;
+      if (isComplete) {
+        this.onShadowCaster?.(child);
+      }
     }
 
     if (isComplete) {

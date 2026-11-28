@@ -32,9 +32,11 @@ import { EffectsRenderer } from '../rendering/EffectsRenderer';
 import { ResourceRenderer } from '../rendering/ResourceRenderer';
 import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
 import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
+import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
+import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption } from './GameStore';
@@ -53,6 +55,7 @@ export class GameController {
   private envRenderer: EnvironmentRenderer;
   private wildlifeRenderer: WildlifeRenderer;
   private scenicRenderer: ScenicPropsRenderer;
+  private postFx: PostFxManager;
   private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
   private unitRenderer: UnitRenderer;
@@ -163,8 +166,25 @@ export class GameController {
     // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
     this.applyTheme(this.themeId);
 
+    // Center camera on Player 1 Castle
+    const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
+    const startX = pCastle ? pCastle.x : Math.floor(map.width * 0.28);
+    const startZ = pCastle ? pCastle.y : Math.floor(map.height * 0.28);
+    this.startCamX = startX;
+    this.startCamZ = startZ;
+    this.cameraController = new CameraController(this.scene, canvas, map, startX, startZ);
+
+    // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
+    this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
+
     this.glbCache = new GlbAssetCache(this.scene);
-    this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache, nation);
+    this.buildingRenderer = new BuildingRenderer(
+      this.scene,
+      map,
+      this.glbCache,
+      nation,
+      (mesh) => this.postFx.registerShadowCaster(mesh),
+    );
     this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
     this.resourceRenderer = new ResourceRenderer(this.scene, map);
@@ -175,14 +195,6 @@ export class GameController {
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
     });
-
-    // Center camera on Player 1 Castle
-    const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
-    const startX = pCastle ? pCastle.x : Math.floor(map.width * 0.28);
-    const startZ = pCastle ? pCastle.y : Math.floor(map.height * 0.28);
-    this.startCamX = startX;
-    this.startCamZ = startZ;
-    this.cameraController = new CameraController(this.scene, canvas, map, startX, startZ);
 
     // Wire RTS input
     this.inputController = new InputController(
@@ -406,6 +418,13 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  cycleQuality(): void {
+    const next = nextQualityTier(this.postFx.getTier());
+    this.postFx.setTier(next);
+    this.setStatus(`Graphics: ${QUALITY_PRESETS[next].label}`);
+    this.pushSnapshot();
+  }
+
   applyTheme(id: ThemeId): void {
     this.themeId = id;
     const t = getVisualTheme(id);
@@ -622,6 +641,7 @@ export class GameController {
       screen: 'playing',
       nation: this.playerNation,
       theme: this.themeId,
+      quality: this.postFx.getTier(),
       muted: soundManager.muted,
       hasSave: SaveManager.hasSave(),
       pauseMenuOpen: this.pauseMenuOpen,
@@ -660,6 +680,7 @@ export class GameController {
     window.removeEventListener('keydown', this.onKeyDown);
     this.inputController.dispose();
     this.cameraController.dispose();
+    this.postFx.dispose();
     this.resourceRenderer.dispose();
     this.effectsRenderer.dispose();
     this.unitRenderer.dispose();

@@ -81,13 +81,25 @@ void main() {
     texture2D(texSwamp, tiledUV).rgb    * wB.b;
   col /= total;
 
-  // Lightweight procedural close-up micro-detail (zero extra texture fetches)
+  // Tri-planar rock projection on steep cliffs to eliminate vertical texture stretching
+  vec3 nrm = normalize(vNormal);
+  float steep = smoothstep(0.82, 0.52, nrm.y);
+  if (steep > 0.01) {
+    vec3 cliffX = texture2D(texMountain, vWorldPos.zy * (tileRepeat * 1.15)).rgb;
+    vec3 cliffZ = texture2D(texMountain, vWorldPos.xy * (tileRepeat * 1.15)).rgb;
+    float blendX = abs(nrm.x) / (abs(nrm.x) + abs(nrm.z) + 0.0001);
+    vec3 cliffCol = mix(cliffZ, cliffX, blendX) * 0.92;
+    col = mix(col, cliffCol, steep * 0.85);
+  }
+
+  // Procedural close-up micro-grain & subtle surface relief normal perturbation
   vec2 g = vWorldPos.xz * 7.5;
   float micro = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453);
-  col *= 0.91 + micro * 0.16;
+  col *= 0.92 + micro * 0.15;
+  vec3 bump = normalize(nrm + vec3((micro - 0.5) * 0.14, 0.0, (0.5 - micro) * 0.14));
 
   // Directional + warm Mediterranean hemisphere shading + seasonal theme tint
-  float ndl = max(dot(normalize(vNormal), normalize(sunDir)), 0.0);
+  float ndl = max(dot(bump, normalize(sunDir)), 0.0);
   vec3 skyTint = mix(vec3(0.86, 0.90, 0.96), vec3(1.06, 1.02, 0.93), ndl);
   float light = 0.50 + 0.54 * ndl;
   gl_FragColor = vec4(col * uThemeTint * skyTint * light, 1.0);
