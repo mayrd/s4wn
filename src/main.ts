@@ -31,7 +31,11 @@ const store = new GameStore(SaveManager.hasSave());
 type ControllerType = import('./app/GameController').GameController;
 let controller: ControllerType | null = null;
 
-async function startMatch(mode: 'new' | 'load', nation: import('./app/AssetManifest').PlayableNation = 'romans'): Promise<void> {
+async function startMatch(
+  mode: 'new' | 'load' | 'tutorial',
+  nation: import('./app/AssetManifest').PlayableNation = 'romans',
+  mapSize: import('./app/GameStore').MapSizeOption = 80,
+): Promise<void> {
   if (controller) {
     controller.dispose();
     controller = null;
@@ -41,13 +45,16 @@ async function startMatch(mode: 'new' | 'load', nation: import('./app/AssetManif
     throw new Error('Missing #renderCanvas element');
   }
   const { GameController } = await import('./app/GameController');
-  controller = new GameController(canvas, store, mode, nation);
+  controller = new GameController(canvas, store, mode, nation, mapSize);
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
-  startNewSkirmish: (nation = 'romans') => {
-    void startMatch('new', nation).catch((err) => errorHandler.handleError('StartMatch', err));
+  startNewSkirmish: (nation = 'romans', mapSize = 80) => {
+    void startMatch('new', nation, mapSize).catch((err) => errorHandler.handleError('StartMatch', err));
+  },
+  startTutorial: () => {
+    void startMatch('tutorial', 'romans', 80).catch((err) => errorHandler.handleError('StartTutorial', err));
   },
   loadSavedGame: () => {
     void startMatch('load').catch((err) => errorHandler.handleError('LoadMatch', err));
@@ -65,6 +72,7 @@ store.commands = {
       selectedUnits: [],
       selectionBox: null,
       statusMessage: null,
+      tutorial: null,
     });
   },
   saveGame: () => controller?.saveGame(),
@@ -77,6 +85,8 @@ store.commands = {
   demolishBuilding: (idx) => controller?.demolishBuilding(idx),
   setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),
   focusCamera: (x, z) => controller?.focusCamera(x, z),
+  skipTutorialStep: () => controller?.skipTutorialStep(),
+  closeTutorial: () => controller?.closeTutorial(),
   toggleDebug: () => controller?.toggleDebug(),
   toggleFog: () => controller?.toggleFog(),
   toggleTerritory: () => controller?.toggleTerritory(),
