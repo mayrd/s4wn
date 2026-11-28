@@ -89,6 +89,11 @@ export const REQUIRED_ASSETS = {
     water: '/terrain/terrain_water.png',
     swamp: '/terrain/terrain_swamp.png',
   },
+  foliage: {
+    grassTuft: '/textures/foliage/grass_tuft.png',
+    wildflower: '/textures/foliage/wildflower_clump.png',
+    fernFrond: '/textures/foliage/fern_frond.png',
+  },
   ui: {
     splash: '/ui/splash.png',
     logo: '/ui/logo-1024.png',
