@@ -30,6 +30,7 @@ import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { UnitRenderer } from '../rendering/UnitRenderer';
 import { EffectsRenderer } from '../rendering/EffectsRenderer';
 import { ResourceRenderer } from '../rendering/ResourceRenderer';
+import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
@@ -45,6 +46,7 @@ export class GameController {
   private fogRenderer: FogOfWarRenderer;
   private territoryRenderer: TerritoryRenderer;
   private envRenderer: EnvironmentRenderer;
+  private wildlifeRenderer: WildlifeRenderer;
   private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
   private unitRenderer: UnitRenderer;
@@ -126,7 +128,7 @@ export class GameController {
     this.terrainRenderer = new SplatTerrainRenderer(this.scene, map);
     this.terrainRenderer.build();
 
-    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height);
+    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height, map);
     this.waterRenderer.build();
 
     this.territoryRenderer = new TerritoryRenderer(this.scene, map);
@@ -137,6 +139,9 @@ export class GameController {
 
     this.envRenderer = new EnvironmentRenderer(this.scene, map);
     this.envRenderer.build();
+
+    this.wildlifeRenderer = new WildlifeRenderer(this.scene, map);
+    this.wildlifeRenderer.build();
 
     this.glbCache = new GlbAssetCache(this.scene);
     this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache, nation);
@@ -273,6 +278,7 @@ export class GameController {
     this.gameLoop.update(dt);
     this.waterRenderer.update(dt);
     this.envRenderer.update(dt);
+    this.wildlifeRenderer.update(dt);
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
@@ -512,6 +518,7 @@ export class GameController {
     this.unitRenderer.dispose();
     this.buildingRenderer.dispose();
     this.glbCache.dispose();
+    this.wildlifeRenderer.dispose();
     this.envRenderer.dispose();
     this.fogRenderer.dispose();
     this.territoryRenderer.dispose();
