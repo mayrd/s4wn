@@ -12,6 +12,7 @@ import {
   Mesh,
   MeshBuilder,
   StandardMaterial,
+  DynamicTexture,
   Color3,
   Vector3,
 } from '@babylonjs/core';
@@ -43,6 +44,14 @@ interface SmokePuff {
   driftZ: number;
 }
 
+interface FloatingLabel {
+  mesh: Mesh;
+  mat: StandardMaterial;
+  tex: DynamicTexture;
+  age: number;
+  maxAge: number;
+}
+
 const SMOKING_BUILDINGS = new Set<BuildingType>([
   BuildingType.Bakery,
   BuildingType.IronSmelter,
@@ -55,6 +64,7 @@ export class EffectsRenderer {
   private pulses: PulseRing[] = [];
   private arrows: ArrowArc[] = [];
   private puffs: SmokePuff[] = [];
+  private labels: FloatingLabel[] = [];
   private arrowMat: StandardMaterial;
   private smokeTimer = 0;
 
@@ -94,6 +104,61 @@ export class EffectsRenderer {
     const from = new Vector3(fromX, this.map.getHeightAt(fromX, fromZ) + 1.8, fromZ);
     const to = new Vector3(toX, this.map.getHeightAt(toX, toZ) + 0.6, toZ);
     this.arrows.push({ mesh, from, to, age: 0, duration: 0.45 });
+  }
+
+  /** Spawn a rising billboarded text popup (e.g. "+1 Wood", "Complete!"). */
+  spawnFloatingLabel(x: number, z: number, text: string, colorHex = '#ffe082'): void {
+    if (this.labels.length >= 16) return;
+    const tex = new DynamicTexture(`lbl-tex-${Date.now()}`, { width: 256, height: 64 }, this.scene, false);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, 256, 64);
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(18, 12, 8, 0.85)';
+    ctx.strokeText(text, 128, 42);
+    ctx.fillStyle = colorHex;
+    ctx.fillText(text, 128, 42);
+    tex.update();
+
+    const mat = new StandardMaterial(`lbl-mat-${Date.now()}`, this.scene);
+    mat.diffuseTexture = tex;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.emissiveColor = Color3.White();
+    mat.disableLighting = true;
+
+    const mesh = MeshBuilder.CreatePlane(`lbl-${Date.now()}`, { width: 2.2, height: 0.55 }, this.scene);
+    mesh.position.set(x, this.map.getHeightAt(x, z) + 2.5, z);
+    mesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    mesh.material = mat;
+    mesh.isPickable = false;
+
+    this.labels.push({ mesh, mat, tex, age: 0, maxAge: 1.6 });
+  }
+
+  /** Celebratory golden burst when a building finishes construction. */
+  spawnConstructionBurst(x: number, z: number): void {
+    this.spawnFloatingLabel(x, z, 'Complete!', '#80ff9b');
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 * i) / 6;
+      this.spawnSparkle(x + Math.cos(a) * 0.4, z + Math.sin(a) * 0.4, Math.cos(a) * 0.7, Math.sin(a) * 0.7);
+    }
+  }
+
+  private spawnSparkle(x: number, z: number, vx: number, vz: number): void {
+    const mesh = MeshBuilder.CreateBox('sparkle', { size: 0.16 }, this.scene);
+    mesh.position.set(x, this.map.getHeightAt(x, z) + 1.2, z);
+    mesh.isPickable = false;
+
+    const mat = new StandardMaterial('sparkle-mat', this.scene);
+    mat.diffuseColor = new Color3(1.0, 0.88, 0.35);
+    mat.emissiveColor = new Color3(0.95, 0.78, 0.25);
+    mat.disableLighting = true;
+    mat.alpha = 0.95;
+    mesh.material = mat;
+
+    this.puffs.push({ mesh, mat, age: 0, maxAge: 0.9, driftX: vx, driftZ: vz });
   }
 
   update(dt: number, buildings: BuildingData[]): void {
@@ -157,6 +222,22 @@ export class EffectsRenderer {
       s.mesh.scaling.set(sc, sc, sc);
       s.mat.alpha = (1 - t) * 0.45;
     }
+
+    // 4. Update rising floating labels
+    for (let i = this.labels.length - 1; i >= 0; i--) {
+      const l = this.labels[i];
+      l.age += dt;
+      const t = l.age / l.maxAge;
+      if (t >= 1) {
+        l.mesh.dispose();
+        l.mat.dispose();
+        l.tex.dispose();
+        this.labels.splice(i, 1);
+        continue;
+      }
+      l.mesh.position.y += dt * 1.05;
+      l.mat.alpha = Math.min(1, (1 - t) * 1.4);
+    }
   }
 
   private spawnSmoke(bx: number, bz: number): void {
@@ -185,9 +266,11 @@ export class EffectsRenderer {
     for (const p of this.pulses) { p.mesh.dispose(); p.mat.dispose(); }
     for (const a of this.arrows) { a.mesh.dispose(); }
     for (const s of this.puffs) { s.mesh.dispose(); s.mat.dispose(); }
+    for (const l of this.labels) { l.mesh.dispose(); l.mat.dispose(); l.tex.dispose(); }
     this.pulses = [];
     this.arrows = [];
     this.puffs = [];
+    this.labels = [];
     this.arrowMat.dispose();
   }
 }

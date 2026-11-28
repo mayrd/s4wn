@@ -98,10 +98,16 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.resources[ResourceType.Weapons] = 4;
   }
 
-  // ── Player 1 (Romans) — SW quadrant ─────────────────────────────────
+  // ── Player 1 (Romans / Vikings) — SW quadrant ───────────────────────
   const px = Math.floor(map.width * 0.28);
   const py = Math.floor(map.height * 0.28);
   addCompletedBuilding(eco, BuildingType.Castle, px, py, PLAYER_ID);
+
+  // Physical starting supply crates beside the Castle for carriers & visual life
+  for (let i = 0; i < 4; i++) {
+    eco.logistics.spawnItem(ResourceType.Planks, px - 2, py - 1);
+    eco.logistics.spawnItem(ResourceType.Stone, px - 1, py - 2);
+  }
 
   // Starting settlers & small escort
   const pUnits: Array<[UnitKind, number, number]> = [

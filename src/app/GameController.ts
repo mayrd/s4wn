@@ -16,7 +16,7 @@ import {
 } from '@babylonjs/core';
 import { GameLoop } from '../game/GameLoop';
 import { createRomanSkirmish, recruitPlayerUnit, checkMatchOutcome, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
-import { BuildingType, buildingName } from '../economy/types';
+import { BuildingType, buildingName, buildingOutputs, resourceName } from '../economy/types';
 import { UnitKind, UnitStance } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
 import { soundManager } from '../audio/SoundManager';
@@ -28,6 +28,7 @@ import { EnvironmentRenderer } from '../rendering/EnvironmentRenderer';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { UnitRenderer } from '../rendering/UnitRenderer';
 import { EffectsRenderer } from '../rendering/EffectsRenderer';
+import { ResourceRenderer } from '../rendering/ResourceRenderer';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
@@ -47,8 +48,12 @@ export class GameController {
   private buildingRenderer: BuildingRenderer;
   private unitRenderer: UnitRenderer;
   private effectsRenderer: EffectsRenderer;
+  private resourceRenderer: ResourceRenderer;
   private cameraController: CameraController;
   private inputController: InputController;
+
+  private lastProdCount = new Map<number, number>();
+  private completedBuildings = new Set<number>();
 
   private debugState: DebugSnapshot = {
     open: false,
@@ -97,6 +102,12 @@ export class GameController {
 
     const map = this.gameLoop.map;
 
+    // Seed initial completed/production tracking so starting buildings don't pop "Complete!"
+    for (const b of this.gameLoop.economy.buildings) {
+      if (b.constructionProgress >= 1.0) this.completedBuildings.add(b.index);
+      this.lastProdCount.set(b.index, b.productionCounter);
+    }
+
     // Build all world renderers
     this.terrainRenderer = new SplatTerrainRenderer(this.scene, map);
     this.terrainRenderer.build();
@@ -117,6 +128,7 @@ export class GameController {
     this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache, nation);
     this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
+    this.resourceRenderer = new ResourceRenderer(this.scene, map);
 
     // Preload Roman .glb prefabs asynchronously and seamlessly upgrade meshes
     void this.glbCache.preloadAll().then(() => {
@@ -151,9 +163,10 @@ export class GameController {
       },
     );
 
-    // Refresh overlays, spawn projectile arcs, & check building siege damage each simulation tick
+    // Refresh overlays, spawn projectile arcs, production popups & check siege each tick
     this.gameLoop.onTick(() => {
       this.processBuildingSiege();
+      this.checkBuildingFeedback();
       for (const proj of this.gameLoop.enemyAI.recentProjectiles) {
         this.effectsRenderer.spawnArrow(proj.fromX, proj.fromY, proj.toX, proj.toY);
       }
@@ -177,11 +190,34 @@ export class GameController {
 
     // Sync initial meshes & UI snapshot
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(this.gameLoop.unitManager.units, this.inputController.getSelectedUnitIds(), 0);
     this.pushSnapshot();
 
     // Start render loop
     this.engine.runRenderLoop(() => this.frame());
+  }
+
+  /** Emit floating "+1 Resource" labels and completion bursts for player buildings. */
+  private checkBuildingFeedback(): void {
+    for (const b of this.gameLoop.economy.buildings) {
+      if (b.ownerId !== PLAYER_ID || b.hp <= 0) continue;
+
+      if (b.constructionProgress >= 1.0 && !this.completedBuildings.has(b.index)) {
+        this.completedBuildings.add(b.index);
+        this.effectsRenderer.spawnConstructionBurst(b.x, b.y);
+        soundManager.play('place', 0.5);
+      }
+
+      const prev = this.lastProdCount.get(b.index) ?? 0;
+      if (b.productionCounter > prev) {
+        this.lastProdCount.set(b.index, b.productionCounter);
+        const outs = buildingOutputs(b.kind);
+        if (outs.length > 0) {
+          this.effectsRenderer.spawnFloatingLabel(b.x, b.y, `+${outs[0].amount} ${resourceName(outs[0].resource)}`);
+        }
+      }
+    }
   }
 
   /** Allow player soldiers adjacent to an enemy building to siege it. */
@@ -212,6 +248,7 @@ export class GameController {
     this.waterRenderer.update(dt);
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,
       this.inputController.getSelectedUnitIds(),
@@ -431,6 +468,7 @@ export class GameController {
     window.removeEventListener('resize', this.onResize);
     this.inputController.dispose();
     this.cameraController.dispose();
+    this.resourceRenderer.dispose();
     this.effectsRenderer.dispose();
     this.unitRenderer.dispose();
     this.buildingRenderer.dispose();

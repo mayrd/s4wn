@@ -19,6 +19,7 @@ import { UnitState } from '../game/types';
 import { buildProceduralUnit } from './AssetRegistry';
 import { GlbAssetCache, resolveUnitGlbUrl } from './GlbAssetCache';
 import { PlayableNation } from '../app/AssetManifest';
+import { getResourceColor } from './ResourceRenderer';
 
 interface RenderedUnit {
   root: TransformNode;
@@ -27,6 +28,8 @@ interface RenderedUnit {
   hpBg: Mesh;
   hpFill: Mesh;
   hpFillMat: StandardMaterial;
+  carryBox: Mesh;
+  carryMat: StandardMaterial;
 }
 
 export class UnitRenderer {
@@ -110,6 +113,14 @@ export class UnitRenderer {
         entry.body.position.y = 0;
       }
 
+      // Carried resource bundle
+      if (u.carrying) {
+        entry.carryBox.isVisible = true;
+        entry.carryMat.diffuseColor = getResourceColor(u.carrying.resource);
+      } else {
+        entry.carryBox.isVisible = false;
+      }
+
       // Selection ring & HP bar
       const isSelected = selectedIds.has(u.id);
       entry.ring.isVisible = isSelected;
@@ -179,7 +190,16 @@ export class UnitRenderer {
     hpFill.isPickable = false;
     hpFill.isVisible = false;
 
-    return { root, body, ring, hpBg, hpFill, hpFillMat };
+    const carryMat = new StandardMaterial(`unit-carry-mat-${u.id}`, this.scene);
+    carryMat.diffuseColor = new Color3(0.76, 0.56, 0.30);
+    const carryBox = MeshBuilder.CreateBox(`unit-carry-${u.id}`, { width: 0.24, height: 0.20, depth: 0.24 }, this.scene);
+    carryBox.parent = body;
+    carryBox.position.set(0, 0.56, 0.28);
+    carryBox.material = carryMat;
+    carryBox.isPickable = false;
+    carryBox.isVisible = false;
+
+    return { root, body, ring, hpBg, hpFill, hpFillMat, carryBox, carryMat };
   }
 
   dispose(): void {
