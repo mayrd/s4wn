@@ -10,6 +10,8 @@ import { BuildingType, ResourceType } from '../economy/types';
 import { UnitKind, UnitState, UnitStance } from '../game/types';
 import { MatchOutcome } from '../game/SkirmishSetup';
 import { TutorialSnapshot } from '../game/TutorialSteps';
+import { ThemeId } from '../game/VisualThemes';
+import { SpellId } from '../game/MagicSystem';
 import { PlayableNation } from './AssetManifest';
 
 export type ScreenMode = 'menu' | 'playing';
@@ -68,12 +70,15 @@ export interface DebugSnapshot {
 export interface GameSnapshot {
   screen: ScreenMode;
   nation: PlayableNation;
+  theme: ThemeId;
   muted: boolean;
   hasSave: boolean;
   isPaused: boolean;
   gameSpeed: number;
   gameTime: number;
   outcome: MatchOutcome;
+  mana: number;
+  maxMana: number;
   resources: Record<number, number>;
   storageCapacity: number;
   population: number;
@@ -89,16 +94,18 @@ export interface GameSnapshot {
 }
 
 export interface GameCommands {
-  startNewSkirmish: (nation?: PlayableNation, mapSize?: MapSizeOption) => void;
+  startNewSkirmish: (nation?: PlayableNation, mapSize?: MapSizeOption, theme?: ThemeId) => void;
   startTutorial: () => void;
   loadSavedGame: () => void;
   exitToMenu: () => void;
   saveGame: () => void;
   togglePause: () => void;
   toggleMute: () => void;
+  cycleTheme: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
   recruitUnit: (kind: UnitKind) => void;
+  castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
   demolishBuilding: (buildingIndex: number) => void;
   setSelectedUnitsStance: (stance: UnitStance) => void;
@@ -123,12 +130,15 @@ export class GameStore {
     this.snapshot = {
       screen: 'menu',
       nation: 'romans',
+      theme: 'spring',
       muted: false,
       hasSave,
       isPaused: false,
       gameSpeed: 1,
       gameTime: 0,
       outcome: 'playing',
+      mana: 30,
+      maxMana: 100,
       resources: {
         [ResourceType.Wood]: 0,
         [ResourceType.Planks]: 0,

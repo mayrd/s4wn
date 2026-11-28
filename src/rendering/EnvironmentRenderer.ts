@@ -25,6 +25,7 @@ import {
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
+import { VisualTheme } from '../game/VisualThemes';
 import { createWindMaterial } from './WindMaterial';
 
 interface CloudEntry {
@@ -48,6 +49,7 @@ function hash2(x: number, z: number, salt = 0): number {
 export class EnvironmentRenderer {
   private meshes: Mesh[] = [];
   private windMats: ShaderMaterial[] = [];
+  private namedWindMats = new Map<string, ShaderMaterial>();
   private clouds: CloudEntry[] = [];
   private elapsed = 0;
 
@@ -337,7 +339,21 @@ export class EnvironmentRenderer {
     mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
     mesh.freezeWorldMatrix();
     this.windMats.push(mat);
+    this.namedWindMats.set(name, mat);
     this.meshes.push(mesh);
+  }
+
+  applyTheme(theme: VisualTheme): void {
+    const fogCol = new Color3(...theme.fogColor);
+    for (const mat of this.windMats) {
+      mat.setColor3('uFogColor', fogCol);
+    }
+    this.namedWindMats.get('pine-canopy')?.setColor3('uBaseColor', new Color3(...theme.pineColor));
+    this.namedWindMats.get('pine-canopy')?.setFloat('uFogDensity', theme.fogDensity);
+    this.namedWindMats.get('oak-crown')?.setColor3('uBaseColor', new Color3(...theme.oakColor));
+    this.namedWindMats.get('oak-crown')?.setFloat('uFogDensity', theme.fogDensity);
+    this.namedWindMats.get('meadow-bush')?.setColor3('uBaseColor', new Color3(...theme.bushColor));
+    this.namedWindMats.get('grass-tuft')?.setColor3('uBaseColor', new Color3(...theme.grassColor));
   }
 
   private createBatch(

@@ -35,6 +35,7 @@ async function startMatch(
   mode: 'new' | 'load' | 'tutorial',
   nation: import('./app/AssetManifest').PlayableNation = 'romans',
   mapSize: import('./app/GameStore').MapSizeOption = 80,
+  theme: import('./game/VisualThemes').ThemeId = 'spring',
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -45,16 +46,16 @@ async function startMatch(
     throw new Error('Missing #renderCanvas element');
   }
   const { GameController } = await import('./app/GameController');
-  controller = new GameController(canvas, store, mode, nation, mapSize);
+  controller = new GameController(canvas, store, mode, nation, mapSize, theme);
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
-  startNewSkirmish: (nation = 'romans', mapSize = 80) => {
-    void startMatch('new', nation, mapSize).catch((err) => errorHandler.handleError('StartMatch', err));
+  startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring') => {
+    void startMatch('new', nation, mapSize, theme).catch((err) => errorHandler.handleError('StartMatch', err));
   },
   startTutorial: () => {
-    void startMatch('tutorial', 'romans', 80).catch((err) => errorHandler.handleError('StartTutorial', err));
+    void startMatch('tutorial', 'romans', 80, 'spring').catch((err) => errorHandler.handleError('StartTutorial', err));
   },
   loadSavedGame: () => {
     void startMatch('load').catch((err) => errorHandler.handleError('LoadMatch', err));
@@ -78,9 +79,11 @@ store.commands = {
   saveGame: () => controller?.saveGame(),
   togglePause: () => controller?.togglePause(),
   toggleMute: () => controller?.toggleMute(),
+  cycleTheme: () => controller?.cycleTheme(),
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
   recruitUnit: (kind) => controller?.recruitUnit(kind),
+  castSpell: (spellId) => controller?.castSpell(spellId),
   toggleBuildingPause: (idx) => controller?.toggleBuildingPause(idx),
   demolishBuilding: (idx) => controller?.demolishBuilding(idx),
   setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),
