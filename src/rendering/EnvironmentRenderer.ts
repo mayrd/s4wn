@@ -136,24 +136,22 @@ export class EnvironmentRenderer {
             }
           }
 
-          // Dense meadow grass tufts (1-2 lush tufts per grass tile outside castle courtyards)
-          const tuftCount = nearCastle ? 1 : (r1 > 0.55 ? 2 : 1);
-          for (let k = 0; k < tuftCount; k++) {
-            const gx = x + (hash2(x, z, 40 + k) - 0.5) * 0.85;
-            const gz = z + (hash2(x, z, 50 + k) - 0.5) * 0.85;
+          // Dense meadow grass tufts (crossed X-blades in a single ThinInstance batch)
+          if (r1 > (nearCastle ? 0.68 : 0.35)) {
+            const gx = x + (hash2(x, z, 40) - 0.5) * 0.8;
+            const gz = z + (hash2(x, z, 50) - 0.5) * 0.8;
             const gy = this.map.getHeightAt(gx, gz);
-            const sc = 0.78 + hash2(x, z, 60 + k) * 0.62;
-            const yaw = hash2(x, z, 70 + k) * Math.PI;
+            const sc = 0.82 + hash2(x, z, 60) * 0.58;
+            const yaw = hash2(x, z, 70) * Math.PI;
             pushM(grassA, new Vector3(gx, gy + 0.16 * sc, gz), new Vector3(sc, sc, sc), yaw);
-            pushM(grassB, new Vector3(gx, gy + 0.16 * sc, gz), new Vector3(sc, sc, sc), yaw + Math.PI / 2);
           }
 
           // Wildflower clusters nestled in the grass
-          if (!nearCastle && r2 > 0.65) {
+          if (!nearCastle && r2 > 0.72) {
             const fx = x + (r1 - 0.5) * 0.7;
             const fz = z + (r3 - 0.5) * 0.7;
             const fy = this.map.getHeightAt(fx, fz);
-            const sc = 0.75 + r3 * 0.55;
+            const sc = 0.80 + r3 * 0.55;
             const target = r3 < 0.42 ? flowerYellow : r3 < 0.76 ? flowerWhite : flowerRed;
             pushM(target, new Vector3(fx, fy + 0.19 * sc, fz), new Vector3(sc, sc, sc), r1 * 6.28);
           }
@@ -217,14 +215,19 @@ export class EnvironmentRenderer {
     this.createBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns);
     this.createBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes);
 
-    // Crossed double-sided grass blades (2 tris each — 6x lighter than boxes)
-    this.createBatch('grass-a', () => MeshBuilder.CreatePlane('grass-a', { width: 0.42, height: 0.34, sideOrientation: Mesh.DOUBLESIDE }, this.scene), new Color3(0.32, 0.62, 0.22), grassA);
-    this.createBatch('grass-b', () => MeshBuilder.CreatePlane('grass-b', { width: 0.42, height: 0.32, sideOrientation: Mesh.DOUBLESIDE }, this.scene), new Color3(0.38, 0.68, 0.24), grassB);
+    // Crossed grass tufts (single merged X-quad, 4 tris total, 1 draw call)
+    this.createBatch('grass-tuft', () => {
+      const p1 = MeshBuilder.CreatePlane('grass-p1', { width: 0.52, height: 0.34 }, this.scene);
+      const p2 = MeshBuilder.CreatePlane('grass-p2', { width: 0.52, height: 0.34 }, this.scene);
+      p2.rotation.y = Math.PI / 2;
+      return Mesh.MergeMeshes([p1, p2], true, true) ?? p1;
+    }, new Color3(0.35, 0.65, 0.23), grassA, true);
+    void grassB;
 
     // Stylized octahedron wildflower blossoms (8 tris each — 10x lighter than IcoSphere)
-    this.createBatch('flower-yellow', () => MeshBuilder.CreatePolyhedron('flower-yellow', { type: 1, size: 0.09 }, this.scene), new Color3(0.98, 0.85, 0.22), flowerYellow);
-    this.createBatch('flower-white', () => MeshBuilder.CreatePolyhedron('flower-white', { type: 1, size: 0.085 }, this.scene), new Color3(0.98, 0.97, 0.92), flowerWhite);
-    this.createBatch('flower-red', () => MeshBuilder.CreatePolyhedron('flower-red', { type: 1, size: 0.09 }, this.scene), new Color3(0.92, 0.28, 0.32), flowerRed);
+    this.createBatch('flower-yellow', () => MeshBuilder.CreatePolyhedron('flower-yellow', { type: 1, size: 0.095 }, this.scene), new Color3(0.98, 0.85, 0.22), flowerYellow);
+    this.createBatch('flower-white', () => MeshBuilder.CreatePolyhedron('flower-white', { type: 1, size: 0.09 }, this.scene), new Color3(0.98, 0.97, 0.92), flowerWhite);
+    this.createBatch('flower-red', () => MeshBuilder.CreatePolyhedron('flower-red', { type: 1, size: 0.095 }, this.scene), new Color3(0.92, 0.28, 0.32), flowerRed);
 
     this.createBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds);
     this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
@@ -240,10 +243,11 @@ export class EnvironmentRenderer {
     cloudMat.emissiveColor = new Color3(0.55, 0.58, 0.62);
     cloudMat.specularColor = Color3.Black();
     cloudMat.alpha = 0.55;
+    cloudMat.maxSimultaneousLights = 1;
     cloudMat.freeze();
 
-    for (let i = 0; i < 10; i++) {
-      const c = MeshBuilder.CreateSphere(`cloud-${i}`, { diameterX: 9 + (i % 4) * 3, diameterY: 2.0, diameterZ: 6 + (i % 3) * 2.5, segments: 5 }, this.scene);
+    for (let i = 0; i < 8; i++) {
+      const c = MeshBuilder.CreateSphere(`cloud-${i}`, { diameterX: 9 + (i % 4) * 3, diameterY: 2.0, diameterZ: 6 + (i % 3) * 2.5, segments: 4 }, this.scene);
       c.position.set(hash2(i, 1, 99) * w, 24 + (i % 3) * 3, hash2(i, 2, 99) * h);
       c.material = cloudMat;
       c.isPickable = false;
@@ -267,12 +271,14 @@ export class EnvironmentRenderer {
     return t === Terrain.Water || t === Terrain.DeepWater;
   }
 
-  private createBatch(name: string, factory: () => Mesh, color: Color3, matrices: number[]): void {
+  private createBatch(name: string, factory: () => Mesh, color: Color3, matrices: number[], doubleSided = false): void {
     if (matrices.length === 0) return;
     const mesh = factory();
     const mat = new StandardMaterial(`${name}-mat`, this.scene);
     mat.diffuseColor = color;
-    mat.specularColor = new Color3(0.05, 0.05, 0.05);
+    mat.specularColor = Color3.Black();
+    mat.maxSimultaneousLights = 1;
+    if (doubleSided) mat.backFaceCulling = false;
     mat.freeze();
     mesh.material = mat;
     mesh.isPickable = false;

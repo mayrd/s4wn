@@ -70,7 +70,6 @@ void main() {
   float total = wA.r + wA.g + wA.b + wA.a + wB.r + wB.g + wB.b + 0.0001;
 
   vec2 tiledUV = vWorldPos.xz * tileRepeat;
-  vec2 detailUV = vWorldPos.xz * (tileRepeat * 4.5);
   vec3 col =
     texture2D(texGrass, tiledUV).rgb    * wA.r +
     texture2D(texForest, tiledUV).rgb   * wA.g +
@@ -81,13 +80,10 @@ void main() {
     texture2D(texSwamp, tiledUV).rgb    * wB.b;
   col /= total;
 
-  // High-frequency close-up micro-detail so zooming in stays crisp and organic
-  vec3 micro =
-    texture2D(texGrass, detailUV).rgb    * (wA.r + wA.g) +
-    texture2D(texMountain, detailUV).rgb * (wA.a + wB.r) +
-    texture2D(texDesert, detailUV).rgb   * (wA.b + wB.g + wB.b);
-  micro /= total;
-  col = mix(col, col * (0.72 + micro * 0.65), 0.35);
+  // Lightweight procedural close-up micro-detail (zero extra texture fetches)
+  vec2 g = vWorldPos.xz * 7.5;
+  float micro = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453);
+  col *= 0.91 + micro * 0.16;
 
   // Directional + warm Mediterranean hemisphere shading
   float ndl = max(dot(normalize(vNormal), normalize(sunDir)), 0.0);
