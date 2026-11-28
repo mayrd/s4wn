@@ -1,5 +1,6 @@
 import { GameSnapshot, GameCommands } from '../app/GameStore';
 import { NATION_META } from '../app/AssetManifest';
+import { VISUAL_THEMES } from '../game/VisualThemes';
 import { ResourceType } from '../economy/types';
 
 interface TopBarProps {
@@ -23,6 +24,7 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
   const mins = Math.floor(snapshot.gameTime / 60);
   const secs = Math.floor(snapshot.gameTime % 60).toString().padStart(2, '0');
   const nationMeta = NATION_META[snapshot.nation];
+  const themeBadge = VISUAL_THEMES[snapshot.theme].badge;
 
   return (
     <header class="top-bar" data-testid="top-bar">
@@ -61,6 +63,9 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {spd}x
           </button>
         ))}
+        <button class="btn btn-sm" data-testid="btn-theme" onClick={() => commands.cycleTheme()}>
+          {themeBadge}
+        </button>
         <button class="btn btn-sm" data-testid="btn-mute" onClick={() => commands.toggleMute()}>
           {snapshot.muted ? 'Muted' : 'SFX'}
         </button>
