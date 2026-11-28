@@ -36,6 +36,7 @@ export class InputController {
   private selectedBuildingIndex: number | null = null;
   private dragStart: { x: number; y: number } | null = null;
   private isDraggingBox = false;
+  private rightDownPos: { x: number; y: number } | null = null;
 
   private boundPointerDown: (e: PointerEvent) => void;
   private boundPointerMove: (e: PointerEvent) => void;
@@ -102,15 +103,9 @@ export class InputController {
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
 
-    // Right-click: cancel placement OR issue RTS command to selected units
+    // Right-click: defer to pointerup so right-drag camera panning doesn't issue unit orders
     if (e.button === 2) {
-      if (this.placingKind !== null) {
-        this.setPlacingBuilding(null);
-        return;
-      }
-      if (this.selectedUnitIds.size > 0) {
-        this.issueRightClickCommand(px, py);
-      }
+      this.rightDownPos = { x: px, y: py };
       return;
     }
 
@@ -178,10 +173,26 @@ export class InputController {
   }
 
   private onPointerUp(e: PointerEvent): void {
-    if (e.button !== 0 || !this.dragStart) return;
     const rect = this.canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
+
+    // Right-click release: only cancel/order if it was a click (<= 6px), not a camera pan drag
+    if (e.button === 2) {
+      const start = this.rightDownPos;
+      this.rightDownPos = null;
+      if (!start) return;
+      if (Math.hypot(px - start.x, py - start.y) > 6) return;
+
+      if (this.placingKind !== null) {
+        this.setPlacingBuilding(null);
+      } else if (this.selectedUnitIds.size > 0) {
+        this.issueRightClickCommand(px, py);
+      }
+      return;
+    }
+
+    if (e.button !== 0 || !this.dragStart) return;
 
     if (this.isDraggingBox) {
       const box: SelectionBox = {
@@ -379,6 +390,21 @@ export class InputController {
       return;
     }
     building.ownerId = PLAYER_ID;
+
+    // Spawn the already-paid construction crates beside the player's Castle/StorageYard
+    // so carriers can physically haul them to the new construction site.
+    const supplyHub =
+      this.gameLoop.economy.getCompleteBuildings().find(
+        b => b.ownerId === PLAYER_ID && (b.kind === BuildingType.StorageYard || b.kind === BuildingType.Castle),
+      ) ?? building;
+    const supplyX = Math.max(1, Math.min(this.gameLoop.map.width - 2, supplyHub.x - 1));
+    const supplyY = Math.max(1, Math.min(this.gameLoop.map.height - 2, supplyHub.y - 1));
+    for (const c of buildCost(kind)) {
+      for (let i = 0; i < c.amount; i++) {
+        this.gameLoop.economy.logistics.spawnItem(c.resource, supplyX, supplyY);
+      }
+    }
+
     this.gameLoop.constructionManager.registerSite(
       building.index,
       kind,

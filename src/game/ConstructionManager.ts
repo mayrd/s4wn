@@ -384,12 +384,16 @@ export class ConstructionManager {
     site: ConstructionSite,
     unitManager: UnitManager
   ): boolean {
-    // Find an idle settler not assigned to a building
+    // Find an idle same-faction settler/worker not assigned to a building or logistics task
     const idleSettler = unitManager.getAliveUnits().find(
-      u => u.kind === UnitKind.Settler &&
+      u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
+           u.ownerId === site.ownerId &&
            u.isIdle() &&
            u.assignedBuilding === null &&
-           u.constructionRole === null
+           u.constructionRole === null &&
+           u.carrying === null &&
+           u.logisticsTargetItemId === null &&
+           u.logisticsTargetBuildingIndex === null
     );
 
     if (!idleSettler) return false;
@@ -413,12 +417,16 @@ export class ConstructionManager {
     unitManager: UnitManager,
     map: GameMap
   ): boolean {
-    // Find an idle settler not assigned to a building
+    // Find an idle same-faction settler/worker not assigned to a building or logistics task
     const idleSettler = unitManager.getAliveUnits().find(
-      u => u.kind === UnitKind.Settler &&
+      u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
+           u.ownerId === site.ownerId &&
            u.isIdle() &&
            u.assignedBuilding === null &&
-           u.constructionRole === null
+           u.constructionRole === null &&
+           u.carrying === null &&
+           u.logisticsTargetItemId === null &&
+           u.logisticsTargetBuildingIndex === null
     );
 
     if (!idleSettler) return false;

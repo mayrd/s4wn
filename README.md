@@ -80,9 +80,9 @@ Open `http://localhost:3000/?explorer=1` (or `?explorer=1` on any deployed URL) 
 
 | Input | Action |
 |---|---|
-| `WASD` / Arrow Keys / Middle-drag | Pan camera |
+| `WASD` / Arrow Keys / Right-drag | Pan camera |
 | Scroll wheel / Pinch | Zoom camera |
-| Right-drag (or `Q`/`E`) | Rotate camera |
+| Middle-drag (or `Q`/`E`) | Rotate camera |
 | Left-click / Left-drag | Select unit, building, or box-select squad |
 | Right-click (with units selected) | Move / Attack / Gather |
 | `H` | Center camera on Castle |

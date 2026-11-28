@@ -145,9 +145,9 @@ export class LogisticsManager {
    * StorageYard demands are prioritized (processed first) to enable
    * the 8-stack logistics pattern where carriers deliver to central storage.
    */
-  matchDemand(): { demand: ResourceDemand; item: ResourceItem } | null {
+  matchDemand(predicate?: (demand: ResourceDemand) => boolean): { demand: ResourceDemand; item: ResourceItem } | null {
     // Priority 1: StorageYard demands (sort by distance to nearest available item)
-    const storageYardDemands = this.demands.filter(d => d.isStorageYard);
+    const storageYardDemands = this.demands.filter(d => d.isStorageYard && (!predicate || predicate(d)));
     for (const demand of storageYardDemands) {
       const item = this.getUnreservedItem(demand.type, demand.x, demand.y);
       if (item) {
@@ -158,6 +158,7 @@ export class LogisticsManager {
     // Priority 2: Non-StorageYard demands
     for (const demand of this.demands) {
       if (demand.isStorageYard) continue;
+      if (predicate && !predicate(demand)) continue;
       const item = this.getUnreservedItem(demand.type, demand.x, demand.y);
       if (item) {
         return { demand, item };
