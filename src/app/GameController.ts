@@ -90,6 +90,7 @@ export class GameController {
     this.tutorial = new TutorialTracker(mode === 'tutorial');
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
+    this.scene.skipPointerMovePicking = true;
     this.scene.clearColor = new Color4(0.55, 0.76, 0.94, 1.0);
     // Warm aerial-perspective horizon haze for landscape depth
     this.scene.fogMode = Scene.FOGMODE_EXP2;
