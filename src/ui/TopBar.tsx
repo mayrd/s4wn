@@ -25,6 +25,11 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
   return (
     <header class="top-bar" data-testid="top-bar">
       <div class="res-strip">
+        <span class="res-item">
+          <span class="res-val" style={{ color: '#e6b85c' }}>
+            {snapshot.nation === 'vikings' ? 'Vikings' : 'Romans'}
+          </span>
+        </span>
         {DISPLAY_RESOURCES.map(([res, label]) => (
           <span class="res-item" key={res}>
             <span class="res-label">{label}:</span>
@@ -54,6 +59,9 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {spd}x
           </button>
         ))}
+        <button class="btn btn-sm" data-testid="btn-mute" onClick={() => commands.toggleMute()}>
+          {snapshot.muted ? 'Muted' : 'SFX'}
+        </button>
         <button class="btn btn-sm" onClick={() => commands.saveGame()}>
           Save
         </button>

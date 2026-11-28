@@ -17,6 +17,8 @@ import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
 import { UnitState } from '../game/types';
 import { buildProceduralUnit } from './AssetRegistry';
+import { GlbAssetCache, resolveUnitGlbUrl } from './GlbAssetCache';
+import { PlayableNation } from '../app/AssetManifest';
 
 interface RenderedUnit {
   root: TransformNode;
@@ -32,7 +34,12 @@ export class UnitRenderer {
   private ringMat: StandardMaterial;
   private hpBgMat: StandardMaterial;
 
-  constructor(private scene: Scene, private map: GameMap) {
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private glbCache?: GlbAssetCache,
+    private playerNation: PlayableNation = 'romans',
+  ) {
     this.ringMat = new StandardMaterial('unit-sel-ring-mat', scene);
     this.ringMat.diffuseColor = new Color3(0.2, 0.95, 0.35);
     this.ringMat.emissiveColor = new Color3(0.15, 0.75, 0.25);
@@ -41,6 +48,20 @@ export class UnitRenderer {
     this.hpBgMat = new StandardMaterial('unit-hp-bg-mat', scene);
     this.hpBgMat.diffuseColor = new Color3(0.12, 0.12, 0.12);
     this.hpBgMat.disableLighting = true;
+  }
+
+  private nationForOwner(ownerId: number): PlayableNation {
+    if (ownerId === 2) {
+      return this.playerNation === 'romans' ? 'vikings' : 'romans';
+    }
+    return this.playerNation;
+  }
+
+  rebuildAll(): void {
+    for (const entry of this.entries.values()) {
+      entry.root.dispose();
+    }
+    this.entries.clear();
   }
 
   sync(units: Unit[], selectedIds: ReadonlySet<number>, timeSec: number): void {
@@ -119,7 +140,10 @@ export class UnitRenderer {
 
   private createVisual(u: Unit): RenderedUnit {
     const root = new TransformNode(`unit-root-${u.id}`, this.scene);
-    const body = buildProceduralUnit(this.scene, u.kind, u.ownerId || 1, `unit-${u.id}`);
+    const owner = u.ownerId || 1;
+    const prefix = `unit-${u.id}`;
+    const glb = this.glbCache?.instantiate(resolveUnitGlbUrl(u.kind, this.nationForOwner(owner)), owner, prefix);
+    const body = glb ?? buildProceduralUnit(this.scene, u.kind, owner, prefix);
     body.parent = root;
 
     for (const child of body.getChildMeshes()) {

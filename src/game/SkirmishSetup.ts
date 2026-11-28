@@ -15,15 +15,18 @@ export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
 
 export type MatchOutcome = 'playing' | 'victory' | 'defeat';
+export type SkirmishNation = 'romans' | 'vikings';
 
 export interface SkirmishConfig {
   width: number;
   height: number;
+  nation?: SkirmishNation;
 }
 
 const DEFAULT_CONFIG: SkirmishConfig = {
   width: 80,
   height: 80,
+  nation: 'romans',
 };
 
 function addCompletedBuilding(
@@ -59,27 +62,41 @@ function addCompletedBuilding(
 }
 
 /**
- * Create a balanced, playable 80x80 Roman Skirmish match:
+ * Create a balanced, playable 80x80 skirmish match (Romans vs Vikings):
  * - Guaranteed flat grass clearing for Player 1 (SW) with nearby forest & mountain
  * - Enemy outpost in NE with Castle, GuardTower, and defending garrison
  */
 export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): GameLoop {
+  const nation = config.nation ?? 'romans';
   const map = new GameMap(config.width, config.height, 'demo');
   carveSkirmishGeography(map);
 
   const loop = new GameLoop(map);
   loop.territoryManager.currentNationId = PLAYER_ID;
 
-  // Player 1 starting stockpile (generous enough to build the full loop smoothly)
+  // Player 1 starting stockpile tailored to chosen nation
   const eco = loop.economy;
-  eco.resources[ResourceType.Wood] = 24;
-  eco.resources[ResourceType.Planks] = 16;
-  eco.resources[ResourceType.Stone] = 20;
-  eco.resources[ResourceType.Bread] = 10;
-  eco.resources[ResourceType.Tools] = 8;
-  eco.resources[ResourceType.IronIngots] = 4;
-  eco.resources[ResourceType.Coal] = 4;
-  eco.resources[ResourceType.Weapons] = 4;
+  if (nation === 'vikings') {
+    eco.resources[ResourceType.Wood] = 32;
+    eco.resources[ResourceType.Planks] = 22;
+    eco.resources[ResourceType.Stone] = 14;
+    eco.resources[ResourceType.Bread] = 8;
+    eco.resources[ResourceType.Honey] = 6;
+    eco.resources[ResourceType.Mead] = 4;
+    eco.resources[ResourceType.Tools] = 8;
+    eco.resources[ResourceType.IronIngots] = 4;
+    eco.resources[ResourceType.Coal] = 4;
+    eco.resources[ResourceType.Weapons] = 4;
+  } else {
+    eco.resources[ResourceType.Wood] = 24;
+    eco.resources[ResourceType.Planks] = 16;
+    eco.resources[ResourceType.Stone] = 20;
+    eco.resources[ResourceType.Bread] = 10;
+    eco.resources[ResourceType.Tools] = 8;
+    eco.resources[ResourceType.IronIngots] = 4;
+    eco.resources[ResourceType.Coal] = 4;
+    eco.resources[ResourceType.Weapons] = 4;
+  }
 
   // ── Player 1 (Romans) — SW quadrant ─────────────────────────────────
   const px = Math.floor(map.width * 0.28);

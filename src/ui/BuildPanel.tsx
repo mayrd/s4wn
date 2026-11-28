@@ -57,6 +57,20 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
     return costs.map((c) => `${c.amount} ${resourceName(c.resource)}`).join(' · ');
   };
 
+  const buildingsForTab = (t: Exclude<TabId, 'recruit'>): BuildingType[] => {
+    if (t === 'food' && snapshot.nation === 'vikings') {
+      return [
+        BuildingType.Farm,
+        BuildingType.Apiary,
+        BuildingType.MeadMaker,
+        BuildingType.Fisherman,
+      ];
+    }
+    return BUILDING_TABS[t];
+  };
+
+  const nationLabel = snapshot.nation === 'vikings' ? 'Viking' : 'Roman';
+
   return (
     <aside class="build-panel" data-testid="build-panel">
       <div class="tab-row">
@@ -81,7 +95,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               disabled={(snapshot.resources[ResourceType.Weapons] ?? 0) < 1}
               onClick={() => commands.recruitUnit(UnitKind.Swordsman)}
             >
-              <span class="build-name">Roman Swordsman</span>
+              <span class="build-name">{nationLabel} {snapshot.nation === 'vikings' ? 'Axe Warrior' : 'Swordsman'}</span>
               <span class="build-cost">Cost: 1 Weapon</span>
             </button>
             <button
@@ -90,7 +104,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               disabled={(snapshot.resources[ResourceType.Weapons] ?? 0) < 1}
               onClick={() => commands.recruitUnit(UnitKind.Bowman)}
             >
-              <span class="build-name">Roman Bowman</span>
+              <span class="build-name">{nationLabel} Bowman</span>
               <span class="build-cost">Cost: 1 Weapon</span>
             </button>
             <button
@@ -111,7 +125,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
             </button>
           </>
         ) : (
-          BUILDING_TABS[tab].map((kind) => {
+          buildingsForTab(tab).map((kind) => {
             const selected = snapshot.placingBuilding === kind;
             return (
               <button

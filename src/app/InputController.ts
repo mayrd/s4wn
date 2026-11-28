@@ -16,6 +16,7 @@ import { Terrain } from '../game/types';
 import { PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { SelectionBox } from './GameStore';
+import { soundManager } from '../audio/SoundManager';
 
 export interface InputCallbacks {
   onSelectionChanged: (unitIds: Set<number>, buildingIndex: number | null) => void;
@@ -23,6 +24,7 @@ export interface InputCallbacks {
   onPlacingChanged: (kind: BuildingType | null) => void;
   onHoverTile: (tile: { x: number; y: number; terrain: string; owner: number; elev: number } | null) => void;
   onStatus: (msg: string) => void;
+  onOrderPulse?: (x: number, z: number, isAttack: boolean) => void;
   onTogglePause: () => void;
   onToggleDebug: () => void;
 }
@@ -260,6 +262,7 @@ export class InputController {
           }
         }
         if (attackers > 0) {
+          this.callbacks.onOrderPulse?.(target.x, target.y, true);
           this.callbacks.onStatus(`Attacking enemy unit #${target.id}`);
           return;
         }
@@ -271,6 +274,7 @@ export class InputController {
       const b = this.gameLoop.economy.getBuilding(meta.entityId);
       if (b && b.ownerId === ENEMY_ID) {
         this.gameLoop.unitManager.moveUnitsTo(ids, b.x, b.y, this.gameLoop.map);
+        this.callbacks.onOrderPulse?.(b.x, b.y, true);
         this.callbacks.onStatus(`Marching on enemy ${buildingName(b.kind)}`);
         return;
       }
@@ -293,6 +297,7 @@ export class InputController {
       }
     }
     if (moved > 0) {
+      this.callbacks.onOrderPulse?.(tile.x, tile.y, false);
       this.callbacks.onStatus(`Moving ${moved} unit${moved > 1 ? 's' : ''} to (${tile.x}, ${tile.y})`);
     }
   }
@@ -340,11 +345,13 @@ export class InputController {
 
   private tryPlaceBuilding(kind: BuildingType, x: number, y: number): void {
     if (!this.isValidPlacement(kind, x, y)) {
-      this.callbacks.onStatus('Cannot place here (needs Roman territory, valid terrain & resources)');
+      soundManager.play('error', 0.45);
+      this.callbacks.onStatus('Cannot place here (needs your territory, valid terrain & resources)');
       return;
     }
     const building = this.gameLoop.economy.tryPlaceBuilding(kind, x, y, this.gameLoop.map, PLAYER_ID);
     if (!building) {
+      soundManager.play('error', 0.45);
       this.callbacks.onStatus('Not enough resources to place building');
       return;
     }
@@ -357,6 +364,7 @@ export class InputController {
       PLAYER_ID,
       this.gameLoop.map,
     );
+    soundManager.play('place', 0.55);
     this.callbacks.onStatus(`Placed ${buildingName(kind)} at (${x}, ${y})`);
     this.setPlacingBuilding(null);
   }
