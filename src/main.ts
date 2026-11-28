@@ -85,6 +85,7 @@ store.commands = {
   togglePause: () => controller?.togglePause(),
   toggleMute: () => controller?.toggleMute(),
   cycleTheme: () => controller?.cycleTheme(),
+  cycleQuality: () => controller?.cycleQuality(),
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
   recruitUnit: (kind) => controller?.recruitUnit(kind),

@@ -12,6 +12,7 @@ import { MatchOutcome } from '../game/SkirmishSetup';
 import { TutorialSnapshot } from '../game/TutorialSteps';
 import { ThemeId } from '../game/VisualThemes';
 import { SpellId } from '../game/MagicSystem';
+import { QualityTier } from '../game/GraphicsQuality';
 import { SaveSlotInfo } from '../core/SaveManager';
 import { PlayableNation } from './AssetManifest';
 
@@ -72,6 +73,7 @@ export interface GameSnapshot {
   screen: ScreenMode;
   nation: PlayableNation;
   theme: ThemeId;
+  quality: QualityTier;
   muted: boolean;
   hasSave: boolean;
   pauseMenuOpen: boolean;
@@ -109,6 +111,7 @@ export interface GameCommands {
   togglePause: () => void;
   toggleMute: () => void;
   cycleTheme: () => void;
+  cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
   recruitUnit: (kind: UnitKind) => void;
@@ -138,6 +141,7 @@ export class GameStore {
       screen: 'menu',
       nation: 'romans',
       theme: 'spring',
+      quality: 'medium',
       muted: false,
       hasSave,
       pauseMenuOpen: false,

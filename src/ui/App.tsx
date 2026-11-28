@@ -33,7 +33,7 @@ export function App({ store }: AppProps) {
       {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
-      {snap.pauseMenuOpen && <PauseModal slots={snap.saveSlots} commands={commands} />}
+      {snap.pauseMenuOpen && <PauseModal slots={snap.saveSlots} quality={snap.quality} commands={commands} />}
 
       {snap.statusMessage && (
         <div class="status-toast" data-testid="status-toast">
