@@ -15,7 +15,7 @@ export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
 
 export type MatchOutcome = 'playing' | 'victory' | 'defeat';
-export type SkirmishNation = 'romans' | 'vikings';
+export type SkirmishNation = 'romans' | 'vikings' | 'mayans' | 'trojans' | 'dark';
 
 export interface SkirmishConfig {
   width: number;
@@ -62,7 +62,7 @@ function addCompletedBuilding(
 }
 
 /**
- * Create a balanced, playable 80x80 skirmish match (Romans vs Vikings):
+ * Create a balanced, playable 80x80 skirmish match for any of the 5 factions:
  * - Guaranteed flat grass clearing for Player 1 (SW) with nearby forest & mountain
  * - Enemy outpost in NE with Castle, GuardTower, and defending garrison
  */
@@ -76,6 +76,15 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
 
   // Player 1 starting stockpile tailored to chosen nation
   const eco = loop.economy;
+  eco.resources[ResourceType.Wood] = 24;
+  eco.resources[ResourceType.Planks] = 16;
+  eco.resources[ResourceType.Stone] = 20;
+  eco.resources[ResourceType.Bread] = 10;
+  eco.resources[ResourceType.Tools] = 8;
+  eco.resources[ResourceType.IronIngots] = 4;
+  eco.resources[ResourceType.Coal] = 4;
+  eco.resources[ResourceType.Weapons] = 4;
+
   if (nation === 'vikings') {
     eco.resources[ResourceType.Wood] = 32;
     eco.resources[ResourceType.Planks] = 22;
@@ -83,19 +92,18 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.resources[ResourceType.Bread] = 8;
     eco.resources[ResourceType.Honey] = 6;
     eco.resources[ResourceType.Mead] = 4;
-    eco.resources[ResourceType.Tools] = 8;
-    eco.resources[ResourceType.IronIngots] = 4;
-    eco.resources[ResourceType.Coal] = 4;
-    eco.resources[ResourceType.Weapons] = 4;
-  } else {
-    eco.resources[ResourceType.Wood] = 24;
-    eco.resources[ResourceType.Planks] = 16;
-    eco.resources[ResourceType.Stone] = 20;
-    eco.resources[ResourceType.Bread] = 10;
-    eco.resources[ResourceType.Tools] = 8;
-    eco.resources[ResourceType.IronIngots] = 4;
-    eco.resources[ResourceType.Coal] = 4;
-    eco.resources[ResourceType.Weapons] = 4;
+  } else if (nation === 'mayans') {
+    eco.resources[ResourceType.Stone] = 28;
+    eco.resources[ResourceType.Gold] = 8;
+    eco.resources[ResourceType.Planks] = 18;
+  } else if (nation === 'trojans') {
+    eco.resources[ResourceType.Stone] = 24;
+    eco.resources[ResourceType.Sulfur] = 6;
+    eco.resources[ResourceType.Weapons] = 6;
+  } else if (nation === 'dark') {
+    eco.resources[ResourceType.Stone] = 26;
+    eco.resources[ResourceType.Coal] = 10;
+    eco.resources[ResourceType.Weapons] = 6;
   }
 
   // ── Player 1 (Romans / Vikings) — SW quadrant ───────────────────────

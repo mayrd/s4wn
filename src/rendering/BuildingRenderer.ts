@@ -19,7 +19,7 @@ import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
 import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
-import { PlayableNation } from '../app/AssetManifest';
+import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
 
 interface RenderedBuilding {
   node: TransformNode;
@@ -40,10 +40,7 @@ export class BuildingRenderer {
   ) {}
 
   private nationForOwner(ownerId: number): PlayableNation {
-    if (ownerId === 2) {
-      return this.playerNation === 'romans' ? 'vikings' : 'romans';
-    }
-    return this.playerNation;
+    return ownerId === 2 ? getOpposingNation(this.playerNation) : this.playerNation;
   }
 
   /** Rebuild completed building visuals once GLB containers finish preloading. */

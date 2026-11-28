@@ -33,7 +33,7 @@ import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot } from './GameStore';
-import { PlayableNation } from './AssetManifest';
+import { PlayableNation, getOpposingNation } from './AssetManifest';
 
 export class GameController {
   private engine: Engine;
@@ -130,8 +130,8 @@ export class GameController {
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
     this.resourceRenderer = new ResourceRenderer(this.scene, map);
 
-    // Preload Roman .glb prefabs asynchronously and seamlessly upgrade meshes
-    void this.glbCache.preloadAll().then(() => {
+    // Preload only the 2 active nations' .glb prefabs asynchronously
+    void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();

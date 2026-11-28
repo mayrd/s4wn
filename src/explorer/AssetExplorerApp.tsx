@@ -22,7 +22,7 @@ import {
   AbstractMesh,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { MODEL_CATALOG, ModelCatalogEntry } from '../app/AssetManifest';
+import { MODEL_CATALOG, ModelCatalogEntry, ALL_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 
 interface ModelStats {
   meshes: number;
@@ -32,7 +32,7 @@ interface ModelStats {
 
 export function AssetExplorerApp() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [nationFilter, setNationFilter] = useState<'all' | 'romans' | 'vikings'>('all');
+  const [nationFilter, setNationFilter] = useState<'all' | PlayableNation>('all');
   const [selected, setSelected] = useState<ModelCatalogEntry>(MODEL_CATALOG[0]);
   const [wireframe, setWireframe] = useState(false);
   const [enemyTint, setEnemyTint] = useState(false);
@@ -146,10 +146,13 @@ export function AssetExplorerApp() {
         </div>
         <div style={{ fontSize: '0.75rem', color: '#c2b294' }}>{filteredModels.length} .glb models</div>
 
-        <div style={{ display: 'flex', gap: '4px' }}>
-          {(['all', 'romans', 'vikings'] as const).map((n) => (
+        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+          <button class={`btn btn-sm ${nationFilter === 'all' ? 'btn-active' : ''}`} onClick={() => setNationFilter('all')}>
+            All
+          </button>
+          {ALL_NATIONS.map((n) => (
             <button key={n} class={`btn btn-sm ${nationFilter === n ? 'btn-active' : ''}`} onClick={() => setNationFilter(n)}>
-              {n === 'all' ? 'All' : n === 'romans' ? 'Romans' : 'Vikings'}
+              {NATION_META[n].label.replace(' Tribe', '')}
             </button>
           ))}
         </div>
