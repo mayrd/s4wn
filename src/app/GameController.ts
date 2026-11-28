@@ -31,7 +31,9 @@ import { UnitRenderer } from '../rendering/UnitRenderer';
 import { EffectsRenderer } from '../rendering/EffectsRenderer';
 import { ResourceRenderer } from '../rendering/ResourceRenderer';
 import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
+import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
+import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption } from './GameStore';
@@ -40,6 +42,8 @@ import { PlayableNation, getOpposingNation } from './AssetManifest';
 export class GameController {
   private engine: Engine;
   private scene: Scene;
+  private hemiLight: HemisphericLight;
+  private sunLight: DirectionalLight;
   private gameLoop: GameLoop;
   private terrainRenderer: SplatTerrainRenderer;
   private waterRenderer: WaterRenderer;
@@ -47,6 +51,7 @@ export class GameController {
   private territoryRenderer: TerritoryRenderer;
   private envRenderer: EnvironmentRenderer;
   private wildlifeRenderer: WildlifeRenderer;
+  private scenicRenderer: ScenicPropsRenderer;
   private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
   private unitRenderer: UnitRenderer;
@@ -55,6 +60,7 @@ export class GameController {
   private cameraController: CameraController;
   private inputController: InputController;
   private tutorial: TutorialTracker;
+  private themeId: ThemeId;
 
   private lastProdCount = new Map<number, number>();
   private completedBuildings = new Set<number>();
@@ -87,8 +93,10 @@ export class GameController {
     mode: 'new' | 'load' | 'tutorial' = 'new',
     nation: PlayableNation = 'romans',
     mapSize: MapSizeOption = 80,
+    theme: ThemeId = 'spring',
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
+    this.themeId = theme;
     this.tutorial = new TutorialTracker(mode === 'tutorial');
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
@@ -103,9 +111,11 @@ export class GameController {
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), this.scene);
     hemi.intensity = 0.78;
     hemi.groundColor = new Color3(0.32, 0.30, 0.22);
+    this.hemiLight = hemi;
 
     const sun = new DirectionalLight('sun', new Vector3(-0.45, -0.85, -0.35), this.scene);
     sun.intensity = 0.92;
+    this.sunLight = sun;
 
     // Create or restore match
     const size = mode === 'tutorial' ? 80 : mapSize;
@@ -142,6 +152,12 @@ export class GameController {
 
     this.wildlifeRenderer = new WildlifeRenderer(this.scene, map);
     this.wildlifeRenderer.build();
+
+    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map);
+    this.scenicRenderer.build();
+
+    // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
+    this.applyTheme(this.themeId);
 
     this.glbCache = new GlbAssetCache(this.scene);
     this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache, nation);
@@ -279,6 +295,7 @@ export class GameController {
     this.waterRenderer.update(dt);
     this.envRenderer.update(dt);
     this.wildlifeRenderer.update(dt);
+    this.scenicRenderer.update(dt, this.gameLoop.economy.buildings);
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
@@ -339,6 +356,28 @@ export class GameController {
   toggleMute(): void {
     soundManager.toggleMute();
     this.pushSnapshot();
+  }
+
+  cycleTheme(): void {
+    const next = nextThemeId(this.themeId);
+    this.applyTheme(next);
+    this.setStatus(`Theme: ${getVisualTheme(next).label}`);
+    this.pushSnapshot();
+  }
+
+  applyTheme(id: ThemeId): void {
+    this.themeId = id;
+    const t = getVisualTheme(id);
+    this.scene.clearColor = new Color4(t.skyColor[0], t.skyColor[1], t.skyColor[2], 1.0);
+    this.scene.fogColor = new Color3(...t.fogColor);
+    this.scene.fogDensity = t.fogDensity;
+    this.hemiLight.intensity = t.hemiIntensity;
+    this.hemiLight.groundColor = new Color3(...t.hemiGround);
+    this.sunLight.diffuse = new Color3(...t.sunColor);
+    this.sunLight.intensity = t.sunIntensity;
+    this.terrainRenderer.applyThemeTint(t.terrainTint);
+    this.waterRenderer.applyTheme(t);
+    this.envRenderer.applyTheme(t);
   }
 
   setGameSpeed(speed: number): void {
@@ -480,6 +519,7 @@ export class GameController {
     this.store.update({
       screen: 'playing',
       nation: this.playerNation,
+      theme: this.themeId,
       muted: soundManager.muted,
       hasSave: SaveManager.hasSave(),
       isPaused: this.gameLoop.state.isPaused,
@@ -518,6 +558,7 @@ export class GameController {
     this.unitRenderer.dispose();
     this.buildingRenderer.dispose();
     this.glbCache.dispose();
+    this.scenicRenderer.dispose();
     this.wildlifeRenderer.dispose();
     this.envRenderer.dispose();
     this.fogRenderer.dispose();

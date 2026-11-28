@@ -10,6 +10,7 @@ import { GameLoop } from './GameLoop';
 import { Economy, BuildingData } from './Economy';
 import { BuildingType, ResourceType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
+import { carveScenicRiver } from './ScenicFeatures';
 
 export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
@@ -191,6 +192,7 @@ function carveSkirmishGeography(map: GameMap): void {
   paintCircle(map, cx, cy, 4, Terrain.Water, -1);
   paintCircle(map, cx - 7, cy + 5, 5, Terrain.Grass, 0);
   paintCircle(map, cx + 7, cy - 5, 5, Terrain.Grass, 0);
+  carveScenicRiver(map);
 }
 
 function paintCircle(

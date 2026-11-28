@@ -63,6 +63,7 @@ uniform sampler2D texSwamp;
 
 uniform vec3 sunDir;
 uniform float tileRepeat;
+uniform vec3 uThemeTint;
 
 void main() {
   vec4 wA = texture2D(splatA, vUV);
@@ -85,11 +86,11 @@ void main() {
   float micro = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453);
   col *= 0.91 + micro * 0.16;
 
-  // Directional + warm Mediterranean hemisphere shading
+  // Directional + warm Mediterranean hemisphere shading + seasonal theme tint
   float ndl = max(dot(normalize(vNormal), normalize(sunDir)), 0.0);
   vec3 skyTint = mix(vec3(0.86, 0.90, 0.96), vec3(1.06, 1.02, 0.93), ndl);
   float light = 0.50 + 0.54 * ndl;
-  gl_FragColor = vec4(col * skyTint * light, 1.0);
+  gl_FragColor = vec4(col * uThemeTint * skyTint * light, 1.0);
 }
 `;
 
@@ -147,7 +148,7 @@ export class SplatTerrainRenderer {
       { vertex: 's4wnTerrain', fragment: 's4wnTerrain' },
       {
         attributes: ['position', 'normal', 'uv'],
-        uniforms: ['world', 'worldViewProjection', 'sunDir', 'tileRepeat'],
+        uniforms: ['world', 'worldViewProjection', 'sunDir', 'tileRepeat', 'uThemeTint'],
         samplers: [
           'splatA', 'splatB',
           'texGrass', 'texForest', 'texDesert', 'texMountain',
@@ -178,6 +179,7 @@ export class SplatTerrainRenderer {
     mat.setTexture('texSwamp', loadTiled(REQUIRED_ASSETS.terrain.swamp));
     mat.setVector3('sunDir', new Vector3(0.45, 0.85, 0.35));
     mat.setFloat('tileRepeat', 0.22);
+    mat.setVector3('uThemeTint', new Vector3(1, 1, 1));
     mat.backFaceCulling = false;
 
     mesh.material = mat;
@@ -185,6 +187,10 @@ export class SplatTerrainRenderer {
     this.mesh = mesh;
     this.material = mat;
     return mesh;
+  }
+
+  applyThemeTint(tint: readonly [number, number, number]): void {
+    this.material?.setVector3('uThemeTint', new Vector3(tint[0], tint[1], tint[2]));
   }
 
   private createSplatTextures(): [RawTexture, RawTexture] {

@@ -17,9 +17,11 @@ import {
   RawTexture,
   Engine,
   Vector2,
+  Color3,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
+import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS } from './AssetRegistry';
 
 const WATER_VERTEX = `
@@ -41,6 +43,8 @@ uniform sampler2D uWaterTex;
 uniform sampler2D uShoreMask;
 uniform vec2 uMapSize;
 uniform float uTime;
+uniform vec3 uDeepColor;
+uniform vec3 uShallowColor;
 varying vec3 vWorldPos;
 
 void main() {
@@ -53,10 +57,8 @@ void main() {
   vec2 mapUV = clamp(vWorldPos.xz / uMapSize, 0.0, 1.0);
   float shore = texture2D(uShoreMask, mapUV).r;
 
-  // Shallow turquoise near coast -> deep Mediterranean blue offshore
-  vec3 deepCol = vec3(0.14, 0.42, 0.68);
-  vec3 shallowCol = vec3(0.26, 0.66, 0.78);
-  vec3 col = mix(deepCol, shallowCol, shore) * (0.72 + waveTex * 0.42);
+  // Shallow turquoise near coast -> deep themed blue offshore
+  vec3 col = mix(uDeepColor, uShallowColor, shore) * (0.72 + waveTex * 0.42);
 
   // Animated white shoreline foam ripples lapping at water edges
   float ripple = sin(shore * 22.0 - uTime * 3.2 + (vWorldPos.x + vWorldPos.z) * 0.8);
@@ -113,7 +115,7 @@ export class WaterRenderer {
       { vertex: 's4wnWater', fragment: 's4wnWater' },
       {
         attributes: ['position'],
-        uniforms: ['world', 'worldViewProjection', 'uMapSize', 'uTime'],
+        uniforms: ['world', 'worldViewProjection', 'uMapSize', 'uTime', 'uDeepColor', 'uShallowColor'],
         samplers: ['uWaterTex', 'uShoreMask'],
         needAlphaBlending: true,
       },
@@ -122,12 +124,20 @@ export class WaterRenderer {
     mat.setTexture('uShoreMask', shoreMask);
     mat.setVector2('uMapSize', new Vector2(this.width, this.height));
     mat.setFloat('uTime', 0);
+    mat.setColor3('uDeepColor', new Color3(0.14, 0.42, 0.68));
+    mat.setColor3('uShallowColor', new Color3(0.26, 0.66, 0.78));
 
     plane.material = mat;
     this.mesh = plane;
     this.texture = tex;
     this.shoreMask = shoreMask;
     this.material = mat;
+  }
+
+  applyTheme(theme: VisualTheme): void {
+    if (!this.material) return;
+    this.material.setColor3('uDeepColor', new Color3(...theme.waterDeep));
+    this.material.setColor3('uShallowColor', new Color3(...theme.waterShallow));
   }
 
   private buildShoreMask(): RawTexture {

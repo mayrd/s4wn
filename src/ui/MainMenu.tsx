@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { GameCommands, MapSizeOption } from '../app/GameStore';
 import { REQUIRED_ASSETS, ALL_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
+import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
 
 interface MainMenuProps {
   hasSave: boolean;
@@ -16,11 +17,12 @@ const MAP_SIZES: Array<[MapSizeOption, string]> = [
 export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [nation, setNation] = useState<PlayableNation>('romans');
   const [mapSize, setMapSize] = useState<MapSizeOption>(80);
+  const [theme, setTheme] = useState<ThemeId>('spring');
   const meta = NATION_META[nation];
 
   return (
     <div class="menu-backdrop" data-testid="main-menu">
-      <div class="menu-card" style={{ width: '380px' }}>
+      <div class="menu-card" style={{ width: '390px' }}>
         <img class="menu-logo" src={REQUIRED_ASSETS.ui.logo} alt="S4WN" />
         <p class="menu-subtitle">Settlers IV · Web-Native v2</p>
 
@@ -58,10 +60,23 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           ))}
         </div>
 
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+          {THEME_ORDER.map((id) => (
+            <button
+              key={id}
+              class={`btn btn-sm ${theme === id ? 'btn-active' : ''}`}
+              data-testid={`theme-${id}`}
+              onClick={() => setTheme(id)}
+            >
+              {VISUAL_THEMES[id].badge}
+            </button>
+          ))}
+        </div>
+
         <button
           class="btn btn-primary"
           data-testid="btn-new-skirmish"
-          onClick={() => commands.startNewSkirmish(nation, mapSize)}
+          onClick={() => commands.startNewSkirmish(nation, mapSize, theme)}
         >
           Start {meta.label} Skirmish
         </button>
