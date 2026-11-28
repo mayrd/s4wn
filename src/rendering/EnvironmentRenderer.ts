@@ -438,6 +438,11 @@ export class EnvironmentRenderer {
     this.meshes.push(mesh);
   }
 
+  rebuild(): void {
+    this.dispose();
+    this.build();
+  }
+
   dispose(): void {
     for (const m of this.meshes) m.dispose();
     for (const mat of this.windMats) mat.dispose();

@@ -12,6 +12,7 @@ import {
   MeshBuilder,
   StandardMaterial,
   Color3,
+  AnimationGroup,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
@@ -21,9 +22,13 @@ import { GlbAssetCache, resolveUnitGlbUrl } from './GlbAssetCache';
 import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
 import { getResourceColor } from './ResourceRenderer';
 
+type AnimClip = 'idle' | 'walk' | 'work' | 'attack' | 'death';
+
 interface RenderedUnit {
   root: TransformNode;
   body: TransformNode;
+  animMap: Partial<Record<AnimClip, AnimationGroup>>;
+  activeClip: AnimClip | null;
   ring: Mesh;
   hpBg: Mesh;
   hpFill: Mesh;
@@ -59,9 +64,21 @@ export class UnitRenderer {
 
   rebuildAll(): void {
     for (const entry of this.entries.values()) {
+      for (const ag of Object.values(entry.animMap)) ag?.dispose();
       entry.root.dispose();
     }
     this.entries.clear();
+  }
+
+  private playClip(entry: RenderedUnit, clip: AnimClip): boolean {
+    const group = entry.animMap[clip];
+    if (!group) return false;
+    if (entry.activeClip !== clip) {
+      if (entry.activeClip) entry.animMap[entry.activeClip]?.stop();
+      group.start(clip !== 'death', 1.0);
+      entry.activeClip = clip;
+    }
+    return true;
   }
 
   sync(units: Unit[], selectedIds: ReadonlySet<number>, timeSec: number): void {
@@ -86,7 +103,7 @@ export class UnitRenderer {
       const wy = this.map.getHeightAt(u.x, u.y);
       entry.root.position.set(u.x, wy, u.y);
 
-      // Face movement target
+      // Face movement target smoothly
       if (u.state === UnitState.Moving && u.targetX !== null && u.targetY !== null) {
         const dx = u.targetX - u.x;
         const dz = u.targetY - u.y;
@@ -95,19 +112,49 @@ export class UnitRenderer {
         }
       }
 
-      // Simple walk/combat animation
-      if (u.dyingTimer !== null) {
-        entry.body.rotation.x = Math.PI / 2;
-        entry.body.position.y = 0.15;
-      } else if (u.state === UnitState.Moving) {
-        entry.body.rotation.x = 0;
-        entry.body.position.y = Math.abs(Math.sin(timeSec * 12 + u.id)) * 0.12;
-      } else if (u.state === UnitState.Fighting) {
-        entry.body.rotation.x = Math.sin(timeSec * 14 + u.id) * 0.22;
-        entry.body.position.y = 0;
-      } else {
-        entry.body.rotation.x = 0;
-        entry.body.position.y = 0;
+      // Drive skeletal glTF AnimationGroups when present, else lively procedural motion
+      const targetClip: AnimClip =
+        u.dyingTimer !== null
+          ? 'death'
+          : u.state === UnitState.Moving
+            ? 'walk'
+            : u.state === UnitState.Fighting
+              ? 'attack'
+              : u.state === UnitState.Working
+                ? 'work'
+                : 'idle';
+
+      const hasSkeletal = this.playClip(entry, targetClip);
+      if (!hasSkeletal) {
+        if (targetClip === 'death') {
+          entry.body.rotation.x = Math.PI / 2;
+          entry.body.rotation.z = 0;
+          entry.body.position.y = 0.15;
+          entry.body.scaling.y = 1;
+        } else if (targetClip === 'walk') {
+          const stride = timeSec * 11 + u.id * 1.7;
+          entry.body.rotation.x = 0.08;
+          entry.body.rotation.z = Math.sin(stride) * 0.09;
+          entry.body.position.y = Math.abs(Math.sin(stride)) * 0.11;
+          entry.body.scaling.y = 1;
+        } else if (targetClip === 'attack') {
+          const swing = Math.sin(timeSec * 14 + u.id);
+          entry.body.rotation.x = swing * 0.26;
+          entry.body.rotation.z = Math.cos(timeSec * 14 + u.id) * 0.10;
+          entry.body.position.y = Math.max(0, swing) * 0.06;
+          entry.body.scaling.y = 1;
+        } else if (targetClip === 'work') {
+          entry.body.rotation.x = Math.sin(timeSec * 7.5 + u.id) * 0.22;
+          entry.body.rotation.z = 0;
+          entry.body.position.y = 0;
+          entry.body.scaling.y = 1;
+        } else {
+          // Subtle idle breathing pulse
+          entry.body.rotation.x = 0;
+          entry.body.rotation.z = 0;
+          entry.body.position.y = 0;
+          entry.body.scaling.y = 1 + Math.sin(timeSec * 2.4 + u.id * 0.9) * 0.025;
+        }
       }
 
       // Carried resource bundle
@@ -140,6 +187,7 @@ export class UnitRenderer {
 
     for (const [id, entry] of this.entries) {
       if (!active.has(id)) {
+        for (const ag of Object.values(entry.animMap)) ag?.dispose();
         entry.root.dispose();
         this.entries.delete(id);
       }
@@ -150,9 +198,25 @@ export class UnitRenderer {
     const root = new TransformNode(`unit-root-${u.id}`, this.scene);
     const owner = u.ownerId || 1;
     const prefix = `unit-${u.id}`;
-    const glb = this.glbCache?.instantiate(resolveUnitGlbUrl(u.kind, this.nationForOwner(owner)), owner, prefix);
-    const body = glb ?? buildProceduralUnit(this.scene, u.kind, owner, prefix);
+    const glb = this.glbCache?.instantiateWithAnimations(
+      resolveUnitGlbUrl(u.kind, this.nationForOwner(owner)),
+      owner,
+      prefix,
+    );
+    const body = glb?.root ?? buildProceduralUnit(this.scene, u.kind, owner, prefix);
     body.parent = root;
+
+    const animMap: Partial<Record<AnimClip, AnimationGroup>> = {};
+    if (glb) {
+      for (const ag of glb.animationGroups) {
+        const lower = ag.name.toLowerCase();
+        if (lower.includes('walk') || lower.includes('run')) animMap.walk = ag;
+        else if (lower.includes('attack') || lower.includes('fight')) animMap.attack = ag;
+        else if (lower.includes('work') || lower.includes('chop')) animMap.work = ag;
+        else if (lower.includes('death') || lower.includes('die')) animMap.death = ag;
+        else if (lower.includes('idle')) animMap.idle = ag;
+      }
+    }
 
     for (const child of body.getChildMeshes()) {
       child.metadata = { entityType: 'unit', entityId: u.id };
@@ -196,11 +260,12 @@ export class UnitRenderer {
     carryBox.isPickable = false;
     carryBox.isVisible = false;
 
-    return { root, body, ring, hpBg, hpFill, hpFillMat, carryBox, carryMat };
+    return { root, body, animMap, activeClip: null, ring, hpBg, hpFill, hpFillMat, carryBox, carryMat };
   }
 
   dispose(): void {
     for (const entry of this.entries.values()) {
+      for (const ag of Object.values(entry.animMap)) ag?.dispose();
       entry.root.dispose();
     }
     this.entries.clear();

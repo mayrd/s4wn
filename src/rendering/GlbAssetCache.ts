@@ -125,7 +125,11 @@ export class GlbAssetCache {
     );
   }
 
-  instantiate(url: string, ownerId: number, prefix: string): TransformNode | null {
+  instantiateWithAnimations(
+    url: string,
+    ownerId: number,
+    prefix: string,
+  ): { root: TransformNode; animationGroups: import('@babylonjs/core').AnimationGroup[] } | null {
     const container = this.containers.get(url);
     if (!container) return null;
 
@@ -149,7 +153,16 @@ export class GlbAssetCache {
       }
     }
 
-    return root;
+    // Stop auto-playing groups so UnitRenderer controls state transitions cleanly
+    for (const ag of result.animationGroups) {
+      ag.stop();
+    }
+
+    return { root, animationGroups: result.animationGroups };
+  }
+
+  instantiate(url: string, ownerId: number, prefix: string): TransformNode | null {
+    return this.instantiateWithAnimations(url, ownerId, prefix)?.root ?? null;
   }
 
   dispose(): void {

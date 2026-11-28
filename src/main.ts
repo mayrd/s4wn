@@ -78,6 +78,11 @@ store.commands = {
     });
   },
   togglePauseMenu: () => controller?.togglePauseMenu(),
+  toggleEditor: () => controller?.toggleEditor(),
+  setEditorTool: (tool) => controller?.setEditorTool(tool),
+  setEditorRadius: (radius) => controller?.setEditorRadius(radius),
+  rebuildNature: () => controller?.rebuildNature(),
+  exportMapJson: () => controller?.exportMapJson(),
   saveGame: () => controller?.saveGame(),
   saveSlot: (slot) => controller?.saveSlot(slot),
   loadSlot: (slot) => controller?.loadSlot(slot),

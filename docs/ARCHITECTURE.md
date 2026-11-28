@@ -1,202 +1,149 @@
 # S4WN — System Architecture
 
-> This document is the high-level entry point for understanding the S4WN codebase. It summarizes data flow, key entry points, and module responsibilities. For agent rules, conventions, commands, and guardrails, see [AGENTS.md](../AGENTS.md). For game data, see [BASE.md](../BASE.md) (never modify it).
+> High-level entry point for understanding the S4WN v2 codebase. For project rules, commands, and guardrails see [AGENTS.md](../AGENTS.md). For authoritative *Settlers IV* game data see [BASE.md](../BASE.md).
 
-S4WN is a web-native reimplementation of *The Settlers IV* built with **TypeScript + Babylon.js**. It runs entirely in the browser (WebGL/WebGPU), uses no original game files, and generates all assets procedurally.
-
----
-
-## 1. High-Level Architecture
-
-The app splits into three concentric layers:
-
-1. **Bootstrap / Menu layer** — lightweight, no 3D engine. `main.ts` initializes global error handling, the `UIManager` (splash → main menu → nation select), and the `NationLoader` registry.
-2. **Game Application layer** — the heavy Babylon.js `GameApp`, loaded **lazily via dynamic `import()`** only when the player starts/loads a game. It owns the engine, scene, camera, `GameLoop`, and wires game logic to rendering and UI.
-3. **Game Logic layer** — pure, deterministic TypeScript modules (economy, units, pathfinding, AI, territory, logistics, trade) that contain **no Babylon.js imports** and are unit-testable without a 3D engine.
-
-```
-Browser
-   │  loads index.html
-   ▼
-src/main.ts  ── errorHandler.init() · UIManager (menu) · NationLoader.discover()
-   │  waits for window 'game-start' CustomEvent {nation, mode}
-   ▼  dynamic import() ▲ lazy (keeps first paint fast)
-src/GameApp.ts ── Babylon Engine/Scene · ArcRotateCamera · wiring
-   ├─ pure logic   → GameLoop ─┬─ Economy
-   │                            ├─ UnitManager
-   │                            ├─ WorkerAI
-   │                            ├─ CombatAI
-   │                            ├─ TerritoryManager
-   │                            ├─ Logistics
-   │                            ├─ TradeRouteManager
-   │                            └─ MaritimeTradeManager        (each tick())
-   ├─ rendering   → TerrainRenderer · WaterPlane · UnitRenderer · BuildingMesh
-   │                · TerritoryOverlay · SupplyChainRenderer · ResourceItemRenderer
-   │                · TradeRouteRenderer · MaritimeTradeRenderer · Construction/DestructionAnimator
-   │                · ShadowPipeline · ParticleSystem · GridRenderer
-   ├─ UI overlay  → HUD · InGameMenu · DebugPanel · BuildingPlacement
-   │                · ObjectExplorer (standalone-capable) · TutorialDialog · EntityInfoTooltip/DetailPanel
-   └─ services    → SaveManager (localStorage) · SoundManager (Web Audio)
-```
+S4WN is a browser-native reimplementation of *The Settlers IV* built with **TypeScript, Babylon.js 9, and Preact**. All visual and audio assets are procedurally generated in standard web formats (`.glb`, `.png`, `.json`, Web Audio API).
 
 ---
 
-## 2. Data Flow
+## 1. Layered Architecture
 
-### 2.1 Boot & Game Start
-1. `index.html` loads `src/main.ts` (Vite publicDir = `assets/`).
-2. `errorHandler.init()` installs global unhandled-error handlers.
-3. `UIManager` shows the splash screen, then the main menu; `NationLoader.discover()` reads `assets/nations/*/manifest.json` and `rebuildLegacyConstants()` repopulates legacy constants (`NATION_NAMES`, etc.).
-4. On `game-start`, `main.ts` bridges the splash, dynamic-imports `GameApp`, constructs it with `(canvasId, mode, nation)`, and awaits `app.readyPromise` before hiding the loader.
+S4WN separates concerns into four clean layers:
 
-### 2.2 Simulation Loop
-- `GameApp` registers a Babylon render loop. Each frame it calls `gameLoop.tick()`.
-- `GameLoop.tick()` advances economy production, unit/AI decisions, territory, logistics carrier movement, and trade missions.
-- Tick subscribers (HUD, ObjectExplorer, renderers like `TerritoryOverlay`, `SupplyChainRenderer`, `ResourceItemRenderer`, `TradeRouteRenderer`, `MaritimeTradeRenderer`) refresh via `GameLoop.onTick()`.
-
-### 2.3 Interaction
-- Picking on the canvas → `BuildingPlacement` ghost preview → `Economy`/`TerritoryManager` validation → `building-placed` CustomEvent → `BuildingMesh` + `ConstructionAnimator`.
-- `DebugPanel` toggles overlays (grid, territory, supply, maritime trade, Babylon Inspector).
-
-### 2.4 Persistence & Audio
-- `SaveManager` serializes `GameLoop`/`Economy`/`Map` to `localStorage`; restore on `mode === 'load'`.
----
-
-## 3. Module Responsibilities
-
-### `src/main.ts` (bootstrap)
-Entry point; global error handling; lightweight menu; lazy `GameApp` import triggered by `game-start`; cleanup on `game-exit`/`beforeunload`.
-
-### `src/GameApp.ts` (composition root)
-Owns the Babylon `Engine`/`Scene`/`ArcRotateCamera`; instantiates and wires all game-logic, rendering, UI, and service modules; runs the render loop; exposes `readyPromise`; disposes everything on exit.
-
-### `src/game/` (pure game logic — no Babylon.js)
-| Module | Responsibility |
-|--------|----------------|
-| `GameLoop.ts` | Tick-based simulation orchestrator; emits `onTick` to subscribers |
-| `Economy.ts` | Resources, buildings, production chains, storage capacity (StorageYard-aware) |
-| `Unit.ts` / `UnitManager.ts` | Unit model + lifecycle/state/stance |
-| `WorkerAI.ts` | Worker/settler assignment & movement |
-| `CombatAI.ts` | Military unit behavior |
-| `Pathfinder.ts` | A* pathfinding with terrain costs |
-| `TerritoryManager.ts` | Territory ownership + `placeBorderPosts()` |
-| `BorderPost.ts` | Border post model |
-| `Logistics.ts` | Carrier/resource demand–supply matching, physical `ResourceItem`s |
-| `TradeRouteManager.ts` | Donkey land trade routes between Marketplaces |
-| `MaritimeTradeManager.ts` | Ship trade between LandingDocks |
-| `ConstructionManager.ts` | Building construction progress |
-| `Nation.ts` / `NationLoader.ts` / `NationRegistry.ts` / `NationValidator.ts` | Nation packs, registry, validation |
-| `TutorialManager.ts` | Interactive tutorial steps |
-| `Map.ts` | Terrain, elevation, resources |
-| `types.ts` | Domain enums/interfaces (Terrain, ResourceType, UnitKind, …) |
-| `particles/ParticleSystem.ts` | Particle effects |
-
-### `src/rendering/` (Babylon.js rendering — side-effect layer)
-Terrain, water, grids, units, buildings, territory overlay, supply-chain + resource-item + trade-route + maritime trade visualizers, construction/destruction animators, shadows, particles.
-
-### `src/ui/` (DOM overlay)
-`UIManager`, `HUD`, `InGameMenu`, `DebugPanel`, `BuildingPlacement`, `ObjectExplorer` (+ `explorer/*` submodules), `TutorialDialog`, `EntityInfoTooltip`, `EntityDetailPanel`, `PlacementValidator`, `styles.css`.
-
-### `src/core/` (cross-cutting)
-`Logger`, `ErrorHandler`, `ErrorOverlay`, `SaveManager`, `ViewCuller`, `CapabilityChecker`, `Assert`.
-
-### `src/audio/`
-`SoundManager` — procedural Web Audio.
-
-### `src/economy/`
-`types.ts` — authoritative `BuildingType`, `ResourceType` (19), `ToolKind`, production chains, costs, metadata.
-
-### Support
-- `tests/` — Playwright config + UI/visual specs; `jest.config.js` maps Babylon mocks.
-- `scripts/` + `scripts/generators/` — procedural asset generation (Python/Node).
-- `assets/` — generated textures/models/UI/nations (Vite publicDir).
-- `.github/workflows/ci.yml` — typecheck → unit tests → (UI optional) → build → Docker multi-arch.
+1. **Entry & Mode Switch (`src/main.ts`)**
+   - Initializes global `ErrorHandler` and `Logger`.
+   - Checks `?explorer=1` query param: either mounts the standalone 3D [AssetExplorerApp](../src/explorer/AssetExplorerApp.tsx) or boots the full Preact HUD + `GameController`.
+2. **Application & Reactive State (`src/app/`)**
+   - `GameStore` holds reactive UI state (resources, selection, build mode, editor brush, theme, graphics quality, pause/save modals, tutorial step) and notifies Preact subscribers.
+   - `GameController` is the composition root: owns the Babylon `Engine`/`Scene`, `CameraController`, `InputController`, `GameLoop`, renderers, `SoundManager`, and `SaveManager`.
+   - `AssetManifest` declares every static URL fetched at runtime (105+ assets), verified at build time by `scripts/validate_assets.mjs`.
+3. **Pure Simulation Core (`src/game/`, `src/economy/`, `src/core/`)**
+   - **Zero Babylon.js imports.** Deterministic, fast, and 100% unit-testable in Jest/Node.
+   - Drives tick-based economy, logistics, unit AI, combat, territory, enemy AI, magic, wildlife, scenic features, tutorial tracking, and map editor brushes.
+4. **3D Rendering & Preact UI (`src/rendering/`, `src/ui/`)**
+   - `src/rendering/` renders terrain, water, wind-animated foliage, scenic props, wildlife, buildings, animated GLB units, fog of war, territory borders, effects, and GPU-tiered post-processing.
+   - `src/ui/` renders lightweight Preact HUD overlays (`MainMenu`, `TopBar`, `BuildPanel`, `SelectionPanel`, `Minimap`, `EditorPanel`, `PauseModal`, `TutorialBanner`, `DebugOverlay`).
 
 ---
 
-## 4. System Architecture (Mermaid)
+## 2. Architecture Diagram
 
 ```mermaid
 flowchart TB
   subgraph Browser
-    HTML["index.html<br/>(#game-container, #renderCanvas, #ui-overlay)"]
-    MAIN["src/main.ts<br/>bootstrap · errorHandler · UIManager · NationLoader"]
-    GAMEAPP["src/GameApp.ts<br/>Engine · Scene · ArcRotateCamera<br/>composition root"]
+    HTML["index.html (#renderCanvas + #ui-root)"]
+    MAIN["src/main.ts<br/>ErrorHandler · ?explorer=1 switch"]
   end
 
-  subgraph Logic["Pure game logic (no Babylon.js) — src/game, src/core"]
-    LOOP["GameLoop<br/>tick() + onTick subscribers"]
-    ECO["Economy"]
-    UNITS["UnitManager / WorkerAI / CombatAI"]
-    TERR["TerritoryManager / BorderPost"]
-    LOG["Logistics"]
-    TRADE["TradeRouteManager / MaritimeTradeManager"]
-    MAP["Map / Pathfinder"]
+  subgraph App["Application Layer (src/app/)"]
+    STORE["GameStore<br/>Reactive UI state"]
+    CTRL["GameController<br/>Babylon Engine/Scene · Render loop"]
+    CAM["CameraController"]
+    INP["InputController<br/>Selection · Placement · Editor paint"]
+    MAN["AssetManifest<br/>105+ validated URLs"]
   end
 
-  subgraph Render["Rendering — src/rendering"]
-    TERRAIN["TerrainRenderer · WaterPlane"]
-    ENTITY["UnitRenderer · BuildingMesh"]
-    OVERLAY["TerritoryOverlay · SupplyChainRenderer ·<br/>ResourceItemRenderer · TradeRouteRenderer<br/>MaritimeTradeRenderer"]
-    ANIM["ConstructionAnimator · DestructionAnimator"]
+  subgraph Sim["Pure Simulation Core (src/game/, src/economy/, src/core/)"]
+    LOOP["GameLoop (tick + onTick)"]
+    ECO["Economy · ConstructionManager · Logistics"]
+    UNITS["UnitManager · WorkerAI · CombatAI · EnemyAI"]
+    WORLD["GameMap · Pathfinder · TerritoryManager · BorderPost"]
+    EXTRA["MagicSystem · ScenicFeatures · WildlifeSim<br/>TutorialSteps · MapEditorBrush · VisualThemes · GraphicsQuality"]
+    TRADE["TradeRouteManager · MaritimeTradeManager"]
+    CORE["SaveManager · ViewCuller · Logger · ErrorHandler"]
   end
 
-  subgraph UI["UI overlay — src/ui"]
-    HUD["HUD · InGameMenu · DebugPanel"]
-    PLACE["BuildingPlacement"]
-    EXPL["ObjectExplorer (standalone-capable)"]
+  subgraph Render["Babylon.js 3D Rendering (src/rendering/)"]
+    TERR["SplatTerrainRenderer · WaterRenderer · FogOfWarRenderer"]
+    ENV["EnvironmentRenderer · ScenicPropsRenderer · WildlifeRenderer · WindMaterial"]
+    ENT["BuildingRenderer · UnitRenderer · ResourceRenderer · GlbAssetCache"]
+    FX["EffectsRenderer · TerritoryRenderer · PostFxManager"]
   end
 
-  subgraph Services
-    SAVE["core/SaveManager (localStorage)"]
-    AUDIO["audio/SoundManager (Web Audio)"]
-    NATION["game/NationLoader · NationRegistry<br/>NationValidator"]
+  subgraph UI["Preact UI Overlay (src/ui/)"]
+    APP["App.tsx"]
+    PANELS["MainMenu · TopBar · BuildPanel · SelectionPanel<br/>Minimap · EditorPanel · PauseModal · TutorialBanner · DebugOverlay"]
   end
 
   HTML --> MAIN
-  MAIN -->|"game-start CustomEvent"| GAMEAPP
-  GAMEAPP --> LOOP
+  MAIN --> CTRL
+  MAIN --> APP
+  APP <--> STORE
+  CTRL <--> STORE
+  CTRL --> CAM
+  CTRL --> INP
+  CTRL --> LOOP
   LOOP --> ECO
   LOOP --> UNITS
-  LOOP --> TERR
-  LOOP --> LOG
+  LOOP --> WORLD
+  LOOP --> EXTRA
   LOOP --> TRADE
-  LOOP --> MAP
-  GAMEAPP --> TERRAIN
-  GAMEAPP --> ENTITY
-  GAMEAPP --> OVERLAY
-  GAMEAPP --> ANIM
-  GAMEAPP --> HUD
-  GAMEAPP --> PLACE
-  GAMEAPP --> EXPL
-  GAMEAPP --> SAVE
-  GAMEAPP --> AUDIO
-  GAMEAPP --> NATION
-  ECO -->|"building-placed"| PLACE
-  LOOP -->|"onTick"| HUD
-  LOOP -->|"onTick"| EXPL
-  LOOP -->|"onTick"| OVERLAY
+  CTRL --> CORE
+  CTRL --> TERR
+  CTRL --> ENV
+  CTRL --> ENT
+  CTRL --> FX
+  MAN -.-> ENT
+  MAN -.-> TERR
+  MAN -.-> ENV
+  APP --> PANELS
 ```
 
 ---
 
-## 5. Key Entry Points
+## 3. Module Map
 
-| Concern | Entry point |
-|---------|-------------|
-| App boot | `src/main.ts` |
-| Game init / composition | `src/GameApp.ts` (constructor + `initSystems`/`initRendering`/`initUI`/`initLoop`) |
-| Simulation step | `src/game/GameLoop.ts` → `tick()` |
-| Economy data | `src/economy/types.ts` |
-| Nation packs | `assets/nations/*/manifest.json` → `NationLoader` |
-| Save/load | `src/core/SaveManager.ts` |
+### `src/app/` (Composition & Input)
+| Module | Responsibility |
+|---|---|
+| `GameController.ts` | Owns Babylon `Engine`/`Scene`, wires simulation to renderers, runs render/simulation loop, handles save/load, map editor rebuilds, and themes |
+| `GameStore.ts` | Lightweight reactive state store bridging `GameController` and Preact UI |
+| `CameraController.ts` | Orbital `ArcRotateCamera` with smooth panning, zoom, rotation, and touch gestures |
+| `InputController.ts` | Pointer picking, RTS box-selection, building placement preview, and map editor brush painting |
+| `AssetManifest.ts` | Authoritative list of all runtime `.glb` and `.png` URLs + 5-faction metadata |
+
+### `src/game/` & `src/economy/` (Pure Simulation — No Babylon.js)
+| Module | Responsibility |
+|---|---|
+| `GameLoop.ts` | Tick orchestrator with `onTick` subscriber hooks |
+| `Economy.ts` & `src/economy/types.ts` | Resources, building costs, production chains, storage capacity |
+| `Unit.ts` / `UnitManager.ts` / `WorkerAI.ts` / `CombatAI.ts` | Unit lifecycle, gathering/hauling AI, squad combat & stances |
+| `EnemyAI.ts` | Autonomous rival AI (expansion, economy, counter-raiding) |
+| `Map.ts` / `Pathfinder.ts` / `SkirmishSetup.ts` | Heightmap/terrain grid, A* pathfinding, procedural skirmish generation |
+| `TerritoryManager.ts` / `BorderPost.ts` | Faction territory ownership & border stone placement |
+| `Logistics.ts` / `ConstructionManager.ts` | Carrier supply-demand matching, resource stacks, construction progress |
+| `MagicSystem.ts` | Temple mana generation, Healer's Hut aura, 4 faction Divine Spells |
+| `ScenicFeatures.ts` / `WildlifeSim.ts` | Winding rivers, bridges, waterfalls, wheat plots, ambient wildlife simulation |
+| `VisualThemes.ts` / `GraphicsQuality.ts` | 4 live visual theme palettes & GPU-tier quality auto-detection |
+| `MapEditorBrush.ts` | Pure circular biome & elevation brush tool for the Custom Map Editor |
+| `TutorialSteps.ts` | 7-step Roman interactive tutorial state tracker |
+| `Nation.ts` / `NationLoader.ts` / `NationRegistry.ts` / `NationValidator.ts` | Nation pack metadata (`assets/nations/*/nation.json`) & validation against `BASE.md` |
+| `TradeRouteManager.ts` / `MaritimeTradeManager.ts` | Land donkey trade & maritime dock trade logic |
+
+### `src/rendering/` (Babylon.js 3D Pipeline)
+| Module | Responsibility |
+|---|---|
+| `SplatTerrainRenderer.ts` | Splat-mapped terrain mesh with tri-planar cliff projection, micro-bump relief, and live `rebuild()` |
+| `WaterRenderer.ts` | Animated water surface with GLSL shoreline foam |
+| `EnvironmentRenderer.ts` | Instanced trees, alpha-cutout wind-swaying grass/wildflowers/ferns, rocks, and live `rebuild()` |
+| `WindMaterial.ts` | Custom GLSL wind-sway vertex shader & alpha-cutout foliage shader with LOD fade |
+| `ScenicPropsRenderer.ts` / `WildlifeRenderer.ts` | Stone bridges, waterfalls, ruins, growing crops, birds, butterflies, fireflies, leaping fish |
+| `GlbAssetCache.ts` / `AssetRegistry.ts` | Cached `SceneLoader.LoadAssetContainerAsync` prefab & `AnimationGroup` instantiation |
+| `BuildingRenderer.ts` / `UnitRenderer.ts` / `ResourceRenderer.ts` | Faction GLB buildings, animated GLB units (canonical `AnimationGroup` + procedural gait), stacked resource crates |
+| `PostFxManager.ts` | GPU-tiered `DefaultRenderingPipeline` (ACES Filmic, Bloom, FXAA) & `CascadedShadowGenerator` |
+| `TerritoryRenderer.ts` / `FogOfWarRenderer.ts` / `EffectsRenderer.ts` | Territory borders, fog-of-war overlay, construction/combat particles & floating `+1` labels |
+
+### `src/ui/` & `src/explorer/` (Preact Views)
+- `App.tsx`, `MainMenu.tsx`, `TopBar.tsx`, `BuildPanel.tsx`, `SelectionPanel.tsx`, `Minimap.tsx`, `EditorPanel.tsx`, `PauseModal.tsx`, `TutorialBanner.tsx`, `DebugOverlay.tsx`, `styles.css`.
+- `src/explorer/AssetExplorerApp.tsx`: Standalone 3D turntable viewer for all 91 faction `.glb` models (`?explorer=1`).
+
+### `src/core/` & `src/audio/`
+- `SaveManager.ts` (3-slot `localStorage` + JSON export), `ViewCuller.ts`, `Logger.ts`, `ErrorHandler.ts`, `SoundManager.ts` (Web Audio procedural SFX).
 
 ---
 
-## 6. Testing Strategy
+## 4. Build, Validation & Deployment
 
-- **Unit (Jest)** — colocated in `src/**/__tests__/`; run with `npm test`.
-- **Visual regression / UI (Playwright)** — `tests/ui/*.spec.ts` with committed baselines; run with `npm run test:ui`.
-- **Unified gate** — `npm run check` (typecheck + unit) and `npm run check:full` (+ UI).
-- **Asset validation (Python)** — `scripts/validate_config.py`, `scripts/validate_test_maps.py`.
-- `SoundManager` synthesizes procedural sounds (Web Audio API — no original S4 audio).
+- **Vite (`vite.config.ts`)**: `publicDir: 'assets'`, TypeScript + Preact JSX, production sourcemaps → `dist/`.
+- **CI (`.github/workflows/ci.yml`)**: `tsc --noEmit` → `npm run validate:assets` (existence + GLB binary header + `<= 512 KB` budget) → Jest unit tests → Vite build → Playwright E2E → multi-arch Docker build (`linux/amd64`, `linux/arm64`) pushed to `ghcr.io/mayrd/s4wn:latest`.
+- **Production Runtime (`Dockerfile`, `web/Caddyfile`, `docker-compose.yml`)**: Single `caddy:2-alpine` container serving `dist/` with zstd/gzip compression, `/healthz` healthcheck, immutable bundle caching, and `dumb-init`.

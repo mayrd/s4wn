@@ -1,116 +1,101 @@
-# S4WN — Siedler 4 Wildering New-Dawn
+# S4WN — Settlers IV Web-Native
 
-> **⚠️ Priority: [BASE.md](BASE.md)** contains game knowledge (building data, production chains). Never modify BASE.md.
-
-Web-native reimplementation of *The Settlers IV* (2001). Open-source, runs in any browser, no original game files required.
+Open-source, browser-native reimplementation of *The Settlers IV* (2001) built with **TypeScript, Babylon.js 9, and Preact**. Runs directly in modern desktop and mobile browsers — zero original game files required.
 
 ---
 
-## Test-Driven Development
+## Features
 
-This project follows **strict TDD discipline**. Every feature begins with a failing test.
+- **5 Playable Factions:** Romans, Vikings, Mayans, Trojans, and the Dark Tribe — each with faction-specific 3D `.glb` buildings, units, Hero Castles, and economy chains (91 procedural `.glb` models).
+- **Full RTS Economy & Combat:** Free-roaming carriers with stacked resource crates, wood/food/mining/metallurgy production chains, Pioneers & border-stone territory expansion, Barracks training, RTS box-selection, combat stances, and an expanding/counter-raiding Enemy AI.
+- **Living 3D World (AAA Visual Pipeline):**
+  - Splat-mapped terrain with tri-planar cliff rock projection and micro-bump relief.
+  - GPU-tiered Post-FX (`Auto`, `High`, `Low`) with ACES Filmic tone mapping, bloom, FXAA, and cascaded directional shadows.
+  - Painterly alpha-cutout wind-swaying grass, wildflowers, ferns, trees, winding rivers with stone bridges, mountain waterfalls, and animated shoreline foam.
+  - Ambient wildlife simulation (flocking birds, butterflies, fireflies, leaping lake fish).
+  - **4 Live Visual Themes:** Spring Meadow, Autumn Gold, Winter Snow, Dark Fantasy.
+- **Divine Magic & Guided Tutorial:** Temple-powered Mana, Healer's Hut aura, 4 faction-flavored Divine Spells, and a 7-step Roman interactive tutorial.
+- **Built-in Custom Map Editor:** Live terrain/biome/elevation sculpting brushes with instant mesh & forest rebuilds and `.json` map export.
+- **Multi-Slot Save/Load & Audio:** 3 `localStorage` save slots + JSON export, procedural Web Audio SFX (`SoundManager`), and standalone 3D Asset Explorer (`?explorer=1`).
 
-### Quick Start (Testing)
+---
+
+## Deployment (Docker & Docker Compose)
+
+S4WN ships as a single lightweight **Caddy 2** static container (`linux/amd64` and `linux/arm64`) with gzip/zstd compression, immutable asset caching, and a `/healthz` healthcheck.
+
+### Option 1: Pull & Run Prebuilt Image (GHCR)
+
 ```bash
-npm install          # Install dependencies
-npm run check        # UNIFIED gate: type-check + unit tests (before any commit)
-npm run check:full   # UNIFIED gate + Playwright UI/visual regression
-npm test             # Run unit tests (Jest) - must be green before any commit
-npm run test:ui      # Run visual regression tests (Playwright)
-./tests/run_tests.sh # Run full pipeline (Typecheck + UI tests)
-npm run dev          # Start development server (Vite)
+docker compose up -d
 ```
 
-### TDD Workflow
-1. Write a failing test for the behavior you want
-2. Run tests to confirm the test fails for the right reason
-3. Implement minimally to make the test pass
-4. Refactor while keeping tests green
-5. Commit with test results verified
+The game is served at `http://localhost:8766` (override with `S4WN_PORT=8080 docker compose up -d`).
 
-### Testing Stack
-| Layer | Framework | Command |
-|-------|-----------|---------|
-| Unit | Jest | `npm test` |
-| Visual Regression | Playwright | `npm run test:ui` |
-| Type Check | TypeScript | `npx tsc --noEmit` |
-| Full Pipeline | Shell script | `./tests/run_tests.sh` |
+### Option 2: Build Locally with Docker Compose
 
----
-
-## Architecture
-
+```bash
+docker compose up --build -d
 ```
-Browser → index.html
-  ├─ Babylon.js Engine (TypeScript)
-  │   ├─ Economy, Combat, Units, Map, Pathfinding
-  │   ├─ Orbital camera (ArcRotateCamera)
-  │   └─ PBR materials, lighting, shadows, particles
-  ├─ HTML/CSS Overlay — UI, HUD, menus
-  └─ Web Audio API — procedural sound effects
+
+### Option 3: Standalone Docker Build
+
+```bash
+docker build -t s4wn:local .
+docker run -d --name s4wn -p 8766:80 --restart unless-stopped s4wn:local
 ```
 
 ---
 
-## Current Status
+## Local Development
 
-**Phase 4 — UI Migration in progress**
+Requires **Node.js 22+** (and Python 3.12 + Pillow only if regenerating procedural assets).
 
-- ✅ Phase 0: Foundation (npm, TypeScript, Babylon.js)
-- ✅ Phase 1: Core Engine (Map, Camera, Units, Buildings, Pathfinding)
-- ✅ Phase 2: 3D Rendering (Terrain, Water, Buildings, Shadows, Particles)
-- ✅ Phase 3: Game Systems (GameLoop, WorkerAI, CombatAI, Territory, Fog)
-- 🔄 Phase 4: UI Migration (Main Menu, Object Explorer, HUD, Debug Panel)
-- ⏳ Phase 5: Integration & Polish (Network, Save/Load, Mobile, Audio)
-- ⏳ Phase 6: Testing & Deployment (Visual Regression, CI/CD)
-
----
-
-## Object Explorer
-
-The Object Explorer is a **standalone debugging tool** that can be used without a game context:
-
-```typescript
-import { ObjectExplorer } from './ui/explorer/ObjectExplorer';
-
-// Standalone mode - no GameLoop required
-const explorer = new ObjectExplorer();
-explorer.show(); // Shows static asset catalog
-
-// Connected mode - with live game data
-const explorer = new ObjectExplorer(gameLoop);
-explorer.show(); // Shows live stats + catalog
+```bash
+npm install             # Install dependencies
+npm run dev             # Start Vite dev server on http://localhost:3000
+npm run build           # Production build → dist/
+npm run preview         # Preview built dist/ on http://127.0.0.1:8766
 ```
 
-**Features:**
-- Font: Georgia serif with high contrast readability
-- Clickable assets: Each row triggers detailed inspection
-- Live toggle: Auto-refresh runtime state when connected to game
-- Tabs: terrain | buildings | units | resources | decorations | misc
+### Verification & Testing
 
----
-
-## Debug Panel
-
-Access Babylon.js scene inspector during gameplay:
-
-```typescript
-// In-game console
-debugPanel.showBabylonInspector();
+```bash
+npm run check           # Fast CI gate: TypeScript strict check + asset validation + Jest unit tests
+npm run check:full      # Full gate: check + production build + Playwright E2E tests
+npm run typecheck       # npx tsc --noEmit
+npm run validate:assets # Verify every referenced asset exists & every .glb passes header + 512 KB budget
+npm test                # Jest unit tests (pure simulation core, no WebGL required)
+npm run test:ui         # Playwright E2E gameplay suite
+npm run generate        # Regenerate all procedural textures & 3D .glb models
 ```
 
-Provides real-time FPS, game time, unit/building counts, and scene debugging tools.
+### Asset Explorer
+
+Open `http://localhost:3000/?explorer=1` (or `?explorer=1` on any deployed URL) to inspect all 5 factions' 3D `.glb` models interactively.
 
 ---
 
-### For AI Agents
-Read in order: **BASE.md → AGENTS.md**
+## Controls & Hotkeys
+
+| Input | Action |
+|---|---|
+| `WASD` / Arrow Keys / Middle-drag | Pan camera |
+| Scroll wheel / Pinch | Zoom camera |
+| Right-drag (or `Q`/`E`) | Rotate camera |
+| Left-click / Left-drag | Select unit, building, or box-select squad |
+| Right-click (with units selected) | Move / Attack / Gather |
+| `H` | Center camera on Castle |
+| `T` | Toggle Fog of War |
+| `M` | Toggle Mute |
+| `Esc` | Open Pause / Save / Settings menu |
 
 ---
 
-## Key Reference
+## Documentation
 
-- **[siedlercommunity.de/siedler4](https://www.siedlercommunity.de/siedler4/)** — building/unit/production chain mechanics
-- **[BASE.md](BASE.md)** — building reference data (do not modify)
-- **[AGENTS.md](AGENTS.md)** — agent rules, tech choices, implementation plan
-- **[Implementation Plans](plans/)** — task-specific implementation plans
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — v2 system architecture, data flow, and module map
+- **[AGENTS.md](AGENTS.md)** — project conventions, commands, guardrails, and roadmap
+- **[BASE.md](BASE.md)** — authoritative *Settlers IV History Edition* buildings, resources, units, and tutorial data
+- **[plans/IMPLEMENTATION_STATUS.md](plans/IMPLEMENTATION_STATUS.md)** — completed milestones and upcoming roadmap
+- **[tests/README.md](tests/README.md)** — unit & Playwright E2E testing guide
