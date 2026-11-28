@@ -1,6 +1,8 @@
 # AAA 3D Art, Model & Texture Quality Plan — S4WN
 
 > **Goal:** Lift S4WN from its clean, playable v2 stylized prototype to a **AAA-grade Settlers IV visual showcase** — rich handcrafted/PBR architecture, lush zoom-in-worthy nature, rigged animated settlers, cinematic lighting, and 60 FPS browser performance — while strictly upholding our **Asset Policy** (zero original Siedler 4 assets; 100% original/CC0/generated assets in standard web formats: `.glb`, `.ktx2`, `.webp`, `.png`, `.ogg`).
+>
+> **Status:** ✅ **Phases A, B, C, and D implemented and verified** (GPU-tiered ACES/Bloom/FXAA/Cascaded Shadows, tri-planar cliff shader, 512×512 RGBA cutout wind foliage, 5 Hero Castles, 20 upgraded faction landmarks, `AnimationGroup` unit playback, and CI GLB header + `<= 512 KB` budget gate). The pipeline below remains the reference for future external CC0/Blender sculpted `.glb` hot-swaps.
 
 ---
 

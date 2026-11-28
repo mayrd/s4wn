@@ -1,46 +1,43 @@
-# S4WN — Single-Container Unified Image (Babylon.js/TypeScript)
-# Build: docker buildx build --platform linux/amd64,linux/arm64 -t s4wn .
-#
-# Runs Caddy web server serving the built frontend.
-# No Rust/WASM required.
+# S4WN — Single-Container Production Image (Babylon.js + Preact + Caddy 2)
+# Build locally:  docker compose up --build -d
+# Multi-arch CI:  docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/mayrd/s4wn:latest .
 
-# ── Stage 1: Build TypeScript frontend ────────────────────────────
-FROM node:22-alpine AS frontend-builder
+# ── Stage 1: Build TypeScript/Vite frontend ───────────────────────
+FROM node:22-alpine AS builder
 
 WORKDIR /build
 
-# Cache npm dependencies
+# Install dependencies (layer-cached)
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# Build TypeScript with Vite
-COPY tsconfig.json tsconfig.node.json vite.config.ts ./
-COPY index.html ./
+# Copy source, config, validator, and public assets
+COPY tsconfig.json tsconfig.node.json vite.config.ts index.html ./
+COPY scripts/validate_assets.mjs scripts/validate_assets.mjs
 COPY src/ src/
 COPY assets/ assets/
-RUN npm run build
 
-# ── Stage 2: Runtime (Caddy + server binary + frontend dist) ──────
+# Verify all referenced assets & GLB budgets, then build production bundle
+RUN npm run validate:assets && npm run build
+
+# ── Stage 2: Static runtime (Caddy 2) ─────────────────────────────
 FROM caddy:2-alpine
 
-# Install dumb-init for proper signal handling
+LABEL org.opencontainers.image.title="S4WN" \
+      org.opencontainers.image.description="Settlers IV Web-Native — Babylon.js + Preact RTS" \
+      org.opencontainers.image.source="https://github.com/mayrd/s4wn" \
+      org.opencontainers.image.licenses="ISC"
+
 RUN apk add --no-cache dumb-init
 
-# Copy built frontend (includes textures, models, etc. from Vite publicDir)
-COPY --from=frontend-builder /build/dist/ /usr/share/caddy/
-
-# Caddy configuration
+# Copy compiled frontend (Vite copies assets/ into dist/ automatically)
+COPY --from=builder /build/dist/ /usr/share/caddy/
 COPY web/Caddyfile /etc/caddy/Caddyfile
 
-# Start script
-COPY web/start.sh /usr/local/bin/start.sh
-RUN chmod +x /usr/local/bin/start.sh
-
-# Health-check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:80/index.html || exit 1
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:80/healthz || exit 1
 
 EXPOSE 80
 
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["/usr/local/bin/start.sh"]
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

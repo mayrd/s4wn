@@ -1,0 +1,16 @@
+.git
+.github
+.gitignore
+.venv
+node_modules
+dist
+tests
+test-results
+playwright-report
+__mocks__
+docs
+plans
+*.md
+scripts/__pycache__
+docker-compose.yml
+Dockerfile

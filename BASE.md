@@ -339,7 +339,7 @@ These are the technical components you need to build in sequence.
 
 ## PART 2: Gameplay Step Sequence (The Scenario Config)
 
-Configure the `TutorialManager` database with these literal gameplay steps, running in this exact chronological order:
+Configure `TutorialTracker` (`src/game/TutorialSteps.ts`) with these literal gameplay steps, running in this exact chronological order:
 
 ### Step 1: Camera Basics
 *   **Narrative:** "Welcome, Leader! Before we can build an empire, we must learn to survey our lands. Move the camera using your arrow keys or by dragging your mouse to the edges of the screen."

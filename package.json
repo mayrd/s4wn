@@ -13,7 +13,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:ui": "playwright test -c tests/playwright.config.ts",
-    "generate": "python scripts/generate.py",
+    "generate": "python3 scripts/generate.py",
     "typecheck": "tsc --noEmit",
     "validate:assets": "node scripts/validate_assets.mjs",
     "check": "npm run typecheck && npm run validate:assets && npm test",

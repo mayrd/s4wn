@@ -57,19 +57,9 @@ jobs:
           name: s4wn-frontend-dist
           path: dist/
 
-  validate-assets:
-    name: Validate game assets
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Validate test maps
-        run: python3 scripts/validate_test_maps.py assets/maps/test
-
   docker-amd64:
     name: Build amd64 → GHCR
-    needs: [test, validate-assets]
+    needs: [test]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: github.ref == 'refs/heads/main'
@@ -104,7 +94,7 @@ jobs:
 
   docker-arm64:
     name: Build arm64 → GHCR
-    needs: [test, validate-assets]
+    needs: [test]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     if: github.ref == 'refs/heads/main'
