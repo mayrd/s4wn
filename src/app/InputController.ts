@@ -221,19 +221,17 @@ export class InputController {
   private selectUnitsInScreenBox(box: SelectionBox): void {
     const cam = this.scene.activeCamera;
     if (!cam) return;
-    const engine = this.scene.getEngine();
-    const viewport = cam.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+    const rect = this.canvas.getBoundingClientRect();
+    const viewport = cam.viewport.toGlobal(rect.width, rect.height);
     const transform = this.scene.getTransformMatrix();
-    const dpr = engine.getHardwareScalingLevel();
 
     const next = new Set<number>();
     for (const u of this.gameLoop.unitManager.getAliveUnits()) {
       if (u.ownerId !== PLAYER_ID || u.isGarrisoned()) continue;
       const worldPos = new Vector3(u.x, this.gameLoop.map.getHeightAt(u.x, u.y) + 0.5, u.y);
       const projected = Vector3.Project(worldPos, Matrix.Identity(), transform, viewport);
-      const sx = projected.x * dpr;
-      const sy = projected.y * dpr;
-      if (sx >= box.x1 && sx <= box.x2 && sy >= box.y1 && sy <= box.y2) {
+      if (projected.z < 0 || projected.z > 1) continue;
+      if (projected.x >= box.x1 && projected.x <= box.x2 && projected.y >= box.y1 && projected.y <= box.y2) {
         next.add(u.id);
       }
     }
