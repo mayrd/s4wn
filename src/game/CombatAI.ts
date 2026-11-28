@@ -50,6 +50,7 @@ export class CombatAI {
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
+      if (unit.ownerId !== 0 && other.ownerId === unit.ownerId) continue;
 
       const dist = Math.sqrt(
         (unit.x - other.x) ** 2 + (unit.y - other.y) ** 2
@@ -88,6 +89,7 @@ export class CombatAI {
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
+      if (unit.ownerId !== 0 && other.ownerId === unit.ownerId) continue;
 
       const dist = Math.sqrt(
         (unit.x - other.x) ** 2 + (unit.y - other.y) ** 2

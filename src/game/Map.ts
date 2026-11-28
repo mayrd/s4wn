@@ -27,9 +27,11 @@ export interface TilePosition {
 }
 
 export class Map {
+  static readonly ELEVATION_SCALE = 0.6;
   width: number;
   height: number;
   tiles: Tile[][];
+  explored: boolean[][];
   kind: MapKind;
 
   constructor(width: number, height: number, kind: MapKind = 'demo') {
@@ -37,11 +39,41 @@ export class Map {
     this.height = height;
     this.kind = kind;
     this.tiles = [];
+    this.explored = Array.from({ length: height }, () => Array<boolean>(width).fill(false));
     if (kind === 'tutorial') {
       this.generateTutorial();
     } else {
       this.generateDemo();
     }
+  }
+
+  /**
+   * Bilinearly interpolated world Y height at continuous (x, z) coordinates.
+   * Shared single source of truth for terrain, buildings, units, trees, and picking.
+   */
+  getHeightAt(x: number, z: number): number {
+    const cx = Math.max(0, Math.min(this.width - 1, x));
+    const cz = Math.max(0, Math.min(this.height - 1, z));
+    const x0 = Math.floor(cx);
+    const z0 = Math.floor(cz);
+    const x1 = Math.min(this.width - 1, x0 + 1);
+    const z1 = Math.min(this.height - 1, z0 + 1);
+    const fx = cx - x0;
+    const fz = cz - z0;
+
+    const e00 = this.tiles[z0]?.[x0]?.elevation ?? 0;
+    const e10 = this.tiles[z0]?.[x1]?.elevation ?? e00;
+    const e01 = this.tiles[z1]?.[x0]?.elevation ?? e00;
+    const e11 = this.tiles[z1]?.[x1]?.elevation ?? e00;
+
+    const top = e00 + (e10 - e00) * fx;
+    const bottom = e01 + (e11 - e01) * fx;
+    return (top + (bottom - top) * fz) * Map.ELEVATION_SCALE;
+  }
+
+  isExplored(x: number, y: number): boolean {
+    if (x < 0 || x >= this.width || y < 0 || y >= this.height) return false;
+    return this.explored[y]?.[x] ?? false;
   }
 
   get(x: number, y: number): Tile | undefined {
@@ -81,23 +113,24 @@ export class Map {
   }
 
   updateTerritory(nationId: number, influencePoints: Array<{ x: number; y: number; radius: number }>): void {
-    // Reset territory for this nation (except neutral tiles)
-    // Actually, it's better to reset all territory and then recompute for all nations
-    // But for simplicity, we'll just update the tiles influenced by this nation's points
+    this.updateMultiTerritory(influencePoints.map(p => ({ ...p, nationId })));
+  }
 
-    // First, we need a way to clear previous territory.
-    // Since we don't know which tiles were owned by this nation, we'll clear all tiles that are not neutral.
-    // This is inefficient but works for now.
+  /**
+   * Recompute territory ownership across multiple nations simultaneously.
+   * When multiple sources overlap, the closest influence source wins.
+   */
+  updateMultiTerritory(sources: Array<{ x: number; y: number; radius: number; nationId: number }>): void {
+    const bestDist = new Float32Array(this.width * this.height);
+    bestDist.fill(Infinity);
+
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
-        if (this.tiles[y][x].territory !== 0) {
-          this.tiles[y][x].territory = 0;
-        }
+        this.tiles[y][x].territory = 0;
       }
     }
 
-    // Apply influence
-    for (const point of influencePoints) {
+    for (const point of sources) {
       const r = point.radius;
       const startX = Math.max(0, Math.floor(point.x - r));
       const endX = Math.min(this.width - 1, Math.ceil(point.x + r));
@@ -107,10 +140,10 @@ export class Map {
       for (let y = startY; y <= endY; y++) {
         for (let x = startX; x <= endX; x++) {
           const dist = Math.sqrt((x - point.x) ** 2 + (y - point.y) ** 2);
-          if (dist <= r) {
-            // If multiple nations influence the same tile, the one with the closest point wins
-            // For simplicity, we'll just let the last one win or use a distance check
-            this.tiles[y][x].territory = nationId;
+          const idx = y * this.width + x;
+          if (dist <= r && dist < bestDist[idx]) {
+            bestDist[idx] = dist;
+            this.tiles[y][x].territory = point.nationId;
           }
         }
       }
@@ -141,26 +174,31 @@ export class Map {
   }
 
   computeVisibility(sources: Array<{ x: number; y: number; radius: number }>): void {
-    // Reset visibility
+    // Reset current-frame visibility
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
         this.tiles[y][x].visibility = 0;
       }
     }
 
-    // Compute visibility from each source
+    // Compute visibility from each source and mark explored tiles
     for (const source of sources) {
-      const startX = Math.max(0, source.x - source.radius);
-      const endX = Math.min(this.width - 1, source.x + source.radius);
-      const startY = Math.max(0, source.y - source.radius);
-      const endY = Math.min(this.height - 1, source.y + source.radius);
+      const startX = Math.max(0, Math.floor(source.x - source.radius));
+      const endX = Math.min(this.width - 1, Math.ceil(source.x + source.radius));
+      const startY = Math.max(0, Math.floor(source.y - source.radius));
+      const endY = Math.min(this.height - 1, Math.ceil(source.y + source.radius));
 
       for (let y = startY; y <= endY; y++) {
         for (let x = startX; x <= endX; x++) {
           const dist = Math.sqrt((x - source.x) ** 2 + (y - source.y) ** 2);
           if (dist <= source.radius) {
             const vis = 1 - dist / source.radius;
-            this.tiles[y][x].visibility = Math.max(this.tiles[y][x].visibility, vis);
+            if (vis > this.tiles[y][x].visibility) {
+              this.tiles[y][x].visibility = vis;
+            }
+            if (vis > 0.05 && this.explored[y]) {
+              this.explored[y][x] = true;
+            }
           }
         }
       }
@@ -171,6 +209,9 @@ export class Map {
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
         this.tiles[y][x].visibility = 1.0;
+        if (this.explored[y]) {
+          this.explored[y][x] = true;
+        }
       }
     }
   }

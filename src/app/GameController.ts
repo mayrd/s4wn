@@ -1,0 +1,397 @@
+/**
+ * S4WN v2 — GameController (Composition Root)
+ *
+ * Thin orchestrator connecting Babylon.js Engine/Scene, GameLoop, renderers,
+ * CameraController, InputController, and GameStore.
+ */
+
+import {
+  Engine,
+  Scene,
+  HemisphericLight,
+  DirectionalLight,
+  Vector3,
+  Color3,
+  Color4,
+} from '@babylonjs/core';
+import { GameLoop } from '../game/GameLoop';
+import { createRomanSkirmish, recruitPlayerUnit, checkMatchOutcome, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
+import { BuildingType, buildingName } from '../economy/types';
+import { UnitKind, UnitStance } from '../game/types';
+import { SaveManager } from '../core/SaveManager';
+import { soundManager } from '../audio/SoundManager';
+import { SplatTerrainRenderer } from '../rendering/SplatTerrainRenderer';
+import { WaterRenderer } from '../rendering/WaterRenderer';
+import { FogOfWarRenderer } from '../rendering/FogOfWarRenderer';
+import { TerritoryRenderer } from '../rendering/TerritoryRenderer';
+import { EnvironmentRenderer } from '../rendering/EnvironmentRenderer';
+import { BuildingRenderer } from '../rendering/BuildingRenderer';
+import { UnitRenderer } from '../rendering/UnitRenderer';
+import { CameraController } from './CameraController';
+import { InputController } from './InputController';
+import { GameStore, DebugSnapshot } from './GameStore';
+
+export class GameController {
+  private engine: Engine;
+  private scene: Scene;
+  private gameLoop: GameLoop;
+  private terrainRenderer: SplatTerrainRenderer;
+  private waterRenderer: WaterRenderer;
+  private fogRenderer: FogOfWarRenderer;
+  private territoryRenderer: TerritoryRenderer;
+  private envRenderer: EnvironmentRenderer;
+  private buildingRenderer: BuildingRenderer;
+  private unitRenderer: UnitRenderer;
+  private cameraController: CameraController;
+  private inputController: InputController;
+
+  private debugState: DebugSnapshot = {
+    open: false,
+    fps: 0,
+    ticks: 0,
+    fogEnabled: true,
+    territoryVisible: true,
+    wireframe: false,
+    hoverTile: null,
+  };
+  private statusTimer = 0;
+  private statusMessage: string | null = null;
+  private uiSyncAccum = 0;
+  private elapsedSec = 0;
+  private onResize: () => void;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    private store: GameStore,
+    mode: 'new' | 'load' = 'new',
+  ) {
+    this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
+    this.scene = new Scene(this.engine);
+    this.scene.clearColor = new Color4(0.45, 0.68, 0.9, 1.0);
+
+    // Warm Mediterranean lighting
+    const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), this.scene);
+    hemi.intensity = 0.72;
+    hemi.groundColor = new Color3(0.28, 0.25, 0.2);
+
+    const sun = new DirectionalLight('sun', new Vector3(-0.45, -0.85, -0.35), this.scene);
+    sun.intensity = 0.85;
+
+    // Create or restore match
+    this.gameLoop = createRomanSkirmish();
+    if (mode === 'load') {
+      if (this.gameLoop.load()) {
+        this.gameLoop.state.isPaused = false;
+      }
+    }
+
+    const map = this.gameLoop.map;
+
+    // Build all world renderers
+    this.terrainRenderer = new SplatTerrainRenderer(this.scene, map);
+    this.terrainRenderer.build();
+
+    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height);
+    this.waterRenderer.build();
+
+    this.territoryRenderer = new TerritoryRenderer(this.scene, map);
+    this.territoryRenderer.build();
+
+    this.fogRenderer = new FogOfWarRenderer(this.scene, map);
+    this.fogRenderer.build();
+
+    this.envRenderer = new EnvironmentRenderer(this.scene, map);
+    this.envRenderer.build();
+
+    this.buildingRenderer = new BuildingRenderer(this.scene, map);
+    this.unitRenderer = new UnitRenderer(this.scene, map);
+
+    // Center camera on Player 1 Castle
+    const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
+    const startX = pCastle ? pCastle.x : Math.floor(map.width * 0.28);
+    const startZ = pCastle ? pCastle.y : Math.floor(map.height * 0.28);
+    this.cameraController = new CameraController(this.scene, canvas, map, startX, startZ);
+
+    // Wire RTS input
+    this.inputController = new InputController(
+      this.scene,
+      canvas,
+      this.gameLoop,
+      this.buildingRenderer,
+      {
+        onSelectionChanged: () => this.pushSnapshot(),
+        onSelectionBoxChanged: (box) => this.store.update({ selectionBox: box }),
+        onPlacingChanged: (kind) => this.store.update({ placingBuilding: kind }),
+        onHoverTile: (tile) => {
+          this.debugState = { ...this.debugState, hoverTile: tile };
+        },
+        onStatus: (msg) => this.setStatus(msg),
+        onTogglePause: () => this.togglePause(),
+        onToggleDebug: () => this.toggleDebug(),
+      },
+    );
+
+    // Refresh overlays & check building siege damage each simulation tick
+    this.gameLoop.onTick(() => {
+      this.processBuildingSiege();
+      this.territoryRenderer.refresh();
+      this.fogRenderer.refresh();
+    });
+
+    // Resize handling
+    this.onResize = () => this.engine.resize();
+    window.addEventListener('resize', this.onResize);
+
+    // Initialize audio safely on first click
+    soundManager.generateDefaults();
+
+    // Sync initial meshes & UI snapshot
+    this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.unitRenderer.sync(this.gameLoop.unitManager.units, this.inputController.getSelectedUnitIds(), 0);
+    this.pushSnapshot();
+
+    // Start render loop
+    this.engine.runRenderLoop(() => this.frame());
+  }
+
+  /** Allow player soldiers adjacent to an enemy building to siege it. */
+  private processBuildingSiege(): void {
+    const fighters = this.gameLoop.unitManager.getAliveUnits().filter(
+      u => u.ownerId === PLAYER_ID && u.canFight(),
+    );
+    for (const b of this.gameLoop.economy.buildings) {
+      if (b.ownerId !== ENEMY_ID || b.hp <= 0) continue;
+      for (const f of fighters) {
+        const dist = Math.hypot(f.x - b.x, f.y - b.y);
+        if (dist <= Math.max(2.4, f.getAttackRange() + 1)) {
+          this.gameLoop.economy.damageBuilding(b.index, 4);
+        }
+      }
+    }
+  }
+
+  private frame(): void {
+    const dt = Math.min(0.1, this.engine.getDeltaTime() / 1000);
+    this.elapsedSec += dt;
+
+    this.cameraController.update(dt);
+    const camPos = this.cameraController.getTargetXZ();
+    this.gameLoop.viewCuller.setCenter(camPos.x, camPos.z);
+
+    this.gameLoop.update(dt);
+    this.waterRenderer.update(dt);
+    this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.unitRenderer.sync(
+      this.gameLoop.unitManager.units,
+      this.inputController.getSelectedUnitIds(),
+      this.elapsedSec,
+    );
+
+    if (this.statusTimer > 0) {
+      this.statusTimer -= dt;
+      if (this.statusTimer <= 0) this.statusMessage = null;
+    }
+
+    this.uiSyncAccum += dt;
+    if (this.uiSyncAccum >= 0.15) {
+      this.uiSyncAccum = 0;
+      this.pushSnapshot();
+    }
+
+    this.scene.render();
+  }
+
+  // ── Command Handlers (invoked by Preact UI via GameStore) ──────────
+
+  setPlacingBuilding(kind: BuildingType | null): void {
+    this.inputController.setPlacingBuilding(kind);
+  }
+
+  recruitUnit(kind: UnitKind): void {
+    const res = recruitPlayerUnit(this.gameLoop, kind);
+    if (res.ok) {
+      this.setStatus(`Recruited ${UnitKind[kind]}`);
+    } else {
+      this.setStatus(res.reason ?? 'Cannot recruit unit');
+    }
+    this.pushSnapshot();
+  }
+
+  togglePause(): void {
+    this.gameLoop.togglePause();
+    this.pushSnapshot();
+  }
+
+  setGameSpeed(speed: number): void {
+    this.gameLoop.setGameSpeed(speed);
+    this.pushSnapshot();
+  }
+
+  saveGame(): void {
+    const ok = this.gameLoop.save();
+    this.setStatus(ok ? 'Game saved' : 'Failed to save game');
+    this.pushSnapshot();
+  }
+
+  toggleBuildingPause(index: number): void {
+    const b = this.gameLoop.economy.getBuilding(index);
+    if (b) {
+      b.isActive = !b.isActive;
+      this.setStatus(`${buildingName(b.kind)} ${b.isActive ? 'resumed' : 'paused'}`);
+      this.pushSnapshot();
+    }
+  }
+
+  demolishBuilding(index: number): void {
+    const b = this.gameLoop.economy.getBuilding(index);
+    if (b && b.ownerId === PLAYER_ID) {
+      this.gameLoop.economy.damageBuilding(index, b.hp + 999);
+      this.setStatus(`Demolished ${buildingName(b.kind)}`);
+      this.pushSnapshot();
+    }
+  }
+
+  setSelectedUnitsStance(stance: UnitStance): void {
+    const ids = Array.from(this.inputController.getSelectedUnitIds());
+    this.gameLoop.unitManager.setUnitsStance(ids, stance);
+    this.setStatus(`Stance set to ${UnitStance[stance]}`);
+    this.pushSnapshot();
+  }
+
+  focusCamera(x: number, z: number): void {
+    this.cameraController.focusOn(x, z);
+  }
+
+  toggleDebug(): void {
+    this.debugState = { ...this.debugState, open: !this.debugState.open };
+    this.pushSnapshot();
+  }
+
+  toggleFog(): void {
+    const next = !this.debugState.fogEnabled;
+    this.debugState = { ...this.debugState, fogEnabled: next };
+    this.fogRenderer.setEnabled(next);
+    this.gameLoop.state.showFullMap = !next;
+    if (!next) this.gameLoop.map.setAllVisible();
+    this.pushSnapshot();
+  }
+
+  toggleTerritory(): void {
+    const next = !this.debugState.territoryVisible;
+    this.debugState = { ...this.debugState, territoryVisible: next };
+    this.territoryRenderer.setVisible(next);
+    this.pushSnapshot();
+  }
+
+  toggleWireframe(): void {
+    const next = !this.debugState.wireframe;
+    this.debugState = { ...this.debugState, wireframe: next };
+    this.terrainRenderer.setWireframe(next);
+    this.pushSnapshot();
+  }
+
+  async openBabylonInspector(): Promise<void> {
+    try {
+      await import('@babylonjs/inspector');
+      this.scene.debugLayer.show({ overlay: true });
+    } catch (err) {
+      console.warn('Babylon Inspector unavailable:', err);
+    }
+  }
+
+  private setStatus(msg: string): void {
+    this.statusMessage = msg;
+    this.statusTimer = 3.2;
+  }
+
+  private pushSnapshot(): void {
+    const eco = this.gameLoop.economy;
+    const um = this.gameLoop.unitManager;
+    const alive = um.getAliveUnits();
+    const playerUnits = alive.filter(u => u.ownerId === PLAYER_ID);
+    const enemyUnits = alive.filter(u => u.ownerId === ENEMY_ID);
+
+    const selUnitIds = this.inputController.getSelectedUnitIds();
+    const selectedUnits = playerUnits
+      .filter(u => selUnitIds.has(u.id))
+      .map(u => ({
+        id: u.id,
+        kind: u.kind,
+        ownerId: u.ownerId,
+        hp: u.hp,
+        maxHp: u.getMaxHp(),
+        state: u.state,
+        stance: u.stance,
+      }));
+
+    const selBIdx = this.inputController.getSelectedBuildingIndex();
+    const rawB = selBIdx !== null ? eco.getBuilding(selBIdx) : undefined;
+    const selectedBuilding = rawB && rawB.hp > 0
+      ? {
+          index: rawB.index,
+          kind: rawB.kind,
+          ownerId: rawB.ownerId,
+          x: rawB.x,
+          y: rawB.y,
+          hp: rawB.hp,
+          maxHp: rawB.maxHp,
+          constructionProgress: rawB.constructionProgress,
+          isActive: rawB.isActive,
+        }
+      : null;
+
+    const cam = this.cameraController.getTargetXZ();
+    const resCopy: Record<number, number> = {};
+    for (let i = 0; i < eco.resources.length; i++) {
+      resCopy[i] = eco.resources[i] ?? 0;
+    }
+
+    this.debugState = {
+      ...this.debugState,
+      fps: Math.round(this.engine.getFps()),
+      ticks: this.gameLoop.state.ticks,
+    };
+
+    this.store.update({
+      screen: 'playing',
+      hasSave: SaveManager.hasSave(),
+      isPaused: this.gameLoop.state.isPaused,
+      gameSpeed: this.gameLoop.state.gameSpeed,
+      gameTime: this.gameLoop.state.gameTime,
+      outcome: checkMatchOutcome(this.gameLoop),
+      resources: resCopy,
+      storageCapacity: eco.storageCapacity,
+      population: playerUnits.length,
+      militaryCount: playerUnits.filter(u => u.canFight()).length,
+      selectedBuilding,
+      selectedUnits,
+      statusMessage: this.statusMessage,
+      minimap: {
+        width: this.gameLoop.map.width,
+        height: this.gameLoop.map.height,
+        playerBuildings: eco.buildings.filter(b => b.ownerId === PLAYER_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
+        enemyBuildings: eco.buildings.filter(b => b.ownerId === ENEMY_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
+        playerUnits: playerUnits.map(u => ({ x: u.x, y: u.y })),
+        enemyUnits: enemyUnits.map(u => ({ x: u.x, y: u.y })),
+        cameraX: cam.x,
+        cameraZ: cam.z,
+      },
+      debug: this.debugState,
+    });
+  }
+
+  dispose(): void {
+    window.removeEventListener('resize', this.onResize);
+    this.inputController.dispose();
+    this.cameraController.dispose();
+    this.unitRenderer.dispose();
+    this.buildingRenderer.dispose();
+    this.envRenderer.dispose();
+    this.fogRenderer.dispose();
+    this.territoryRenderer.dispose();
+    this.waterRenderer.dispose();
+    this.terrainRenderer.dispose();
+    this.scene.dispose();
+    this.engine.dispose();
+  }
+}

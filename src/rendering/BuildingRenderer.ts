@@ -1,0 +1,115 @@
+/**
+ * S4WN v2 — Building & Construction Renderer
+ *
+ * Syncs Economy buildings into stylized 3D meshes snapped to Map.getHeightAt().
+ * - constructionProgress < 1.0 -> scaffolding only (never overlaps final mesh)
+ * - constructionProgress >= 1.0 -> disposes scaffolding and spawns final mesh
+ * - Also renders the elevation-snapped green/red placement ghost
+ */
+
+import {
+  Scene,
+  TransformNode,
+  Mesh,
+  MeshBuilder,
+  StandardMaterial,
+  Color3,
+} from '@babylonjs/core';
+import { Map as GameMap } from '../game/Map';
+import { BuildingData } from '../game/Economy';
+import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
+
+interface RenderedBuilding {
+  node: TransformNode;
+  isComplete: boolean;
+  scaffoldStage: number;
+}
+
+export class BuildingRenderer {
+  private entries = new Map<number, RenderedBuilding>();
+  private ghostMesh: Mesh | null = null;
+  private ghostMat: StandardMaterial | null = null;
+
+  constructor(private scene: Scene, private map: GameMap) {}
+
+  sync(buildings: BuildingData[]): void {
+    const active = new Set<number>();
+
+    for (const b of buildings) {
+      if (b.hp <= 0) continue;
+      active.add(b.index);
+
+      const isComplete = b.constructionProgress >= 1.0;
+      const stage = Math.floor(b.constructionProgress * 4);
+      const existing = this.entries.get(b.index);
+
+      if (!existing) {
+        this.spawnVisual(b, isComplete, stage);
+      } else if (!existing.isComplete && isComplete) {
+        // Clean swap from scaffolding to finished building
+        existing.node.dispose();
+        this.spawnVisual(b, true, 4);
+      } else if (!existing.isComplete && existing.scaffoldStage !== stage) {
+        existing.node.dispose();
+        this.spawnVisual(b, false, stage);
+      }
+    }
+
+    // Remove destroyed buildings
+    for (const [idx, entry] of this.entries) {
+      if (!active.has(idx)) {
+        entry.node.dispose();
+        this.entries.delete(idx);
+      }
+    }
+  }
+
+  private spawnVisual(b: BuildingData, isComplete: boolean, stage: number): void {
+    const prefix = `building-${b.index}`;
+    const node = isComplete
+      ? buildProceduralBuilding(this.scene, b.kind, b.ownerId || 1, prefix)
+      : buildScaffoldingMesh(this.scene, `${prefix}-scaf`, b.constructionProgress);
+
+    const wy = this.map.getHeightAt(b.x, b.y);
+    node.position.set(b.x, wy, b.y);
+    node.metadata = { entityType: 'building', entityId: b.index };
+    for (const child of node.getChildMeshes()) {
+      child.metadata = { entityType: 'building', entityId: b.index };
+      child.isPickable = true;
+    }
+
+    this.entries.set(b.index, { node, isComplete, scaffoldStage: stage });
+  }
+
+  updateGhost(tx: number, tz: number, valid: boolean): void {
+    if (!this.ghostMesh) {
+      this.ghostMesh = MeshBuilder.CreateBox('placement-ghost', { width: 1.8, height: 1.4, depth: 1.8 }, this.scene);
+      this.ghostMesh.isPickable = false;
+      this.ghostMat = new StandardMaterial('placement-ghost-mat', this.scene);
+      this.ghostMesh.material = this.ghostMat;
+    }
+    const wy = this.map.getHeightAt(tx, tz);
+    this.ghostMesh.position.set(tx, wy + 0.7, tz);
+    this.ghostMesh.isVisible = true;
+    if (this.ghostMat) {
+      this.ghostMat.diffuseColor = valid ? new Color3(0.2, 0.85, 0.3) : new Color3(0.9, 0.2, 0.2);
+      this.ghostMat.emissiveColor = valid ? new Color3(0.1, 0.35, 0.12) : new Color3(0.4, 0.08, 0.08);
+      this.ghostMat.alpha = 0.45;
+    }
+  }
+
+  hideGhost(): void {
+    if (this.ghostMesh) {
+      this.ghostMesh.isVisible = false;
+    }
+  }
+
+  dispose(): void {
+    for (const entry of this.entries.values()) entry.node.dispose();
+    this.entries.clear();
+    this.ghostMesh?.dispose();
+    this.ghostMat?.dispose();
+    this.ghostMesh = null;
+    this.ghostMat = null;
+  }
+}

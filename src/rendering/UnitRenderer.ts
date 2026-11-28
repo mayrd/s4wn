@@ -1,187 +1,169 @@
 /**
- * S4WN Babylon.js/TypeScript - Unit Renderer
+ * S4WN v2 — Unit Renderer
  *
- * Renders and animates units (Settler, Worker, Swordsman, etc.).
- * Handles mesh loading, instancing, and state-based animation (Idle, Moving, Working, etc.).
+ * Renders distinct stylized Roman units snapped to Map.getHeightAt(),
+ * with selection rings, floating HP bars, and walk/combat animations.
  */
 
 import {
   Scene,
-  SceneLoader,
   TransformNode,
+  Mesh,
   MeshBuilder,
   StandardMaterial,
   Color3,
-  Mesh,
 } from '@babylonjs/core';
+import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
-import { UnitKind, UnitState } from '../game/types';
+import { UnitState } from '../game/types';
+import { buildProceduralUnit } from './AssetRegistry';
+
+interface RenderedUnit {
+  root: TransformNode;
+  body: TransformNode;
+  ring: Mesh;
+  hpBg: Mesh;
+  hpFill: Mesh;
+  hpFillMat: StandardMaterial;
+}
 
 export class UnitRenderer {
-  private scene: Scene;
-  private templateMeshes: Map<string, Mesh> = new Map();
-  private unitMeshes: Map<number, { root: TransformNode; mesh: Mesh }> = new Map();
-  
-  public onMeshCreated: ((mesh: Mesh) => void) | null = null;
+  private entries = new Map<number, RenderedUnit>();
+  private ringMat: StandardMaterial;
+  private hpBgMat: StandardMaterial;
 
-  constructor(scene: Scene) {
-    this.scene = scene;
+  constructor(private scene: Scene, private map: GameMap) {
+    this.ringMat = new StandardMaterial('unit-sel-ring-mat', scene);
+    this.ringMat.diffuseColor = new Color3(0.2, 0.95, 0.35);
+    this.ringMat.emissiveColor = new Color3(0.15, 0.75, 0.25);
+    this.ringMat.disableLighting = true;
+
+    this.hpBgMat = new StandardMaterial('unit-hp-bg-mat', scene);
+    this.hpBgMat.diffuseColor = new Color3(0.12, 0.12, 0.12);
+    this.hpBgMat.disableLighting = true;
   }
 
-  /**
-   * Initialize templates by loading OBJ files.
-   */
-  async init(): Promise<void> {
-    await this.loadTemplate('worker', 'unit_worker');
-    await this.loadTemplate('soldier', 'unit_soldier');
-    await this.loadTemplate('archer', 'unit_archer');
-  }
+  sync(units: Unit[], selectedIds: ReadonlySet<number>, timeSec: number): void {
+    const active = new Set<number>();
 
-  private async loadTemplate(key: string, filename: string): Promise<void> {
-    try {
-      const result = await SceneLoader.ImportMeshAsync('', '/models/', `${filename}.obj`, this.scene);
-      const rootMesh = result.meshes[0] as Mesh;
-      rootMesh.isVisible = false; // Template is hidden
-      
-      // Merge all sub-meshes into one for easier instancing/cloning
-      if (result.meshes.length > 1) {
-        const merged = Mesh.MergeMeshes(result.meshes as Mesh[], true, true, undefined, false, true);
-        if (merged) {
-          merged.isVisible = false;
-          this.templateMeshes.set(key, merged);
-        } else {
-          this.templateMeshes.set(key, rootMesh);
+    for (const u of units) {
+      if (!u.isAlive() && u.dyingTimer === null) continue;
+      if (u.isGarrisoned()) continue;
+      active.add(u.id);
+
+      let entry = this.entries.get(u.id);
+      if (!entry) {
+        entry = this.createVisual(u);
+        this.entries.set(u.id, entry);
+      }
+
+      // Hide enemy units inside unexplored/shrouded fog
+      const visibleToPlayer = u.ownerId !== 2 || this.map.getVisibility(Math.floor(u.x), Math.floor(u.y)) > 0.08;
+      entry.root.setEnabled(visibleToPlayer);
+      if (!visibleToPlayer) continue;
+
+      const wy = this.map.getHeightAt(u.x, u.y);
+      entry.root.position.set(u.x, wy, u.y);
+
+      // Face movement target
+      if (u.state === UnitState.Moving && u.targetX !== null && u.targetY !== null) {
+        const dx = u.targetX - u.x;
+        const dz = u.targetY - u.y;
+        if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) {
+          entry.body.rotation.y = Math.atan2(dx, dz);
         }
+      }
+
+      // Simple walk/combat animation
+      if (u.dyingTimer !== null) {
+        entry.body.rotation.x = Math.PI / 2;
+        entry.body.position.y = 0.15;
+      } else if (u.state === UnitState.Moving) {
+        entry.body.rotation.x = 0;
+        entry.body.position.y = Math.abs(Math.sin(timeSec * 12 + u.id)) * 0.12;
+      } else if (u.state === UnitState.Fighting) {
+        entry.body.rotation.x = Math.sin(timeSec * 14 + u.id) * 0.22;
+        entry.body.position.y = 0;
       } else {
-        this.templateMeshes.set(key, rootMesh);
-      }
-    } catch (e) {
-      console.warn(`Failed to load unit template ${filename}.obj, using procedural fallback.`);
-      const fallback = MeshBuilder.CreateCapsule(`fallback-${key}`, { height: 1.2, radius: 0.25 }, this.scene);
-      fallback.isVisible = false;
-      const mat = new StandardMaterial(`mat-${key}`, this.scene);
-      mat.diffuseColor = key === 'soldier' ? new Color3(0.8, 0.2, 0.2) : new Color3(0.4, 0.6, 0.8);
-      fallback.material = mat;
-      this.templateMeshes.set(key, fallback);
-    }
-  }
-
-  private getTemplateKey(kind: UnitKind): string {
-    switch (kind) {
-      case UnitKind.Swordsman: return 'soldier';
-      case UnitKind.Bowman: return 'archer';
-      case UnitKind.Worker:
-      case UnitKind.Settler:
-      case UnitKind.Pioneer:
-      default: return 'worker';
-    }
-  }
-
-  /**
-   * Sync visually with the logical UnitManager state.
-   */
-  update(units: Unit[], dt: number): void {
-    const activeUnitIds = new Set<number>();
-
-    for (const unit of units) {
-      if (!unit.isAlive() && unit.dyingTimer === null) continue;
-      
-      activeUnitIds.add(unit.id);
-
-      let visual = this.unitMeshes.get(unit.id);
-      if (!visual) {
-        const key = this.getTemplateKey(unit.kind);
-        const template = this.templateMeshes.get(key);
-        if (!template) continue; // Still loading
-
-        const root = new TransformNode(`unit-root-${unit.id}`, this.scene);
-        const mesh = template.clone(`unit-mesh-${unit.id}`) as Mesh;
-        mesh.isVisible = true;
-        mesh.parent = root;
-        
-        visual = { root, mesh };
-        this.unitMeshes.set(unit.id, visual);
-
-        if (this.onMeshCreated) {
-          this.onMeshCreated(mesh);
-        }
+        entry.body.rotation.x = 0;
+        entry.body.position.y = 0;
       }
 
-      // Base Position
-      visual.root.position.set(unit.x, 0, unit.y);
+      // Selection ring & HP bar
+      const isSelected = selectedIds.has(u.id);
+      entry.ring.isVisible = isSelected;
 
-      // Rotation (facing target if moving)
-      if (unit.state === UnitState.Moving && unit.targetX !== null && unit.targetY !== null) {
-        const dx = unit.targetX - unit.x;
-        const dy = unit.targetY - unit.y;
-        if (dx !== 0 || dy !== 0) {
-          const targetAngle = Math.atan2(dx, dy);
-          // Interpolate rotation could be added here
-          visual.root.rotation.y = targetAngle;
-        }
+      const maxHp = Math.max(1, u.getMaxHp());
+      const ratio = Math.max(0, Math.min(1, u.hp / maxHp));
+      const showHp = isSelected || ratio < 0.99;
+      entry.hpBg.isVisible = showHp;
+      entry.hpFill.isVisible = showHp;
+      if (showHp) {
+        entry.hpFill.scaling.x = Math.max(0.01, ratio);
+        entry.hpFill.position.x = -(1 - ratio) * 0.35;
+        entry.hpFillMat.diffuseColor = ratio > 0.5
+          ? new Color3(0.25, 0.85, 0.3)
+          : ratio > 0.25
+            ? new Color3(0.95, 0.75, 0.2)
+            : new Color3(0.9, 0.2, 0.2);
       }
-
-      // Procedural Animation States
-      this.applyAnimation(visual.mesh, unit, dt);
     }
 
-    // Cleanup dead/removed units
-    for (const [id, visual] of this.unitMeshes) {
-      if (!activeUnitIds.has(id)) {
-        visual.mesh.dispose();
-        visual.root.dispose();
-        this.unitMeshes.delete(id);
+    for (const [id, entry] of this.entries) {
+      if (!active.has(id)) {
+        entry.root.dispose();
+        this.entries.delete(id);
       }
     }
   }
 
-  private applyAnimation(mesh: Mesh, unit: Unit, _dt: number): void {
-    const time = performance.now() / 1000;
-    
-    // Reset base transforms
-    mesh.position.y = 0;
-    mesh.rotation.x = 0;
-    mesh.rotation.z = 0;
+  private createVisual(u: Unit): RenderedUnit {
+    const root = new TransformNode(`unit-root-${u.id}`, this.scene);
+    const body = buildProceduralUnit(this.scene, u.kind, u.ownerId || 1, `unit-${u.id}`);
+    body.parent = root;
 
-    if (unit.dyingTimer !== null) {
-      // Death animation: Fall over
-      const progress = 1.0 - (unit.dyingTimer / 1.0); // assuming dyingTimer starts at 1.0
-      mesh.rotation.x = Math.PI / 2 * progress;
-      mesh.position.y = -0.5 * progress;
-      return;
+    for (const child of body.getChildMeshes()) {
+      child.metadata = { entityType: 'unit', entityId: u.id };
+      child.isPickable = true;
     }
 
-    switch (unit.state) {
-      case UnitState.Idle:
-        // Soft breathing
-        mesh.scaling.y = 1.0 + Math.sin(time * 2) * 0.02;
-        break;
-      
-      case UnitState.Moving:
-        // Bobbing up and down while walking
-        mesh.position.y = Math.abs(Math.sin(time * 15)) * 0.15;
-        // Slight waddle tilt
-        mesh.rotation.z = Math.sin(time * 7.5) * 0.1;
-        break;
-        
-      case UnitState.Working:
-      case UnitState.Fighting:
-        // Aggressive forward stab/work motion
-        mesh.position.y = Math.abs(Math.sin(time * 10)) * 0.1;
-        mesh.rotation.x = Math.sin(time * 10) * 0.2;
-        break;
-    }
+    const ring = MeshBuilder.CreateTorus(`unit-ring-${u.id}`, { diameter: 0.9, thickness: 0.08, tessellation: 20 }, this.scene);
+    ring.parent = root;
+    ring.position.y = 0.08;
+    ring.material = this.ringMat;
+    ring.isPickable = false;
+    ring.isVisible = false;
+
+    const hpBg = MeshBuilder.CreatePlane(`unit-hpbg-${u.id}`, { width: 0.74, height: 0.1 }, this.scene);
+    hpBg.parent = root;
+    hpBg.position.y = 1.48;
+    hpBg.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    hpBg.material = this.hpBgMat;
+    hpBg.isPickable = false;
+    hpBg.isVisible = false;
+
+    const hpFillMat = new StandardMaterial(`unit-hpfill-mat-${u.id}`, this.scene);
+    hpFillMat.diffuseColor = new Color3(0.25, 0.85, 0.3);
+    hpFillMat.disableLighting = true;
+
+    const hpFill = MeshBuilder.CreatePlane(`unit-hpfill-${u.id}`, { width: 0.7, height: 0.07 }, this.scene);
+    hpFill.parent = root;
+    hpFill.position.y = 1.48;
+    hpFill.position.z = -0.01;
+    hpFill.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    hpFill.material = hpFillMat;
+    hpFill.isPickable = false;
+    hpFill.isVisible = false;
+
+    return { root, body, ring, hpBg, hpFill, hpFillMat };
   }
 
   dispose(): void {
-    for (const [_, visual] of this.unitMeshes) {
-      visual.mesh.dispose();
-      visual.root.dispose();
+    for (const entry of this.entries.values()) {
+      entry.root.dispose();
     }
-    this.unitMeshes.clear();
-    for (const [_, mesh] of this.templateMeshes) {
-      mesh.dispose();
-    }
-    this.templateMeshes.clear();
+    this.entries.clear();
+    this.ringMat.dispose();
+    this.hpBgMat.dispose();
   }
 }
