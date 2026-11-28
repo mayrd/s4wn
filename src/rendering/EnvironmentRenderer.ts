@@ -17,6 +17,7 @@ import {
   Mesh,
   MeshBuilder,
   StandardMaterial,
+  ShaderMaterial,
   Color3,
   Matrix,
   Quaternion,
@@ -24,10 +25,19 @@ import {
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
+import { createWindMaterial } from './WindMaterial';
 
 interface CloudEntry {
   mesh: Mesh;
   speed: number;
+}
+
+interface WindOpts {
+  swayAmp: number;
+  swayFreq: number;
+  baseY?: number;
+  doubleSided?: boolean;
+  fogDensity?: number;
 }
 
 function hash2(x: number, z: number, salt = 0): number {
@@ -37,13 +47,16 @@ function hash2(x: number, z: number, salt = 0): number {
 
 export class EnvironmentRenderer {
   private meshes: Mesh[] = [];
+  private windMats: ShaderMaterial[] = [];
   private clouds: CloudEntry[] = [];
+  private elapsed = 0;
 
   constructor(private scene: Scene, private map: GameMap) {}
 
   build(): void {
     const pineTrunks: number[] = [];
     const pineCanopies: number[] = [];
+    const treeShadows: number[] = [];
 
     const oakTrunks: number[] = [];
     const oakCrowns: number[] = [];
@@ -96,9 +109,11 @@ export class EnvironmentRenderer {
             if (r2 > 0.24) {
               pushM(pineTrunks, new Vector3(wx, wy + 0.38 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28, tiltX, tiltZ);
               pushM(pineCanopies, new Vector3(wx, wy + 0.38 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28, tiltX, tiltZ);
+              pushM(treeShadows, new Vector3(wx + 0.16 * sc, wy + 0.04, wz + 0.12 * sc), new Vector3(sc * 0.95, 1, sc * 0.95));
             } else {
               pushM(oakTrunks, new Vector3(wx, wy + 0.45 * sc, wz), new Vector3(sc * 1.1, sc, sc * 1.1), r1 * 6.28, tiltX, tiltZ);
               pushM(oakCrowns, new Vector3(wx, wy + 1.32 * sc, wz), new Vector3(sc * 1.15, sc * 0.92, sc * 1.15), r2 * 6.28);
+              pushM(treeShadows, new Vector3(wx + 0.2 * sc, wy + 0.04, wz + 0.15 * sc), new Vector3(sc * 1.15, 1, sc * 1.15));
             }
           } else if (r3 > 0.55) {
             const wx = x + (r2 - 0.5) * 0.5;
@@ -154,6 +169,7 @@ export class EnvironmentRenderer {
             const sc = 0.85 + r2 * 0.4;
             pushM(oakTrunks, new Vector3(ox, oy + 0.45 * sc, oz), new Vector3(sc, sc, sc), r3 * 6.28);
             pushM(oakCrowns, new Vector3(ox, oy + 1.3 * sc, oz), new Vector3(sc * 1.15, sc * 0.9, sc * 1.15), r1 * 6.28);
+            pushM(treeShadows, new Vector3(ox + 0.2 * sc, oy + 0.04, oz + 0.15 * sc), new Vector3(sc * 1.15, 1, sc * 1.15));
           } else if (!nearCastle && r1 < 0.06) {
             const bx = x + (r2 - 0.5) * 0.5;
             const bz = z + (r3 - 0.5) * 0.5;
@@ -195,9 +211,9 @@ export class EnvironmentRenderer {
       }
     }
 
-    // ── Build ThinInstance Batches (11 draw calls total) ──────────────
+    // ── Build ThinInstance Batches (GPU wind-sway on living foliage) ──
     this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
-    this.createBatch('pine-canopy', () => {
+    this.createWindBatch('pine-canopy', () => {
       const c1 = MeshBuilder.CreateCylinder('pine-c1', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.88, tessellation: 5 }, this.scene);
       c1.position.y = 0.54;
       const c2 = MeshBuilder.CreateCylinder('pine-c2', { diameterTop: 0.14, diameterBottom: 0.92, height: 0.78, tessellation: 5 }, this.scene);
@@ -205,31 +221,56 @@ export class EnvironmentRenderer {
       const c3 = MeshBuilder.CreateCylinder('pine-c3', { diameterTop: 0, diameterBottom: 0.66, height: 0.68, tessellation: 5 }, this.scene);
       c3.position.y = 1.52;
       return Mesh.MergeMeshes([c1, c2, c3], true, true) ?? c1;
-    }, new Color3(0.18, 0.44, 0.16), pineCanopies);
+    }, new Color3(0.18, 0.44, 0.16), pineCanopies, { swayAmp: 0.045, swayFreq: 1.4, baseY: 0.1, fogDensity: 0.0042 });
 
     this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
-    this.createBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns);
-    this.createBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes, false, false);
+    this.createWindBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns, { swayAmp: 0.055, swayFreq: 1.25, baseY: -0.6, fogDensity: 0.0042 });
+    this.createWindBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes, { swayAmp: 0.06, swayFreq: 1.9, baseY: -0.3 });
 
-    // Crossed grass tufts (single merged X-quad, 4 tris total, 1 draw call)
-    this.createBatch('grass-tuft', () => {
+    // Crossed grass tufts swaying gently in the meadow breeze
+    this.createWindBatch('grass-tuft', () => {
       const p1 = MeshBuilder.CreatePlane('grass-p1', { width: 0.56, height: 0.36 }, this.scene);
       const p2 = MeshBuilder.CreatePlane('grass-p2', { width: 0.56, height: 0.36 }, this.scene);
       p2.rotation.y = Math.PI / 2;
       return Mesh.MergeMeshes([p1, p2], true, true) ?? p1;
-    }, new Color3(0.35, 0.65, 0.23), grassTufts, true, false);
+    }, new Color3(0.35, 0.65, 0.23), grassTufts, { swayAmp: 0.22, swayFreq: 2.4, baseY: -0.18, doubleSided: true });
 
-    // Stylized wildflower blossoms (4-sided diamond buds)
-    this.createBatch('flower-yellow', () => MeshBuilder.CreateCylinder('flower-yellow', { diameterTop: 0.16, diameterBottom: 0.04, height: 0.12, tessellation: 4 }, this.scene), new Color3(0.98, 0.85, 0.22), flowerYellow, false, false);
-    this.createBatch('flower-white', () => MeshBuilder.CreateCylinder('flower-white', { diameterTop: 0.15, diameterBottom: 0.04, height: 0.11, tessellation: 4 }, this.scene), new Color3(0.98, 0.97, 0.92), flowerWhite, false, false);
-    this.createBatch('flower-red', () => MeshBuilder.CreateCylinder('flower-red', { diameterTop: 0.16, diameterBottom: 0.04, height: 0.12, tessellation: 4 }, this.scene), new Color3(0.92, 0.28, 0.32), flowerRed, false, false);
+    // Wildflower blossoms bobbing with the grass
+    this.createWindBatch('flower-yellow', () => MeshBuilder.CreateCylinder('flower-yellow', { diameterTop: 0.16, diameterBottom: 0.04, height: 0.12, tessellation: 4 }, this.scene), new Color3(0.98, 0.85, 0.22), flowerYellow, { swayAmp: 0.28, swayFreq: 2.6, baseY: -0.06 });
+    this.createWindBatch('flower-white', () => MeshBuilder.CreateCylinder('flower-white', { diameterTop: 0.15, diameterBottom: 0.04, height: 0.11, tessellation: 4 }, this.scene), new Color3(0.98, 0.97, 0.92), flowerWhite, { swayAmp: 0.28, swayFreq: 2.5, baseY: -0.06 });
+    this.createWindBatch('flower-red', () => MeshBuilder.CreateCylinder('flower-red', { diameterTop: 0.16, diameterBottom: 0.04, height: 0.12, tessellation: 4 }, this.scene), new Color3(0.92, 0.28, 0.32), flowerRed, { swayAmp: 0.28, swayFreq: 2.7, baseY: -0.06 });
 
-    this.createBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds, false, false);
+    // Shoreline reeds swaying along water edges
+    this.createWindBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds, { swayAmp: 0.18, swayFreq: 2.1, baseY: -0.36 });
+
     this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
     this.createBatch('desert-cactus', () => MeshBuilder.CreateCylinder('desert-cactus', { diameter: 0.24, height: 0.96, tessellation: 5 }, this.scene), new Color3(0.22, 0.54, 0.24), cacti);
 
+    // Dappled soft shadows beneath pines & oaks (1 draw call total)
+    this.createShadowBatch(treeShadows);
+
     // ── High-Altitude Drifting Clouds ─────────────────────────────────
     this.buildClouds(w, h);
+  }
+
+  private createShadowBatch(matrices: number[]): void {
+    if (matrices.length === 0) return;
+    const disc = MeshBuilder.CreateDisc('tree-shadow-disc', { radius: 0.72, tessellation: 8 }, this.scene);
+    disc.rotation.x = Math.PI / 2;
+    disc.bakeCurrentTransformIntoVertices();
+    const mat = new StandardMaterial('tree-shadow-mat', this.scene);
+    mat.diffuseColor = new Color3(0.06, 0.10, 0.06);
+    mat.specularColor = Color3.Black();
+    mat.disableLighting = true;
+    mat.alpha = 0.26;
+    mat.fogEnabled = false;
+    mat.freeze();
+    disc.material = mat;
+    disc.isPickable = false;
+    disc.doNotSyncBoundingInfo = true;
+    disc.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
+    disc.freezeWorldMatrix();
+    this.meshes.push(disc);
   }
 
   private buildClouds(w: number, h: number): void {
@@ -252,6 +293,13 @@ export class EnvironmentRenderer {
   }
 
   update(dt: number): void {
+    this.elapsed += dt;
+    const camPos = this.scene.activeCamera?.position;
+    for (const mat of this.windMats) {
+      mat.setFloat('uTime', this.elapsed);
+      if (camPos) mat.setVector3('uCameraPos', camPos);
+    }
+
     const w = this.map.width;
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
@@ -264,6 +312,32 @@ export class EnvironmentRenderer {
   private isWater(x: number, z: number): boolean {
     const t = this.map.get(x, z)?.terrain;
     return t === Terrain.Water || t === Terrain.DeepWater;
+  }
+
+  private createWindBatch(
+    name: string,
+    factory: () => Mesh,
+    color: Color3,
+    matrices: number[],
+    wind: WindOpts,
+  ): void {
+    if (matrices.length === 0) return;
+    const mesh = factory();
+    const mat = createWindMaterial(`${name}-wind-mat`, this.scene, {
+      color,
+      swayAmp: wind.swayAmp,
+      swayFreq: wind.swayFreq,
+      baseY: wind.baseY,
+      doubleSided: wind.doubleSided,
+      fogDensity: wind.fogDensity,
+    });
+    mesh.material = mat;
+    mesh.isPickable = false;
+    mesh.doNotSyncBoundingInfo = true;
+    mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
+    mesh.freezeWorldMatrix();
+    this.windMats.push(mat);
+    this.meshes.push(mesh);
   }
 
   private createBatch(
@@ -293,7 +367,9 @@ export class EnvironmentRenderer {
 
   dispose(): void {
     for (const m of this.meshes) m.dispose();
+    for (const mat of this.windMats) mat.dispose();
     this.meshes = [];
+    this.windMats = [];
     this.clouds = [];
   }
 }

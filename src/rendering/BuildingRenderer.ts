@@ -106,7 +106,32 @@ export class BuildingRenderer {
       child.isPickable = true;
     }
 
+    if (isComplete) {
+      const shadow = MeshBuilder.CreateDisc(`${prefix}-shadow`, { radius: 1.55, tessellation: 12 }, this.scene);
+      shadow.rotation.x = Math.PI / 2;
+      shadow.position.set(0.28, 0.04, 0.22);
+      shadow.material = this.getShadowMaterial();
+      shadow.isPickable = false;
+      shadow.parent = node;
+    }
+
     this.entries.set(b.index, { node, isComplete, scaffoldStage: stage });
+  }
+
+  private shadowMat: StandardMaterial | null = null;
+
+  private getShadowMaterial(): StandardMaterial {
+    if (!this.shadowMat) {
+      const mat = new StandardMaterial('building-contact-shadow-mat', this.scene);
+      mat.diffuseColor = new Color3(0.05, 0.07, 0.06);
+      mat.specularColor = Color3.Black();
+      mat.disableLighting = true;
+      mat.alpha = 0.30;
+      mat.fogEnabled = false;
+      mat.freeze();
+      this.shadowMat = mat;
+    }
+    return this.shadowMat;
   }
 
   updateGhost(tx: number, tz: number, valid: boolean): void {
@@ -135,6 +160,8 @@ export class BuildingRenderer {
   dispose(): void {
     for (const entry of this.entries.values()) entry.node.dispose();
     this.entries.clear();
+    this.shadowMat?.dispose();
+    this.shadowMat = null;
     this.ghostMesh?.dispose();
     this.ghostMat?.dispose();
     this.ghostMesh = null;
