@@ -51,9 +51,9 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     await page.keyboard.press('Escape');
 
     // 5. Drag box-select starting units around the center Castle and issue a right-click move order
-    await page.mouse.move(460, 220);
+    await page.mouse.move(340, 140);
     await page.mouse.down();
-    await page.mouse.move(860, 560, { steps: 6 });
+    await page.mouse.move(960, 580, { steps: 6 });
     await page.mouse.up();
     await expect(page.getByTestId('selection-panel')).toBeVisible();
 

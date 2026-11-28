@@ -192,7 +192,7 @@ export class InputController {
   }
 
   private handleSingleLeftClick(px: number, py: number): void {
-    const pick = this.scene.pick(px, py);
+    const pick = this.scene.pick(px, py, (mesh) => Boolean(mesh.metadata?.entityType));
     const meta = pick?.hit && pick.pickedMesh ? (pick.pickedMesh.metadata as { entityType?: string; entityId?: number } | undefined) : undefined;
 
     if (meta?.entityType === 'unit' && typeof meta.entityId === 'number') {
@@ -221,19 +221,17 @@ export class InputController {
   private selectUnitsInScreenBox(box: SelectionBox): void {
     const cam = this.scene.activeCamera;
     if (!cam) return;
-    const engine = this.scene.getEngine();
-    const viewport = cam.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+    const rect = this.canvas.getBoundingClientRect();
+    const viewport = cam.viewport.toGlobal(rect.width, rect.height);
     const transform = this.scene.getTransformMatrix();
-    const dpr = engine.getHardwareScalingLevel();
 
     const next = new Set<number>();
     for (const u of this.gameLoop.unitManager.getAliveUnits()) {
       if (u.ownerId !== PLAYER_ID || u.isGarrisoned()) continue;
       const worldPos = new Vector3(u.x, this.gameLoop.map.getHeightAt(u.x, u.y) + 0.5, u.y);
       const projected = Vector3.Project(worldPos, Matrix.Identity(), transform, viewport);
-      const sx = projected.x * dpr;
-      const sy = projected.y * dpr;
-      if (sx >= box.x1 && sx <= box.x2 && sy >= box.y1 && sy <= box.y2) {
+      if (projected.z < 0 || projected.z > 1) continue;
+      if (projected.x >= box.x1 && projected.x <= box.x2 && projected.y >= box.y1 && projected.y <= box.y2) {
         next.add(u.id);
       }
     }
@@ -244,7 +242,7 @@ export class InputController {
   }
 
   private issueRightClickCommand(px: number, py: number): void {
-    const pick = this.scene.pick(px, py);
+    const pick = this.scene.pick(px, py, (mesh) => Boolean(mesh.metadata?.entityType));
     const meta = pick?.hit && pick.pickedMesh ? (pick.pickedMesh.metadata as { entityType?: string; entityId?: number } | undefined) : undefined;
     const ids = Array.from(this.selectedUnitIds);
 
@@ -303,10 +301,26 @@ export class InputController {
   }
 
   private pickTerrainTile(px: number, py: number): { x: number; y: number } | null {
-    const pick = this.scene.pick(px, py, (mesh) => mesh.name === 'terrain');
-    if (!pick || !pick.hit || !pick.pickedPoint) return null;
-    const tx = Math.round(pick.pickedPoint.x);
-    const ty = Math.round(pick.pickedPoint.z);
+    const cam = this.scene.activeCamera;
+    if (!cam) return null;
+    // O(1) analytical ray-plane intersection with 2-step elevation refinement
+    // (avoids raycasting 12k+ terrain triangles on every pointermove).
+    const ray = this.scene.createPickingRay(px, py, Matrix.Identity(), cam, false);
+    if (Math.abs(ray.direction.y) < 1e-4) return null;
+
+    let planeY = 0;
+    let hx = 0;
+    let hz = 0;
+    for (let i = 0; i < 3; i++) {
+      const t = (planeY - ray.origin.y) / ray.direction.y;
+      if (t <= 0) return null;
+      hx = ray.origin.x + ray.direction.x * t;
+      hz = ray.origin.z + ray.direction.z * t;
+      planeY = this.gameLoop.map.getHeightAt(hx, hz);
+    }
+
+    const tx = Math.round(hx);
+    const ty = Math.round(hz);
     if (tx < 1 || tx >= this.gameLoop.map.width - 1 || ty < 1 || ty >= this.gameLoop.map.height - 1) {
       return null;
     }

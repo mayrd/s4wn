@@ -32,6 +32,11 @@ export class CameraController {
     this.camera.attachControl(canvas, true);
     // Disable default arrow-key camera orbit so arrows pan the RTS camera cleanly
     this.camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput');
+    // Restrict pointer orbit to middle-mouse drag so left-drag is reserved for RTS box-select
+    const pointers = this.camera.inputs.attached.pointers as { buttons?: number[] } | undefined;
+    if (pointers) {
+      pointers.buttons = [1];
+    }
     this.camera.lowerRadiusLimit = 12;
     this.camera.upperRadiusLimit = 85;
     this.camera.lowerBetaLimit = 0.35;

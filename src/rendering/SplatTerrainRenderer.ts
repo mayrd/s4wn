@@ -175,7 +175,7 @@ export class SplatTerrainRenderer {
     mat.backFaceCulling = false;
 
     mesh.material = mat;
-    mesh.isPickable = true;
+    mesh.isPickable = false;
     this.mesh = mesh;
     this.material = mat;
     return mesh;
