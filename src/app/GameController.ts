@@ -28,6 +28,7 @@ import { EnvironmentRenderer } from '../rendering/EnvironmentRenderer';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { UnitRenderer } from '../rendering/UnitRenderer';
 import { EffectsRenderer } from '../rendering/EffectsRenderer';
+import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot } from './GameStore';
@@ -41,6 +42,7 @@ export class GameController {
   private fogRenderer: FogOfWarRenderer;
   private territoryRenderer: TerritoryRenderer;
   private envRenderer: EnvironmentRenderer;
+  private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
   private unitRenderer: UnitRenderer;
   private effectsRenderer: EffectsRenderer;
@@ -60,6 +62,7 @@ export class GameController {
   private statusMessage: string | null = null;
   private uiSyncAccum = 0;
   private elapsedSec = 0;
+  private disposed = false;
   private onResize: () => void;
 
   constructor(
@@ -105,9 +108,17 @@ export class GameController {
     this.envRenderer = new EnvironmentRenderer(this.scene, map);
     this.envRenderer.build();
 
-    this.buildingRenderer = new BuildingRenderer(this.scene, map);
-    this.unitRenderer = new UnitRenderer(this.scene, map);
+    this.glbCache = new GlbAssetCache(this.scene);
+    this.buildingRenderer = new BuildingRenderer(this.scene, map, this.glbCache);
+    this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
+
+    // Preload Roman .glb prefabs asynchronously and seamlessly upgrade meshes
+    void this.glbCache.preloadAll().then(() => {
+      if (this.disposed) return;
+      this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
+      this.unitRenderer.rebuildAll();
+    });
 
     // Center camera on Player 1 Castle
     const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
@@ -396,12 +407,14 @@ export class GameController {
   }
 
   dispose(): void {
+    this.disposed = true;
     window.removeEventListener('resize', this.onResize);
     this.inputController.dispose();
     this.cameraController.dispose();
     this.effectsRenderer.dispose();
     this.unitRenderer.dispose();
     this.buildingRenderer.dispose();
+    this.glbCache.dispose();
     this.envRenderer.dispose();
     this.fogRenderer.dispose();
     this.territoryRenderer.dispose();

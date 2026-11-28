@@ -18,6 +18,7 @@ import {
 import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
+import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
 
 interface RenderedBuilding {
   node: TransformNode;
@@ -30,7 +31,23 @@ export class BuildingRenderer {
   private ghostMesh: Mesh | null = null;
   private ghostMat: StandardMaterial | null = null;
 
-  constructor(private scene: Scene, private map: GameMap) {}
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private glbCache?: GlbAssetCache,
+  ) {}
+
+  /** Rebuild completed building visuals once GLB containers finish preloading. */
+  rebuildCompleted(buildings: BuildingData[]): void {
+    for (const b of buildings) {
+      if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
+      const existing = this.entries.get(b.index);
+      if (existing && existing.isComplete) {
+        existing.node.dispose();
+        this.spawnVisual(b, true, 4);
+      }
+    }
+  }
 
   sync(buildings: BuildingData[]): void {
     const active = new Set<number>();
@@ -66,9 +83,14 @@ export class BuildingRenderer {
 
   private spawnVisual(b: BuildingData, isComplete: boolean, stage: number): void {
     const prefix = `building-${b.index}`;
-    const node = isComplete
-      ? buildProceduralBuilding(this.scene, b.kind, b.ownerId || 1, prefix)
-      : buildScaffoldingMesh(this.scene, `${prefix}-scaf`, b.constructionProgress);
+    const owner = b.ownerId || 1;
+    let node: TransformNode;
+    if (isComplete) {
+      const glb = this.glbCache?.instantiate(resolveBuildingGlbUrl(b.kind), owner, prefix);
+      node = glb ?? buildProceduralBuilding(this.scene, b.kind, owner, prefix);
+    } else {
+      node = buildScaffoldingMesh(this.scene, `${prefix}-scaf`, b.constructionProgress);
+    }
 
     const wy = this.map.getHeightAt(b.x, b.y);
     node.position.set(b.x, wy, b.y);

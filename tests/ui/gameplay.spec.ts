@@ -69,4 +69,26 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
     expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
   });
+
+  test('decoupled ?explorer=1 route loads Roman .glb models with zero 404s or errors', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const failedResponses: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    await page.goto('/?explorer=1');
+    await expect(page.getByTestId('asset-explorer')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('explorer-stats')).toContainText('Loaded', { timeout: 15000 });
+
+    // Switch to Roman Swordsman .glb
+    await page.getByTestId('explorer-item-swordsman').click();
+    await expect(page.getByTestId('explorer-stats')).toContainText('Roman Swordsman · Loaded', { timeout: 15000 });
+
+    expect(failedResponses).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });

@@ -14,6 +14,18 @@ import './ui/styles.css';
 
 errorHandler.init();
 
+const uiRoot = document.getElementById('ui-root');
+const isExplorerRoute = new URLSearchParams(window.location.search).get('explorer') === '1';
+
+if (isExplorerRoute && uiRoot) {
+  void import('./explorer/AssetExplorerApp').then(({ AssetExplorerApp }) => {
+    render(h(AssetExplorerApp, {}), uiRoot);
+  });
+} else {
+  bootGameApp();
+}
+
+function bootGameApp(): void {
 const store = new GameStore(SaveManager.hasSave());
 
 type ControllerType = import('./app/GameController').GameController;
@@ -73,7 +85,6 @@ store.commands = {
   },
 };
 
-const uiRoot = document.getElementById('ui-root');
 if (uiRoot) {
   render(h(App, { store }), uiRoot);
 }
@@ -82,3 +93,4 @@ window.addEventListener('beforeunload', () => {
   controller?.dispose();
   controller = null;
 });
+}
