@@ -83,6 +83,7 @@ store.commands = {
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
   recruitUnit: (kind) => controller?.recruitUnit(kind),
+  castSpell: (spellId) => controller?.castSpell(spellId),
   toggleBuildingPause: (idx) => controller?.toggleBuildingPause(idx),
   demolishBuilding: (idx) => controller?.demolishBuilding(idx),
   setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),

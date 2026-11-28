@@ -34,4 +34,15 @@ describe('EnemyAI', () => {
     expect(attacker.hp).toBeLessThan(hpBefore);
     expect(ai.recentProjectiles.length).toBeGreaterThan(0);
   });
+
+  test('expands enemy settlement with new buildings over time', () => {
+    const loop = createRomanSkirmish();
+    const initialCount = loop.economy.buildings.filter(b => b.ownerId === ENEMY_ID).length;
+    const ai = new EnemyAI(loop.map, loop.economy, loop.unitManager);
+
+    for (let i = 0; i < 305; i++) ai.tick();
+
+    const afterCount = loop.economy.buildings.filter(b => b.ownerId === ENEMY_ID).length;
+    expect(afterCount).toBeGreaterThan(initialCount);
+  });
 });

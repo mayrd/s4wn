@@ -40,6 +40,12 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             <span class="res-val">{snapshot.resources[res] ?? 0}</span>
           </span>
         ))}
+        <span class="res-item" data-testid="mana-display">
+          <span class="res-label" style={{ color: '#c49bff' }}>Mana:</span>
+          <span class="res-val" style={{ color: '#e6d4ff' }}>
+            {Math.floor(snapshot.mana)}/{snapshot.maxMana}
+          </span>
+        </span>
         <span class="res-item">
           <span class="res-label">Pop:</span>
           <span class="res-val">{snapshot.population} ({snapshot.militaryCount} mil)</span>
