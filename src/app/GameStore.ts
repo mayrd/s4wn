@@ -140,6 +140,7 @@ export interface GameSnapshot {
   pauseMenuOpen: boolean;
   economyPanelOpen: boolean;
   roadMode: boolean;
+  wareFlowVisible: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
   targetQuantities: TargetQuantityRule[];
   alerts: GameAlert[];
@@ -187,6 +188,7 @@ export interface GameCommands {
   toggleDayDusk: () => void;
   togglePauseMenu: () => void;
   toggleEconomyPanel: () => void;
+  toggleWareFlow: () => void;
   setDistributionPriority: (resource: ResourceType, building: BuildingType, priority: number) => void;
   setTargetQuantity: (resource: ResourceType, target: number) => void;
   markAlertRead: (id: number) => void;
@@ -256,6 +258,7 @@ export class GameStore {
       pauseMenuOpen: false,
       economyPanelOpen: false,
       roadMode: false,
+      wareFlowVisible: false,
       distributionRules: [],
       targetQuantities: [],
       alerts: [],

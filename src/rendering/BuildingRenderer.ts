@@ -37,6 +37,7 @@ import {
   isMineBuilding,
   scanNearbyBuildSpots,
 } from '../game/BuildCapabilities';
+import { WareFlowLink } from '../game/ProductionChains';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
 import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
 import { PlayableNation, REQUIRED_ASSETS, getOpposingNation, versionedAssetUrl } from '../app/AssetManifest';
@@ -622,7 +623,44 @@ export class BuildingRenderer implements BuildingSocketProvider {
     this.hideInfluenceRing();
   }
 
+  private wareFlowLines: LinesMesh[] = [];
+  private lastWareFlowSig = '';
+
+  /** Render glowing parabolic 3D Ware-Flow arcs connecting producers to consumers. */
+  syncWareFlow(links: readonly WareFlowLink[]): void {
+    const sig = links.map((l) => `${l.fromIndex}-${l.toIndex}-${l.resource}`).join('|');
+    if (sig === this.lastWareFlowSig) return;
+    this.hideWareFlow();
+    this.lastWareFlowSig = sig;
+
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      const pts: Vector3[] = [];
+      const steps = 12;
+      const dist = Math.hypot(l.toX - l.fromX, l.toY - l.fromY);
+      const arcH = Math.min(3.5, Math.max(1.2, dist * 0.2));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const px = l.fromX + (l.toX - l.fromX) * t;
+        const pz = l.fromY + (l.toY - l.fromY) * t;
+        const py = this.map.getHeightAt(px, pz) + 0.9 + Math.sin(t * Math.PI) * arcH;
+        pts.push(new Vector3(px, py, pz));
+      }
+      const line = MeshBuilder.CreateLines(`ware-flow-${i}`, { points: pts }, this.scene);
+      line.color = Color3.FromHexString(l.colorHex);
+      line.isPickable = false;
+      this.wareFlowLines.push(line);
+    }
+  }
+
+  hideWareFlow(): void {
+    for (const line of this.wareFlowLines) line.dispose();
+    this.wareFlowLines = [];
+    this.lastWareFlowSig = '';
+  }
+
   dispose(): void {
+    this.hideWareFlow();
     for (const entry of this.entries.values()) entry.node.dispose();
     this.entries.clear();
     this.shadowMat?.dispose();

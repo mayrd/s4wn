@@ -62,6 +62,7 @@ import { findWaterfallSites } from '../game/ScenicFeatures';
 import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
 import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
 import { VesselKind } from '../game/NavalFleet';
+import { computeWareFlowLinks } from '../game/ProductionChains';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
@@ -122,6 +123,7 @@ export class GameController {
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
   private roadMode = false;
+  private wareFlowVisible = false;
   private relocatingBuildingIndex: number | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
@@ -569,6 +571,9 @@ export class GameController {
         this.buildingRenderer.hideInfluenceRing();
       }
     }
+    if (this.wareFlowVisible) {
+      this.buildingRenderer.syncWareFlow(computeWareFlowLinks(this.gameLoop.economy.buildings, PLAYER_ID));
+    }
     this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
     this.shipRenderer.sync(
       this.gameLoop.economy.buildings,
@@ -750,6 +755,19 @@ export class GameController {
 
   toggleEconomyPanel(): void {
     this.economyPanelOpen = !this.economyPanelOpen;
+    this.pushSnapshot();
+  }
+
+  toggleWareFlow(): void {
+    this.wareFlowVisible = !this.wareFlowVisible;
+    if (this.wareFlowVisible) {
+      const links = computeWareFlowLinks(this.gameLoop.economy.buildings, PLAYER_ID);
+      this.buildingRenderer.syncWareFlow(links);
+      this.setStatus(`⛓️ Ware-Flow overlay ON (${links.length} supply links)`);
+    } else {
+      this.buildingRenderer.hideWareFlow();
+      this.setStatus('Ware-Flow overlay OFF');
+    }
     this.pushSnapshot();
   }
 
@@ -1402,6 +1420,7 @@ export class GameController {
       pauseMenuOpen: this.pauseMenuOpen,
       economyPanelOpen: this.economyPanelOpen,
       roadMode: this.roadMode,
+      wareFlowVisible: this.wareFlowVisible,
       distributionRules: this.gameLoop.distribution.getRules(),
       targetQuantities: this.gameLoop.distribution.getTargetQuantities(),
       alerts: this.gameLoop.alertInbox.getAlerts(),

@@ -203,26 +203,111 @@ export function buildProceduralBuilding(
   return root;
 }
 
-/** Build a progressive wooden scaffolding mesh for buildings under construction. */
+/**
+ * Build a 4-stage progressive medieval construction site:
+ * - Stage 0 (0-25%): Graded earth pad, stone corner footings, timber & stone material piles, corner stakes
+ * - Stage 1 (25-50%): Vertical timber frame posts, horizontal crossbeams, plank work platform
+ * - Stage 2 (50-75%): Rising masonry plinth & plaster walls, diagonal scaffold braces, builder crane arm
+ * - Stage 3 (75-99%): Full walls, pitched triangular roof rafters & partial roof tiles ready for completion
+ */
 export function buildScaffoldingMesh(scene: Scene, namePrefix: string, progress: number): TransformNode {
   const root = new TransformNode(namePrefix, scene);
-  const poleMat = makeMat(scene, `${namePrefix}-pole`, new Color3(0.58, 0.42, 0.24));
-  const h = Math.max(0.4, 0.4 + progress * 1.4);
+  const woodMat = makeMat(scene, `${namePrefix}-pole`, new Color3(0.56, 0.39, 0.21));
+  const darkWoodMat = makeMat(scene, `${namePrefix}-dwood`, new Color3(0.40, 0.26, 0.14));
+  const stoneMat = makeMat(scene, `${namePrefix}-stone`, new Color3(0.55, 0.53, 0.49));
+  const dirtMat = makeMat(scene, `${namePrefix}-dirt`, new Color3(0.46, 0.37, 0.26));
 
-  const corners = [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]];
+  // Stage 0+: Leveled earthen construction pad + stone corner footings + stacked materials
+  const pad = MeshBuilder.CreateBox(`${namePrefix}-pad`, { width: 2.1, height: 0.08, depth: 2.1 }, scene);
+  pad.position.y = 0.04;
+  pad.material = dirtMat;
+  pad.parent = root;
+
+  const corners = [[-0.82, -0.82], [0.82, -0.82], [-0.82, 0.82], [0.82, 0.82]];
+  const postH = progress < 0.25 ? 0.55 : progress < 0.5 ? 1.25 : 1.75;
   for (let i = 0; i < corners.length; i++) {
     const [cx, cz] = corners[i];
-    const pole = MeshBuilder.CreateBox(`${namePrefix}-p-${i}`, { width: 0.12, height: h, depth: 0.12 }, scene);
-    pole.position.set(cx, h / 2, cz);
-    pole.material = poleMat;
+    const footing = MeshBuilder.CreateBox(`${namePrefix}-foot-${i}`, { width: 0.26, height: 0.16, depth: 0.26 }, scene);
+    footing.position.set(cx, 0.08, cz);
+    footing.material = stoneMat;
+    footing.parent = root;
+
+    const pole = MeshBuilder.CreateBox(`${namePrefix}-p-${i}`, { width: 0.11, height: postH, depth: 0.11 }, scene);
+    pole.position.set(cx, postH / 2 + 0.08, cz);
+    pole.material = woodMat;
     pole.parent = root;
   }
 
-  if (progress > 0.25) {
-    const base = MeshBuilder.CreateBox(`${namePrefix}-base`, { width: 1.5, height: Math.max(0.2, progress * 0.9), depth: 1.5 }, scene);
-    base.position.y = Math.max(0.1, progress * 0.45);
-    base.material = makeMat(scene, `${namePrefix}-wall`, new Color3(0.72, 0.66, 0.56));
-    base.parent = root;
+  // Material stockpile beside site (disappears once mostly built)
+  if (progress < 0.8) {
+    const logs = MeshBuilder.CreateBox(`${namePrefix}-pile`, { width: 0.55, height: 0.22, depth: 0.28 }, scene);
+    logs.position.set(-1.15, 0.12, 0.45);
+    logs.material = darkWoodMat;
+    logs.parent = root;
+  }
+
+  // Stage 1+: Timber frame crossbeams & scaffold plank walkway
+  if (progress >= 0.25) {
+    for (const z of [-0.82, 0.82]) {
+      const beam = MeshBuilder.CreateBox(`${namePrefix}-bx-${z}`, { width: 1.75, height: 0.09, depth: 0.09 }, scene);
+      beam.position.set(0, 0.95, z);
+      beam.material = darkWoodMat;
+      beam.parent = root;
+    }
+    for (const x of [-0.82, 0.82]) {
+      const beam = MeshBuilder.CreateBox(`${namePrefix}-bz-${x}`, { width: 0.09, height: 0.09, depth: 1.75 }, scene);
+      beam.position.set(x, 0.95, 0);
+      beam.material = darkWoodMat;
+      beam.parent = root;
+    }
+    const deck = MeshBuilder.CreateBox(`${namePrefix}-deck`, { width: 1.8, height: 0.06, depth: 0.34 }, scene);
+    deck.position.set(0, 0.98, 0.92);
+    deck.material = woodMat;
+    deck.parent = root;
+  }
+
+  // Stage 2+: Rising stone plinth + plaster walls + wooden builder crane jib
+  if (progress >= 0.5) {
+    const wallH = progress >= 0.75 ? 1.15 : 0.68;
+    const plasterMat = makeMat(scene, `${namePrefix}-wall`, new Color3(0.78, 0.72, 0.61));
+    const plinth = MeshBuilder.CreateBox(`${namePrefix}-plinth`, { width: 1.56, height: 0.28, depth: 1.56 }, scene);
+    plinth.position.y = 0.22;
+    plinth.material = stoneMat;
+    plinth.parent = root;
+
+    const walls = MeshBuilder.CreateBox(`${namePrefix}-walls`, { width: 1.48, height: wallH, depth: 1.48 }, scene);
+    walls.position.y = 0.36 + wallH / 2;
+    walls.material = plasterMat;
+    walls.parent = root;
+
+    const crane = MeshBuilder.CreateBox(`${namePrefix}-crane`, { width: 0.09, height: 0.09, depth: 1.15 }, scene);
+    crane.position.set(0.82, postH + 0.12, 0.35);
+    crane.rotation.x = -0.35;
+    crane.material = darkWoodMat;
+    crane.parent = root;
+  }
+
+  // Stage 3: Pitched triangular roof rafters & partial terracotta roof framing
+  if (progress >= 0.75) {
+    const roofMat = makeMat(scene, `${namePrefix}-roof`, new Color3(0.68, 0.33, 0.22));
+    for (const z of [-0.62, 0, 0.62]) {
+      const rafterL = MeshBuilder.CreateBox(`${namePrefix}-rl-${z}`, { width: 1.05, height: 0.08, depth: 0.08 }, scene);
+      rafterL.position.set(-0.42, 1.78, z);
+      rafterL.rotation.z = 0.58;
+      rafterL.material = darkWoodMat;
+      rafterL.parent = root;
+
+      const rafterR = MeshBuilder.CreateBox(`${namePrefix}-rr-${z}`, { width: 1.05, height: 0.08, depth: 0.08 }, scene);
+      rafterR.position.set(0.42, 1.78, z);
+      rafterR.rotation.z = -0.58;
+      rafterR.material = darkWoodMat;
+      rafterR.parent = root;
+    }
+    const partialSlope = MeshBuilder.CreateBox(`${namePrefix}-roofpanel`, { width: 1.0, height: 0.07, depth: 0.9 }, scene);
+    partialSlope.position.set(-0.44, 1.84, -0.2);
+    partialSlope.rotation.z = 0.58;
+    partialSlope.material = roofMat;
+    partialSlope.parent = root;
   }
 
   return root;

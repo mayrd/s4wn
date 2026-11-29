@@ -3,6 +3,7 @@ import { GameCommands, GameSnapshot } from '../app/GameStore';
 import { ResourceType } from '../economy/types';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
+import { getChainsForNation } from '../game/ProductionChains';
 
 interface EconomyPanelProps {
   snap: GameSnapshot;
@@ -68,11 +69,11 @@ const STATUS_BADGE: Record<string, { key: 'eco.status.working' | 'eco.status.ful
 
 export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
   const { locale, t } = useTranslation();
-  const [tab, setTab] = useState<'stockpile' | 'overview'>('stockpile');
+  const [tab, setTab] = useState<'stockpile' | 'overview' | 'chains'>('stockpile');
 
   return (
     <div class="outcome-backdrop" data-testid="economy-panel">
-      <div class="outcome-card" style={{ width: '560px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
+      <div class="outcome-card" style={{ width: '580px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
           <h2 class="selection-title" style={{ margin: 0 }}>
             {t('eco.title')}
@@ -82,7 +83,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}>
           <button
             class={`btn btn-sm ${tab === 'stockpile' ? 'btn-active' : ''}`}
             onClick={() => setTab('stockpile')}
@@ -95,6 +96,13 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
             onClick={() => setTab('overview')}
           >
             {t('eco.tabOverview', { count: snap.buildingOverview.length })}
+          </button>
+          <button
+            class={`btn btn-sm ${tab === 'chains' ? 'btn-active' : ''}`}
+            data-testid="eco-tab-chains"
+            onClick={() => setTab('chains')}
+          >
+            {t('eco.tabChains')}
           </button>
         </div>
 
@@ -238,7 +246,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
               ))}
             </div>
           </>
-        ) : (
+        ) : tab === 'overview' ? (
           <>
             <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
               Production History Sparklines
@@ -292,6 +300,68 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
               })}
             </div>
           </>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} data-testid="production-chains-view">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.72rem', color: '#cbb99a' }}>
+                Click any building step to place it immediately · green badges show active counts
+              </span>
+              <button
+                class={`btn btn-sm ${snap.wareFlowVisible ? 'btn-active' : ''}`}
+                onClick={() => commands.toggleWareFlow()}
+              >
+                ⛓️ 3D Flow: {snap.wareFlowVisible ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            {getChainsForNation(snap.nation).map((chain) => (
+              <div
+                key={chain.id}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  background: 'rgba(20, 16, 12, 0.78)',
+                  border: `1px solid ${chain.accent}55`,
+                }}
+              >
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: chain.accent, marginBottom: '6px' }}>
+                  {chain.icon} {chain.title}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                  {chain.steps.map((step, idx) => {
+                    const ownedCount = snap.buildingOverview.filter((b) => b.kind === step.building).length;
+                    const outText = step.outputs.map((r) => tResourceName(r, locale)).join(', ');
+                    return (
+                      <div key={step.building} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        {idx > 0 && <span style={{ color: '#9c8c72', fontSize: '0.75rem' }}>→</span>}
+                        <button
+                          class="btn btn-sm"
+                          style={{
+                            borderColor: ownedCount > 0 ? 'rgba(129, 199, 132, 0.7)' : 'rgba(212, 169, 92, 0.3)',
+                            background: ownedCount > 0 ? 'rgba(38, 62, 42, 0.65)' : 'rgba(28, 22, 16, 0.85)',
+                            textAlign: 'left',
+                            padding: '4px 7px',
+                          }}
+                          onClick={() => {
+                            commands.setPlacingBuilding(step.building);
+                            commands.toggleEconomyPanel();
+                          }}
+                          title={`Click to build ${tBuildingName(step.building, locale)}`}
+                        >
+                          <div style={{ fontSize: '0.71rem', fontWeight: 600 }}>
+                            {tBuildingName(step.building, locale)}{' '}
+                            <span style={{ color: ownedCount > 0 ? '#81c784' : '#9c8c72' }}>×{ownedCount}</span>
+                          </div>
+                          {outText && (
+                            <div style={{ fontSize: '0.62rem', color: '#cbb99a' }}>⇒ {outText}</div>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>

@@ -161,6 +161,7 @@ store.commands = {
   toggleDayDusk: () => controller?.toggleDayDusk(),
   togglePauseMenu: () => controller?.togglePauseMenu(),
   toggleEconomyPanel: () => controller?.toggleEconomyPanel(),
+  toggleWareFlow: () => controller?.toggleWareFlow(),
   setDistributionPriority: (r, b, p) => controller?.setDistributionPriority(r, b, p),
   setTargetQuantity: (r, target) => controller?.setTargetQuantity(r, target),
   markAlertRead: (id) => controller?.markAlertRead(id),
