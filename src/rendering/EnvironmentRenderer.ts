@@ -18,6 +18,7 @@ import {
   StandardMaterial,
   ShaderMaterial,
   Texture,
+  RawTexture,
   Color3,
   Matrix,
   Quaternion,
@@ -29,6 +30,7 @@ import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
 import { createCutoutWindMaterial } from './WindMaterial';
 import { GlbAssetCache } from './GlbAssetCache';
+import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
 interface CloudEntry {
   mesh: Mesh;
@@ -58,7 +60,12 @@ export class EnvironmentRenderer {
   private elapsed = 0;
   private lowQuality = false;
 
-  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private glbCache?: GlbAssetCache,
+    private fowTexture?: RawTexture | null,
+  ) {}
 
   /** Reduce prop density on CPU software renderers (SwiftShader/llvmpipe) to avoid alpha-cutout overdraw stalls. */
   setLowQuality(low: boolean): void {
@@ -253,10 +260,17 @@ export class EnvironmentRenderer {
       }
     };
 
+    const applyGlbFow = (meshes: Mesh[]) => {
+      for (const m of meshes) {
+        attachFogOfWarPlugin(m.material, this.fowTexture, w, h);
+      }
+    };
+
     const addGlbBatch = (url: string, mats: number[], prefix: string, sway = false) => {
       if (!glb || mats.length === 0) return;
       const created = glb.createThinInstanceMeshes(url, new Float32Array(mats), prefix);
       if (created) {
+        applyGlbFow(created);
         this.meshes.push(...created);
         if (sway) registerCanopySway(created);
       }
@@ -316,7 +330,8 @@ export class EnvironmentRenderer {
     mat.disableLighting = true;
     mat.alpha = 0.26;
     mat.fogEnabled = false;
-    mat.freeze();
+    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) mat.freeze();
     disc.material = mat;
     disc.isPickable = false;
     disc.alwaysSelectAsActiveMesh = true;
@@ -392,6 +407,9 @@ export class EnvironmentRenderer {
       baseY: wind.baseY,
       fogDensity: wind.fogDensity,
       maxDist: wind.maxDist,
+      fowTexture: this.fowTexture,
+      mapWidth: this.map.width,
+      mapHeight: this.map.height,
     });
     mesh.material = mat;
     mesh.isPickable = false;

@@ -13,9 +13,36 @@ import {
   ShaderMaterial,
   Effect,
   Color3,
+  Vector2,
   Vector3,
   Texture,
+  RawTexture,
+  Engine,
 } from '@babylonjs/core';
+
+const dummyFowTextures = new WeakMap<Scene, RawTexture>();
+
+function getDummyFowTexture(scene: Scene): RawTexture {
+  let tex = dummyFowTextures.get(scene);
+  if (!tex) {
+    tex = RawTexture.CreateRGBATexture(
+      new Uint8Array([0, 0, 0, 0]),
+      1,
+      1,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+      Engine.TEXTURETYPE_UNSIGNED_BYTE,
+    );
+    dummyFowTextures.set(scene, tex);
+    scene.onDisposeObservable.addOnce(() => {
+      tex?.dispose();
+      dummyFowTextures.delete(scene);
+    });
+  }
+  return tex;
+}
 
 const SOLID_VERTEX = `
 precision highp float;
@@ -56,6 +83,9 @@ void main() {
 const SOLID_FRAGMENT = `
 precision highp float;
 
+uniform sampler2D uFowTex;
+uniform vec2 uFowMapSize;
+uniform float uFowEnabled;
 uniform vec3 uBaseColor;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
@@ -67,6 +97,13 @@ varying vec3 vWorldPos;
 varying float vHeightFactor;
 
 void main() {
+  vec4 fow = vec4(0.0);
+  if (uFowEnabled > 0.5) {
+    vec2 fowUV = clamp(vWorldPos.xz / uFowMapSize, 0.0, 1.0);
+    fow = texture2D(uFowTex, fowUV);
+    if (fow.a > 0.94) discard;
+  }
+
   float h = fract(sin(dot(floor(vWorldPos.xz * 1.3), vec2(12.9898, 78.233))) * 43758.5453);
   vec3 tint = uBaseColor * (0.88 + h * 0.24);
   tint *= 0.90 + vHeightFactor * 0.22;
@@ -79,6 +116,10 @@ void main() {
     float dist = length(vWorldPos - uCameraPos);
     float fogFactor = clamp(exp(-pow(dist * uFogDensity, 2.0)), 0.0, 1.0);
     lit = mix(uFogColor, lit, fogFactor);
+  }
+
+  if (uFowEnabled > 0.5) {
+    lit = mix(lit, fow.rgb, fow.a);
   }
 
   gl_FragColor = vec4(lit, 1.0);
@@ -135,6 +176,9 @@ const CUTOUT_FRAGMENT = `
 precision highp float;
 
 uniform sampler2D uAlbedoTex;
+uniform sampler2D uFowTex;
+uniform vec2 uFowMapSize;
+uniform float uFowEnabled;
 uniform vec3 uBaseColor;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
@@ -148,6 +192,14 @@ varying float vDistFade;
 
 void main() {
   if (vDistFade < 0.04) discard;
+
+  vec4 fow = vec4(0.0);
+  if (uFowEnabled > 0.5) {
+    vec2 fowUV = clamp(vWorldPos.xz / uFowMapSize, 0.0, 1.0);
+    fow = texture2D(uFowTex, fowUV);
+    if (fow.a > 0.94) discard;
+  }
+
   vec4 tex = texture2D(uAlbedoTex, vUV);
   if (tex.a < 0.42) discard;
 
@@ -167,6 +219,10 @@ void main() {
     lit = mix(uFogColor, lit, fogFactor);
   }
 
+  if (uFowEnabled > 0.5) {
+    lit = mix(lit, fow.rgb, fow.a);
+  }
+
   gl_FragColor = vec4(lit, 1.0);
 }
 `;
@@ -179,6 +235,9 @@ export interface WindMaterialOptions {
   doubleSided?: boolean;
   fogDensity?: number;
   maxDist?: number;
+  fowTexture?: RawTexture | null;
+  mapWidth?: number;
+  mapHeight?: number;
 }
 
 export function createWindMaterial(
@@ -208,7 +267,10 @@ export function createWindMaterial(
         'uFogColor',
         'uFogDensity',
         'uCameraPos',
+        'uFowMapSize',
+        'uFowEnabled',
       ],
+      samplers: ['uFowTex'],
     },
   );
 
@@ -221,6 +283,12 @@ export function createWindMaterial(
   mat.setColor3('uFogColor', new Color3(0.68, 0.80, 0.92));
   mat.setFloat('uFogDensity', opts.fogDensity ?? 0);
   mat.setVector3('uCameraPos', Vector3.Zero());
+  mat.setTexture('uFowTex', opts.fowTexture ?? getDummyFowTexture(scene));
+  mat.setVector2(
+    'uFowMapSize',
+    new Vector2(Math.max(1, (opts.mapWidth ?? 80) - 1), Math.max(1, (opts.mapHeight ?? 80) - 1)),
+  );
+  mat.setFloat('uFowEnabled', opts.fowTexture ? 1.0 : 0.0);
   if (opts.doubleSided) {
     mat.backFaceCulling = false;
   }
@@ -257,22 +325,30 @@ export function createCutoutWindMaterial(
         'uFogDensity',
         'uCameraPos',
         'uMaxDist',
+        'uFowMapSize',
+        'uFowEnabled',
       ],
-      samplers: ['uAlbedoTex'],
+      samplers: ['uAlbedoTex', 'uFowTex'],
     },
   );
 
   mat.setTexture('uAlbedoTex', texture);
+  mat.setTexture('uFowTex', opts.fowTexture ?? getDummyFowTexture(scene));
+  mat.setVector2(
+    'uFowMapSize',
+    new Vector2(Math.max(1, (opts.mapWidth ?? 80) - 1), Math.max(1, (opts.mapHeight ?? 80) - 1)),
+  );
+  mat.setFloat('uFowEnabled', opts.fowTexture ? 1.0 : 0.0);
   mat.setFloat('uTime', 0);
   mat.setFloat('uSwayAmp', opts.swayAmp);
   mat.setFloat('uSwayFreq', opts.swayFreq);
-  mat.setFloat('uBaseY', opts.baseY ?? -0.18);
+  mat.setFloat('uBaseY', opts.baseY ?? -0.2);
   mat.setColor3('uBaseColor', opts.color);
   mat.setVector3('uSunDir', new Vector3(0.45, 0.85, 0.35).normalize());
   mat.setColor3('uFogColor', new Color3(0.68, 0.80, 0.92));
   mat.setFloat('uFogDensity', opts.fogDensity ?? 0);
   mat.setVector3('uCameraPos', Vector3.Zero());
-  mat.setFloat('uMaxDist', opts.maxDist ?? 64.0);
+  mat.setFloat('uMaxDist', opts.maxDist ?? 60);
   mat.backFaceCulling = false;
 
   return mat;

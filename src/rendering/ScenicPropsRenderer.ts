@@ -15,6 +15,7 @@ import {
   Mesh,
   MeshBuilder,
   StandardMaterial,
+  RawTexture,
   Color3,
   Matrix,
   Quaternion,
@@ -30,6 +31,7 @@ import {
 } from '../game/ScenicFeatures';
 import { REQUIRED_ASSETS } from '../app/AssetManifest';
 import { GlbAssetCache } from './GlbAssetCache';
+import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
 function hash2(x: number, z: number, salt = 0): number {
   const n = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
@@ -50,7 +52,12 @@ export class ScenicPropsRenderer {
   private lastCropSync = -1;
   private lastBridges: BridgeSite[] | undefined = undefined;
 
-  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private glbCache?: GlbAssetCache,
+    private fowTexture?: RawTexture | null,
+  ) {}
 
   build(bridges?: BridgeSite[]): void {
     this.lastBridges = bridges;
@@ -94,6 +101,7 @@ export class ScenicPropsRenderer {
     glb.scaling.set(1.25, 1.15, site.length / 3.6);
     for (const child of glb.getChildMeshes()) {
       child.isPickable = false;
+      attachFogOfWarPlugin(child.material, this.fowTexture, this.map.width, this.map.height);
     }
     this.disposables.push(glb);
   }
@@ -110,6 +118,7 @@ export class ScenicPropsRenderer {
     waterMat.alpha = 0.78;
     waterMat.backFaceCulling = false;
     waterMat.maxSimultaneousLights = 1;
+    attachFogOfWarPlugin(waterMat, this.fowTexture, this.map.width, this.map.height);
 
     const curtain = MeshBuilder.CreatePlane(
       `waterfall-${idx}`,
@@ -128,6 +137,7 @@ export class ScenicPropsRenderer {
     mistMat.specularColor = Color3.Black();
     mistMat.disableLighting = true;
     mistMat.alpha = 0.52;
+    attachFogOfWarPlugin(mistMat, this.fowTexture, this.map.width, this.map.height);
 
     const mist = MeshBuilder.CreateDisc(`wf-mist-${idx}`, { radius: 0.95, tessellation: 10 }, this.scene);
     mist.rotation.x = Math.PI / 2;
@@ -193,7 +203,12 @@ export class ScenicPropsRenderer {
     const addBatch = (url: string, mats: number[], prefix: string) => {
       if (mats.length === 0) return;
       const created = this.glbCache?.createThinInstanceMeshes(url, new Float32Array(mats), prefix);
-      if (created) this.disposables.push(...created);
+      if (created) {
+        for (const m of created) {
+          attachFogOfWarPlugin(m.material, this.fowTexture, w, h);
+        }
+        this.disposables.push(...created);
+      }
     };
 
     addBatch(REQUIRED_ASSETS.nature.fallen_log, logs, 'scenic-log-glb');
@@ -212,6 +227,7 @@ export class ScenicPropsRenderer {
     );
     if (!created) return;
     for (const mesh of created) {
+      attachFogOfWarPlugin(mesh.material, this.fowTexture, this.map.width, this.map.height);
       mesh.isVisible = false;
       this.cropMeshes.push(mesh);
       this.disposables.push(mesh);

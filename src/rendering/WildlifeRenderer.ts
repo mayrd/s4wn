@@ -14,10 +14,12 @@ import {
   Mesh,
   MeshBuilder,
   StandardMaterial,
+  RawTexture,
   Color3,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { WildlifeSim } from '../game/WildlifeSim';
+import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
 interface WingedVisual {
   root: TransformNode;
@@ -41,7 +43,11 @@ export class WildlifeRenderer {
   private splashMat: StandardMaterial | null = null;
   private disposables: Array<{ dispose(): void }> = [];
 
-  constructor(private scene: Scene, map: GameMap) {
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private fowTexture?: RawTexture | null,
+  ) {
     this.sim = new WildlifeSim(map);
   }
 
@@ -67,7 +73,8 @@ export class WildlifeRenderer {
     ffMat.emissiveColor = new Color3(0.95, 0.85, 0.25);
     ffMat.specularColor = Color3.Black();
     ffMat.disableLighting = true;
-    ffMat.freeze();
+    attachFogOfWarPlugin(ffMat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) ffMat.freeze();
     this.disposables.push(ffMat);
 
     for (let i = 0; i < this.sim.fireflies.length; i++) {
@@ -98,6 +105,7 @@ export class WildlifeRenderer {
     splashMat.specularColor = Color3.Black();
     splashMat.disableLighting = true;
     splashMat.alpha = 0.7;
+    attachFogOfWarPlugin(splashMat, this.fowTexture, this.map.width, this.map.height);
     this.splashMat = splashMat;
     this.disposables.push(splashMat);
   }
@@ -109,7 +117,8 @@ export class WildlifeRenderer {
     mat.specularColor = Color3.Black();
     mat.maxSimultaneousLights = 1;
     if (doubleSided) mat.backFaceCulling = false;
-    mat.freeze();
+    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) mat.freeze();
     this.disposables.push(mat);
     return mat;
   }
