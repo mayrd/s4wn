@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v3';
+export const ASSET_VERSION = 'detailed-v4';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -249,7 +249,38 @@ export const REQUIRED_ASSETS = {
     tools: '/models/resources/tools.glb',
     weapons: '/models/resources/weapons.glb',
   },
+  nature: {
+    pine_tree: '/models/nature/pine_tree.glb',
+    oak_tree: '/models/nature/oak_tree.glb',
+    meadow_bush: '/models/nature/meadow_bush.glb',
+    mountain_boulder: '/models/nature/mountain_boulder.glb',
+    stone_bridge: '/models/nature/stone_bridge.glb',
+  },
 } as const;
+
+export interface NatureCatalogEntry {
+  id: string;
+  key: keyof typeof REQUIRED_ASSETS.nature;
+  label: string;
+  url: string;
+}
+
+const NATURE_LABELS: Record<keyof typeof REQUIRED_ASSETS.nature, string> = {
+  pine_tree: 'Sculpted Pine Tree (.glb)',
+  oak_tree: 'Sculpted Oak Tree (.glb)',
+  meadow_bush: 'Sculpted Berry Bush (.glb)',
+  mountain_boulder: 'Mossy Mountain Boulder (.glb)',
+  stone_bridge: 'Arched Stone Bridge (.glb)',
+};
+
+export const NATURE_MODEL_CATALOG: NatureCatalogEntry[] = (
+  Object.entries(REQUIRED_ASSETS.nature) as Array<[keyof typeof REQUIRED_ASSETS.nature, string]>
+).map(([key, url]) => ({
+  id: `nature-${key}`,
+  key,
+  label: NATURE_LABELS[key],
+  url,
+}));
 
 export interface ResourceCatalogEntry {
   id: string;

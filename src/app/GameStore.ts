@@ -118,8 +118,12 @@ export interface GameSnapshot {
   muted: boolean;
   sfxVolume: number;
   ambienceVolume: number;
+  musicVolume: number;
   hasSave: boolean;
   pauseMenuOpen: boolean;
+  economyPanelOpen: boolean;
+  roadMode: boolean;
+  distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
   saveSlots: Array<SaveSlotInfo | null>;
   editor: EditorStateSnapshot;
   isPaused: boolean;
@@ -148,6 +152,11 @@ export interface GameCommands {
   loadSavedGame: () => void;
   exitToMenu: () => void;
   togglePauseMenu: () => void;
+  toggleEconomyPanel: () => void;
+  setDistributionPriority: (resource: ResourceType, building: BuildingType, priority: number) => void;
+  toggleRoadMode: () => void;
+  sendGeologist: () => void;
+  relocateWorkArea: (buildingIndex: number) => void;
   toggleEditor: () => void;
   setEditorTool: (tool: EditorTool) => void;
   setEditorRadius: (radius: BrushRadius) => void;
@@ -161,6 +170,7 @@ export interface GameCommands {
   toggleMute: () => void;
   setSfxVolume: (volume: number) => void;
   setAmbienceVolume: (volume: number) => void;
+  setMusicVolume: (volume: number) => void;
   cycleTheme: () => void;
   cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
@@ -197,8 +207,12 @@ export class GameStore {
       muted: false,
       sfxVolume: 0.85,
       ambienceVolume: 0.65,
+      musicVolume: 0.35,
       hasSave,
       pauseMenuOpen: false,
+      economyPanelOpen: false,
+      roadMode: false,
+      distributionRules: [],
       saveSlots: [null, null, null],
       editor: { open: false, tool: 'forest', radius: 2 },
       isPaused: false,

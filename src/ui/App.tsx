@@ -8,6 +8,7 @@ import { Minimap } from './Minimap';
 import { DebugOverlay } from './DebugOverlay';
 import { TutorialBanner } from './TutorialBanner';
 import { PauseModal } from './PauseModal';
+import { EconomyPanel } from './EconomyPanel';
 import { EditorPanel } from './EditorPanel';
 
 interface AppProps {
@@ -35,12 +36,14 @@ export function App({ store }: AppProps) {
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
       {snap.editor.open && <EditorPanel editor={snap.editor} commands={commands} />}
+      {snap.economyPanelOpen && <EconomyPanel snap={snap} commands={commands} />}
       {snap.pauseMenuOpen && (
         <PauseModal
           slots={snap.saveSlots}
           quality={snap.quality}
           sfxVolume={snap.sfxVolume}
           ambienceVolume={snap.ambienceVolume}
+          musicVolume={snap.musicVolume}
           commands={commands}
         />
       )}

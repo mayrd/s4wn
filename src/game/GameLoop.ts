@@ -17,6 +17,10 @@ import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager } from './ConstructionManager';
 import { EnemyAI } from './EnemyAI';
 import { BuildingType } from '../economy/types';
+import { RoadNetwork } from './RoadNetwork';
+import { EconomyDistribution } from './EconomyDistribution';
+import { GeologistSystem } from './GeologistSystem';
+import { UnitState } from './types';
 
 export interface GameState {
   gameTime: number;
@@ -37,6 +41,9 @@ export class GameLoop {
   combatAI: CombatAI;
   enemyAI: EnemyAI;
   constructionManager: ConstructionManager;
+  roadNetwork: RoadNetwork;
+  distribution: EconomyDistribution;
+  geologist: GeologistSystem;
 
   state: GameState = {
     gameTime: 0,
@@ -71,6 +78,9 @@ export class GameLoop {
     this.territoryManager = new TerritoryManager(map, this.unitManager, this.economy);
     this.enemyAI = new EnemyAI(map, this.economy, this.unitManager);
     this.constructionManager = new ConstructionManager();
+    this.roadNetwork = new RoadNetwork(map.width, map.height);
+    this.distribution = new EconomyDistribution();
+    this.geologist = new GeologistSystem(map);
   }
 
   update(dt: number): void {
@@ -124,11 +134,31 @@ export class GameLoop {
 
     const isFullTick = this.viewCuller.isFullTick(this.state.ticks);
 
+    // Apply Geologist discovered mountain vein bonus (+50%) to Mines
+    if (isFullTick && Array.isArray(this.economy.buildings)) {
+      for (const b of this.economy.buildings) {
+        if (b.constructionProgress < 1.0 || !b.isActive) continue;
+        if (this.geologist.getMineBonusMultiplier(b.kind, b.x, b.y) > 1.0) {
+          b.productionCounter += 2;
+        }
+      }
+    }
+
     // Unit tick — cull off-screen units on non-full ticks
     if (isFullTick || this.state.showFullMap) {
       this.unitManager.tick(this.map);
     } else {
       this.unitManager.tickCulled(this.map, this.viewCuller);
+    }
+
+    // Record organic dirt footpath wear under moving settlers
+    for (const u of this.unitManager.getAliveUnits()) {
+      if (u.state === UnitState.Moving && !u.isInsideBuilding) {
+        this.roadNetwork.recordFootstep(u.x, u.y, 0.035);
+      }
+    }
+    if (isFullTick) {
+      this.roadNetwork.decayUnused(0.0004);
     }
 
     // Worker AI

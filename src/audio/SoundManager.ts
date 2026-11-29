@@ -9,6 +9,7 @@ import { computeSpatialMix, SoundThrottle, BiomeWeights } from '../game/AudioEco
 import { ThemeId } from '../game/VisualThemes';
 import { FoleySoundId, FOLEY_COOLDOWN_MS, triggerFoleySound } from './FoleySynth';
 import { NatureAmbience } from './NatureAmbience';
+import { MedievalMusic } from './MedievalMusic';
 
 export class SoundManager {
   private context: AudioContext | null = null;
@@ -16,12 +17,15 @@ export class SoundManager {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private uiGain: GainNode | null = null;
   private _muted: boolean = false;
   private _sfxVolume: number = 0.85;
   private _ambienceVolume: number = 0.65;
+  private _musicVolume: number = 0.35;
   private throttle = new SoundThrottle(8);
   private ambience = new NatureAmbience();
+  private music = new MedievalMusic();
 
   /** Lazily initialize AudioContext (must be called from user gesture). */
   private ensureContext(): AudioContext | null {
@@ -40,6 +44,10 @@ export class SoundManager {
       this.ambienceGain.gain.value = this._ambienceVolume;
       this.ambienceGain.connect(this.masterGain);
 
+      this.musicGain = this.context.createGain();
+      this.musicGain.gain.value = this._musicVolume;
+      this.musicGain.connect(this.masterGain);
+
       this.uiGain = this.context.createGain();
       this.uiGain.gain.value = this._sfxVolume;
       this.uiGain.connect(this.masterGain);
@@ -50,11 +58,12 @@ export class SoundManager {
     return this.context;
   }
 
-  /** Unlock audio & boot continuous nature soundscape on the first user gesture. */
+  /** Unlock audio & boot continuous nature soundscape + medieval music on the first user gesture. */
   unlock(): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.ambienceGain) return;
+    if (!ctx || !this.ambienceGain || !this.musicGain) return;
     this.ambience.start(ctx, this.ambienceGain);
+    this.music.start(ctx, this.musicGain);
   }
 
   /* ── Mute & Channel Volumes ──────────────────────────────── */
@@ -62,6 +71,7 @@ export class SoundManager {
   get muted(): boolean { return this._muted; }
   get sfxVolume(): number { return this._sfxVolume; }
   get ambienceVolume(): number { return this._ambienceVolume; }
+  get musicVolume(): number { return this._musicVolume; }
 
   toggleMute(): boolean {
     this._muted = !this._muted;
@@ -88,7 +98,12 @@ export class SoundManager {
     if (this.ambienceGain) this.ambienceGain.gain.value = this._ambienceVolume;
   }
 
-  /* ── Nature Soundscape ───────────────────────────────────── */
+  setMusicVolume(volume: number): void {
+    this._musicVolume = Math.max(0, Math.min(1, volume));
+    if (this.musicGain) this.musicGain.gain.value = this._musicVolume;
+  }
+
+  /* ── Nature Soundscape & Music ───────────────────────────── */
 
   updateNatureEcology(weights: BiomeWeights, theme: ThemeId): void {
     this.ambience.setEcology(weights, theme);
@@ -97,6 +112,7 @@ export class SoundManager {
   updateAmbience(dt: number): void {
     if (this._muted) return;
     this.ambience.update(dt);
+    this.music.update(dt);
   }
 
   /* ── Spatial Medieval Foley ──────────────────────────────── */

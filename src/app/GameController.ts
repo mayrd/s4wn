@@ -26,6 +26,7 @@ import {
   productionInterval,
   requiresSettler,
   resourceName,
+  ResourceType,
 } from '../economy/types';
 import { UnitKind, UnitStance } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
@@ -39,6 +40,8 @@ import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { UnitRenderer } from '../rendering/UnitRenderer';
 import { EffectsRenderer } from '../rendering/EffectsRenderer';
 import { ResourceRenderer } from '../rendering/ResourceRenderer';
+import { RoadRenderer } from '../rendering/RoadRenderer';
+import { ShipRenderer } from '../rendering/ShipRenderer';
 import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
 import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
 import { PostFxManager } from '../rendering/PostFxManager';
@@ -67,6 +70,8 @@ export class GameController {
   private envRenderer: EnvironmentRenderer;
   private wildlifeRenderer: WildlifeRenderer;
   private scenicRenderer: ScenicPropsRenderer;
+  private roadRenderer: RoadRenderer;
+  private shipRenderer: ShipRenderer;
   private postFx: PostFxManager;
   private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
@@ -105,6 +110,9 @@ export class GameController {
   private disposed = false;
   private outcomeAnnounced = false;
   private pauseMenuOpen = false;
+  private economyPanelOpen = false;
+  private roadMode = false;
+  private relocatingBuildingIndex: number | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
   private onResize: () => void;
@@ -205,6 +213,9 @@ export class GameController {
     this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
     this.resourceRenderer = new ResourceRenderer(this.scene, map, this.glbCache);
+    this.roadRenderer = new RoadRenderer(this.scene, map);
+    this.roadRenderer.build(this.gameLoop.roadNetwork);
+    this.shipRenderer = new ShipRenderer(this.scene, map);
 
     // Preload the 2 active nations' + 19 shared 3D resource .glb prefabs asynchronously
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
@@ -440,6 +451,12 @@ export class GameController {
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
+    this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
+    this.shipRenderer.sync(
+      this.gameLoop.economy.buildings,
+      this.gameLoop.geologist.getDiscoveredVeins(),
+      this.elapsedSec,
+    );
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,
@@ -531,6 +548,54 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  setMusicVolume(volume: number): void {
+    soundManager.setMusicVolume(volume);
+    this.pushSnapshot();
+  }
+
+  toggleEconomyPanel(): void {
+    this.economyPanelOpen = !this.economyPanelOpen;
+    this.pushSnapshot();
+  }
+
+  setDistributionPriority(resource: ResourceType, building: BuildingType, priority: number): void {
+    this.gameLoop.distribution.setPriority(resource, building, priority);
+    this.pushSnapshot();
+  }
+
+  toggleRoadMode(): void {
+    this.roadMode = !this.roadMode;
+    this.relocatingBuildingIndex = null;
+    this.setStatus(
+      this.roadMode
+        ? 'Stone Road mode active — left-click owned land to lay roads (+25% speed)'
+        : 'Stone Road mode off',
+    );
+    this.pushSnapshot();
+  }
+
+  sendGeologist(): void {
+    const cam = this.cameraController.getTargetXZ();
+    const found = this.gameLoop.geologist.surveyAround(cam.x, cam.z, 14);
+    soundManager.playSpatial('pickaxe_clink', cam.x, cam.z, cam.x, cam.z, this.cameraController.getRadius(), 0.7);
+    if (found.length > 0) {
+      for (const v of found.slice(0, 4)) {
+        this.effectsRenderer.spawnFloatingLabel(v.x, v.y, `⛏️ ${resourceName(v.resource)}`, '#ffe082');
+      }
+      this.setStatus(`Geologist discovered ${found.length} mountain mineral vein(s)! (+50% mine speed)`);
+    } else {
+      this.setStatus('Geologist surveyed nearby mountains — pan over mountains and try again.');
+    }
+    this.pushSnapshot();
+  }
+
+  relocateWorkArea(buildingIndex: number): void {
+    this.relocatingBuildingIndex = buildingIndex;
+    this.roadMode = false;
+    this.setStatus('Left-click on the map to set this building’s work-area flag');
+    this.pushSnapshot();
+  }
+
   cycleTheme(): void {
     const next = nextThemeId(this.themeId);
     this.applyTheme(next);
@@ -588,6 +653,32 @@ export class GameController {
   }
 
   private handleEditorPaint(tx: number, tz: number): boolean {
+    if (this.relocatingBuildingIndex !== null) {
+      const b = this.gameLoop.economy.getBuilding(this.relocatingBuildingIndex);
+      this.relocatingBuildingIndex = null;
+      if (b) {
+        b.workCenterX = tx;
+        b.workCenterY = tz;
+        this.effectsRenderer.spawnOrderPulse(tx, tz, false);
+        this.effectsRenderer.spawnFloatingLabel(tx, tz, '⚑ Work Area', '#ffe082');
+        this.setStatus(`Work area moved to (${tx}, ${tz})`);
+        this.pushSnapshot();
+      }
+      return true;
+    }
+
+    if (this.roadMode) {
+      const built = this.gameLoop.roadNetwork.buildStoneRoad(tx, tz, this.gameLoop.map, PLAYER_ID);
+      if (built) {
+        this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
+        soundManager.playSpatial('pickaxe_clink', tx, tz, tx, tz, this.cameraController.getRadius(), 0.45);
+      } else {
+        this.setStatus('Roads require passable player-owned terrain');
+      }
+      this.pushSnapshot();
+      return true;
+    }
+
     if (!this.editorState.open) return false;
     const changed = applyMapBrush(
       this.gameLoop.map,
@@ -958,8 +1049,12 @@ export class GameController {
       muted: soundManager.muted,
       sfxVolume: soundManager.sfxVolume,
       ambienceVolume: soundManager.ambienceVolume,
+      musicVolume: soundManager.musicVolume,
       hasSave: SaveManager.hasSave(),
       pauseMenuOpen: this.pauseMenuOpen,
+      economyPanelOpen: this.economyPanelOpen,
+      roadMode: this.roadMode,
+      distributionRules: this.gameLoop.distribution.getRules(),
       saveSlots: SaveManager.listSlots(),
       editor: this.editorState,
       isPaused: this.gameLoop.state.isPaused,
@@ -1008,6 +1103,8 @@ export class GameController {
     this.inputController.dispose();
     this.cameraController.dispose();
     this.postFx.dispose();
+    this.roadRenderer.dispose();
+    this.shipRenderer.dispose();
     this.resourceRenderer.dispose();
     this.effectsRenderer.dispose();
     this.unitRenderer.dispose();

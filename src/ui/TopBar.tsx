@@ -75,6 +75,27 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
         <button class="btn btn-sm" data-testid="btn-mute" onClick={() => commands.toggleMute()}>
           {snapshot.muted ? 'Muted' : 'SFX'}
         </button>
+        <button
+          class={`btn btn-sm ${snapshot.economyPanelOpen ? 'btn-active' : ''}`}
+          data-testid="btn-economy"
+          onClick={() => commands.toggleEconomyPanel()}
+        >
+          📊 Eco
+        </button>
+        <button
+          class={`btn btn-sm ${snapshot.roadMode ? 'btn-active' : ''}`}
+          data-testid="btn-road"
+          onClick={() => commands.toggleRoadMode()}
+        >
+          🛤️ Road
+        </button>
+        <button
+          class="btn btn-sm"
+          data-testid="btn-geologist"
+          onClick={() => commands.sendGeologist()}
+        >
+          ⛏️ Geo
+        </button>
         <button class="btn btn-sm" onClick={() => commands.saveGame()}>
           Save
         </button>

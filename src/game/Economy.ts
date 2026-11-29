@@ -35,6 +35,9 @@ export interface BuildingData {
   workerInside?: boolean;
   /** Countdown ticks while the front door is swinging open for a worker entering/exiting. */
   doorOpenTimer?: number;
+  /** Optional player-relocated work-area center for Woodcutter/Forester/Stonecutter/Farm/Fisherman. */
+  workCenterX?: number;
+  workCenterY?: number;
 }
 
 export class Economy {
