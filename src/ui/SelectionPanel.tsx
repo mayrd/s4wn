@@ -145,6 +145,24 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 ⚑ Set Work Area
               </button>
             )}
+            {isComplete && (selectedBuilding.maxGarrison ?? 0) > 0 && (
+              <>
+                <button
+                  class="btn btn-sm"
+                  onClick={() => commands.garrisonBuilding(selectedBuilding.index)}
+                >
+                  🛡️ Garrison ({selectedBuilding.garrisonCount ?? 0}/{selectedBuilding.maxGarrison})
+                </button>
+                {(selectedBuilding.garrisonCount ?? 0) > 0 && (
+                  <button
+                    class="btn btn-sm"
+                    onClick={() => commands.releaseGarrison(selectedBuilding.index)}
+                  >
+                    ⚔️ Release
+                  </button>
+                )}
+              </>
+            )}
             <button
               class="btn btn-sm"
               onClick={() => commands.demolishBuilding(selectedBuilding.index)}

@@ -148,6 +148,13 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
           </button>
           <button
             class="btn"
+            data-testid="btn-export-replay"
+            onClick={() => commands.exportReplay()}
+          >
+            Export Match Replay (.json)
+          </button>
+          <button
+            class="btn"
             data-testid="btn-exit-menu"
             onClick={() => commands.exitToMenu()}
           >

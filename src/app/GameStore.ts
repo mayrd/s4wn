@@ -71,6 +71,8 @@ export interface SelectedBuildingSnapshot {
   assignedSettlers: number;
   maxSettlers: number;
   requiresSettler: boolean;
+  garrisonCount?: number;
+  maxGarrison?: number;
 }
 
 export interface SelectedUnitSnapshot {
@@ -166,6 +168,9 @@ export interface GameCommands {
   saveSlot: (slot: number) => void;
   loadSlot: (slot: number) => void;
   exportSave: () => void;
+  exportReplay: () => void;
+  garrisonBuilding: (buildingIndex: number) => void;
+  releaseGarrison: (buildingIndex: number) => void;
   togglePause: () => void;
   toggleMute: () => void;
   setSfxVolume: (volume: number) => void;
