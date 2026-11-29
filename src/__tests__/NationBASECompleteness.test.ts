@@ -22,7 +22,7 @@ beforeAll(async () => {
 
 /** Buildings that all four playable nations share (same English name). */
 const COMMON_BUILDINGS = [
-  'Forester\'s Hut', 'Woodcutter\'s Hut', 'Sawmill', 'Stonecutter\'s Hut',
+  'Woodcutter\'s Hut', 'Sawmill', 'Stonecutter\'s Hut',
   'Grain Farm', 'Grain Mill', 'Bakery', 'Slaughterhouse', 'Fisherman\'s Hut',
   'Waterworks', 'Coal Mine', 'Iron Ore Mine', 'Gold Mine', 'Sulfur Mine',
   'Iron Smelter', 'Gold Smelter', 'Toolsmith', 'Weaponsmith', 'Barracks',
@@ -115,7 +115,7 @@ const NATION_SPECIAL_UNITS: Record<string, { kind: string }> = {
 /** Settlers common to all nations (by English name from BASE.md). */
 const COMMON_SETTLERS = [
   'Pioneer', 'Geologist', 'Thief', 'Gardener', 'Carrier', 'Digger',
-  'Builder', 'Forester', 'Woodcutter', 'Sawyer', 'Stonecutter', 'Miner',
+  'Builder', 'Woodcutter', 'Sawyer', 'Stonecutter', 'Miner',
   'Smelter', 'Toolsmith', 'Weaponsmith', 'Farmer', 'Miller', 'Baker',
   'Water Worker', 'Butcher', 'Fisherman', 'Trader', 'Shipwright',
   'Healer', 'Priest / Mage', 'Swordsman', 'Bowman', 'Squad Leader',

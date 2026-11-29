@@ -10,7 +10,6 @@ type TabId = 'basic' | 'food' | 'mining' | 'military' | 'divine' | 'recruit';
 const BUILDING_TABS: Record<Exclude<TabId, 'recruit' | 'divine'>, BuildingType[]> = {
   basic: [
     BuildingType.Woodcutter,
-    BuildingType.Forester,
     BuildingType.Sawmill,
     BuildingType.Stonecutter,
     BuildingType.StorageYard,
@@ -136,11 +135,12 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
             </button>
             <button
               class="build-item"
-              data-testid="recruit-worker"
-              onClick={() => commands.recruitUnit(UnitKind.Worker)}
+              data-testid="recruit-geologist"
+              disabled={(snapshot.resources[ResourceType.Tools] ?? 0) < 1}
+              onClick={() => commands.recruitUnit(UnitKind.Geologist)}
             >
-              <span class="build-name">Settler / Worker</span>
-              <span class="build-cost">Free</span>
+              <span class="build-name">Geologist (Find Mountain Ores)</span>
+              <span class="build-cost">Cost: 1 Tool</span>
             </button>
           </>
         ) : tab === 'divine' ? (
