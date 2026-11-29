@@ -43,6 +43,7 @@ export enum UnitKind {
   Bowman,
   Worker,
   Pioneer,
+  Geologist,
 }
 
 export enum UnitState {

@@ -114,7 +114,7 @@
   },
   "buildings": {
     "categories": [
-      { "id": "basic", "label": "Basic Economy", "buildings": ["forester", "woodcutter", "sawmill", "stonecutter"] },
+      { "id": "basic", "label": "Basic Economy", "buildings": ["woodcutter", "sawmill", "stonecutter"] },
       { "id": "food", "label": "Food Production", "buildings": ["farm", "mill", "bakery", "butcher", "fisherman", "waterworks", "goat_ranch"] },
       { "id": "mining", "label": "Mining & Smelting", "buildings": ["coal_mine", "iron_ore_mine", "gold_mine", "sulfur_mine", "iron_smelter", "gold_smelter"] },
       { "id": "military", "label": "Military & Tools", "buildings": ["toolsmith", "weaponsmith", "barracks", "guard_tower", "fortress", "healer"] },

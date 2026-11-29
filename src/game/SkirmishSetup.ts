@@ -237,6 +237,11 @@ export function recruitPlayerUnit(
       return { ok: false, reason: 'Requires 1 Weapon (build Weaponsmith)' };
     }
     eco.resources[ResourceType.Weapons] -= 1;
+  } else if (kind === UnitKind.Geologist) {
+    if ((eco.resources[ResourceType.Tools] ?? 0) < 1) {
+      return { ok: false, reason: 'Requires 1 Tool (build Toolsmith)' };
+    }
+    eco.resources[ResourceType.Tools] -= 1;
   }
 
   const angle = Math.random() * Math.PI * 2;
@@ -245,6 +250,9 @@ export function recruitPlayerUnit(
   const unit = loop.unitManager.spawnUnit(kind, sx, sy);
   unit.ownerId = PLAYER_ID;
   unit.stance = unit.canFight() ? UnitStance.Aggressive : UnitStance.Passive;
+  if (kind === UnitKind.Geologist) {
+    unit.workTool = 'hammer';
+  }
   return { ok: true, unitId: unit.id };
 }
 

@@ -20,7 +20,7 @@ import { BuildingType } from '../economy/types';
 import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem } from './GeologistSystem';
-import { UnitState } from './types';
+import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
   gameTime: number;
@@ -173,6 +173,10 @@ export class GameLoop {
     this.combatAI.tick();
     this.enemyAI.tick();
 
+    // Autonomous Pioneer border expansion, Geologist mountain ore surveying & Residence settler spawning
+    this.tickAutonomousSpecialists();
+    this.tickResidences();
+
     // Update territory (only on full ticks for performance)
     if (isFullTick || this.state.showFullMap) {
       this.territoryManager.updateTerritory();
@@ -184,6 +188,182 @@ export class GameLoop {
     } else {
       this.updateVisibilityCulled();
     }
+  }
+
+  /**
+   * Autonomous Settlers-IV specialists:
+   * - Expanding Pioneers slowly & steadily claim 1 neutral adjacent border tile every 45 ticks (~4.5s)
+   *   and walk to the next adjacent border tile.
+   * - Geologists standing on or adjacent to Mountains tap every 35 ticks (~3.5s) to discover mineral veins
+   *   and wander to the next nearby mountain tile.
+   */
+  private tickAutonomousSpecialists(): void {
+    if (!this.map || typeof this.map.get !== 'function') return;
+    const units = this.unitManager.getAliveUnits();
+
+    for (const u of units) {
+      // 1. Slow & steady autonomous Pioneer border expansion
+      if (u.kind === UnitKind.Pioneer && u.isExpandingBorder) {
+        if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
+          continue;
+        }
+        u.state = UnitState.Working;
+        u.workTool = 'hammer';
+        u.expandTimer++;
+        if (u.expandTimer < 45) continue; // ~4.5 seconds per tile — slow and steady
+        u.expandTimer = 0;
+
+        const cx = Math.round(u.x);
+        const cy = Math.round(u.y);
+        const claimTile = this.findNextBorderTile(cx, cy, u.ownerId || 1, 1);
+        if (claimTile) {
+          const targetTile = this.map.get(claimTile.x, claimTile.y);
+          if (targetTile) targetTile.territory = u.ownerId || 1;
+          // Walk to the next adjacent neutral border tile within 5 tiles
+          const nextTarget = this.findNextBorderTile(claimTile.x, claimTile.y, u.ownerId || 1, 5);
+          if (nextTarget && typeof this.unitManager.moveUnitTo === 'function') {
+            this.unitManager.moveUnitTo(u.id, nextTarget.x, nextTarget.y, this.map);
+          } else {
+            u.isExpandingBorder = false;
+            u.workTool = null;
+            u.state = UnitState.Idle;
+          }
+        } else {
+          // Look slightly further for an unclaimed border tile to walk to
+          const nextTarget = this.findNextBorderTile(cx, cy, u.ownerId || 1, 5);
+          if (nextTarget && typeof this.unitManager.moveUnitTo === 'function') {
+            this.unitManager.moveUnitTo(u.id, nextTarget.x, nextTarget.y, this.map);
+          } else {
+            u.isExpandingBorder = false;
+            u.workTool = null;
+            u.state = UnitState.Idle;
+          }
+        }
+      }
+
+      // 2. Geologist mountain ore surveying
+      if (u.kind === UnitKind.Geologist) {
+        if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
+          u.workTool = 'hammer';
+          continue;
+        }
+        const cx = Math.round(u.x);
+        const cy = Math.round(u.y);
+        if (!this.isNearMountain(cx, cy, 2)) continue;
+
+        u.state = UnitState.Working;
+        u.workTool = 'hammer';
+        u.geologistSurveyTimer++;
+        if (u.geologistSurveyTimer < 35) continue;
+        u.geologistSurveyTimer = 0;
+
+        this.geologist.surveyAround(cx, cy, 4);
+
+        // Wander to another nearby mountain tile to continue surveying
+        const nextMtn = this.findNearbyMountainTile(cx, cy, 5, this.state.ticks + u.id * 13);
+        if (nextMtn && typeof this.unitManager.moveUnitTo === 'function') {
+          this.unitManager.moveUnitTo(u.id, nextMtn.x, nextMtn.y, this.map);
+        }
+      }
+    }
+  }
+
+  /** Completed Residences generate new free Settlers up to settlement housing capacity. */
+  private tickResidences(): void {
+    if (this.state.ticks % 140 !== 0) return;
+    if (!this.economy?.buildings || typeof this.unitManager.spawnUnit !== 'function') return;
+
+    const residences = this.economy.buildings.filter(
+      (b) =>
+        b.constructionProgress >= 1.0 &&
+        b.ownerId === 1 &&
+        (b.kind === BuildingType.SmallResidence ||
+          b.kind === BuildingType.MediumResidence ||
+          b.kind === BuildingType.LargeResidence),
+    );
+    if (residences.length === 0) return;
+
+    const housingCap =
+      14 +
+      residences.reduce(
+        (sum, b) =>
+          sum +
+          (b.kind === BuildingType.LargeResidence ? 24 : b.kind === BuildingType.MediumResidence ? 14 : 8),
+        0,
+      );
+    const currentPop = this.unitManager
+      .getAliveUnits()
+      .filter((u) => u.ownerId === 1).length;
+    if (currentPop >= housingCap) return;
+
+    const home = residences[Math.floor(this.state.ticks / 140) % residences.length];
+    const spawned = this.unitManager.spawnUnit(UnitKind.Settler, home.x, Math.min(this.map.height - 2, home.y + 1));
+    spawned.ownerId = 1;
+  }
+
+  private findNextBorderTile(
+    cx: number,
+    cy: number,
+    ownerId: number,
+    maxRadius: number,
+  ): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestDist = Infinity;
+    for (let dy = -maxRadius; dy <= maxRadius; dy++) {
+      for (let dx = -maxRadius; dx <= maxRadius; dx++) {
+        const x = cx + dx;
+        const y = cy + dy;
+        if (x < 1 || y < 1 || x >= this.map.width - 1 || y >= this.map.height - 1) continue;
+        const tile = this.map.get(x, y);
+        if (!tile || tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater) continue;
+        if (tile.territory !== 0) continue; // Only claim neutral tiles
+        // Must border existing owned territory
+        const bordersOwned =
+          this.map.get(x + 1, y)?.territory === ownerId ||
+          this.map.get(x - 1, y)?.territory === ownerId ||
+          this.map.get(x, y + 1)?.territory === ownerId ||
+          this.map.get(x, y - 1)?.territory === ownerId;
+        if (!bordersOwned) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestDist) {
+          bestDist = d;
+          best = { x, y };
+        }
+      }
+    }
+    return best;
+  }
+
+  private isNearMountain(cx: number, cy: number, radius: number): boolean {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const t = this.map.get(cx + dx, cy + dy);
+        if (t && t.terrain === Terrain.Mountain) return true;
+      }
+    }
+    return false;
+  }
+
+  private findNearbyMountainTile(
+    cx: number,
+    cy: number,
+    radius: number,
+    seed: number,
+  ): { x: number; y: number } | null {
+    const candidates: Array<{ x: number; y: number }> = [];
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx * dx + dy * dy < 4) continue;
+        const x = cx + dx;
+        const y = cy + dy;
+        const t = this.map.get(x, y);
+        if (t && t.terrain === Terrain.Mountain) {
+          candidates.push({ x, y });
+        }
+      }
+    }
+    if (candidates.length === 0) return null;
+    return candidates[Math.abs(seed) % candidates.length];
   }
 
   private updateVisibility(): void {

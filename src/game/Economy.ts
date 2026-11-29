@@ -58,6 +58,8 @@ export class Economy {
   static readonly BASE_STORAGE = 50;
   /** Additional storage capacity per completed StorageYard building. */
   static readonly STORAGE_PER_YARD = 50;
+  /** Settlers IV rule: max output items piled in front of a production building before it pauses. */
+  static readonly BUILDING_OUTPUT_LIMIT = 8;
 
   constructor(logistics?: LogisticsManager) {
     // Default starting resources (overridden by nation.json via applyStartingResources)
@@ -294,12 +296,12 @@ export class Economy {
 
   /** Register demand for all resource types at StorageYards and Castles (accept loose outputs) */
   registerStorageYardDemands(): void {
-    const looseItems = this.logistics.getItems();
     for (const building of this.buildings) {
       if (building.constructionProgress < 1.0) continue;
 
       if (building.kind === BuildingType.StorageYard) {
-        // StorageYards accept any resource type (for centralized storage)
+        // StorageYards accept any resource type (for centralized storage).
+        // Castles are NOT general resource sinks — raw Wood goes to Sawmills or StorageYards.
         for (let r = 0; r < RESOURCE_COUNT; r++) {
           this.logistics.registerDemand(
             building.index,
@@ -308,27 +310,6 @@ export class Economy {
             building.x,
             building.y,
             true // isStorageYard = true (priority)
-          );
-        }
-      } else if (building.kind === BuildingType.Castle) {
-        // Castles act as fallback storage hubs for loose outputs sitting >2.5 tiles away
-        const distantTypes = new Set<ResourceType>();
-        for (const item of looseItems) {
-          if (item.isReserved) continue;
-          const distSq = (item.x - building.x) ** 2 + (item.y - building.y) ** 2;
-          if (distSq > 6.25) {
-            distantTypes.add(item.type);
-          }
-        }
-        for (const r of distantTypes) {
-          this.logistics.registerDemand(
-            building.index,
-            r,
-            1,
-            building.x,
-            building.y,
-            false,
-            6.25
           );
         }
       }
@@ -451,6 +432,16 @@ export class Economy {
             );
           }
         }
+      }
+
+      // Settlers IV rule: every production building has an output pile limit of 8 items.
+      // Pause production until carriers haul items away.
+      const buildingOutputs = this.getBuildingOutputs(building.kind);
+      if (
+        buildingOutputs.length > 0 &&
+        this.logistics.getStackCountAt(building.x, building.y) >= Economy.BUILDING_OUTPUT_LIMIT
+      ) {
+        continue;
       }
 
       building.productionCounter++;

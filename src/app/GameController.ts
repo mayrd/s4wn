@@ -28,7 +28,7 @@ import {
   resourceName,
   ResourceType,
 } from '../economy/types';
-import { UnitKind, UnitStance } from '../game/types';
+import { UnitKind, UnitStance, UnitState } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
 import { ReplayLog } from '../core/ReplayLog';
 import { soundManager } from '../audio/SoundManager';
@@ -974,17 +974,17 @@ export class GameController {
       .filter(u => selIds.has(u.id) && u.ownerId === PLAYER_ID && u.kind === UnitKind.Pioneer);
     if (pioneers.length === 0) return;
 
-    let totalClaimed = 0;
     for (const p of pioneers) {
-      totalClaimed += this.gameLoop.territoryManager.claimTerritoryAt(p.x, p.y, PLAYER_ID);
+      p.isExpandingBorder = true;
+      p.expandTimer = 0;
+      p.workTool = 'hammer';
       this.effectsRenderer.spawnConstructionBurst(p.x, p.y);
     }
-    this.territoryRenderer.refresh();
-    soundManager.play('place', 0.6);
+    soundManager.play('place', 0.55);
     this.setStatus(
-      totalClaimed > 0
-        ? `Pioneer expanded your territory (+${totalClaimed} tiles)!`
-        : 'Territory border fortified around Pioneer.',
+      pioneers.length === 1
+        ? 'Pioneer began slowly expanding the border here.'
+        : `${pioneers.length} Pioneers began slowly expanding the border.`,
     );
     this.pushSnapshot();
   }
@@ -1010,7 +1010,12 @@ export class GameController {
         let role: 'Carrier' | 'Digger' | 'Builder' | 'Worker' | 'Pioneer' | 'Soldier' | 'Idle' = 'Idle';
         let taskSummary = 'Idle — awaiting task';
 
-        if (u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman) {
+        if (u.kind === UnitKind.Geologist) {
+          role = 'Worker';
+          taskSummary = u.state === UnitState.Working
+            ? 'Surveying mountains for ore veins'
+            : 'Geologist — send to mountains to find ores';
+        } else if (u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman) {
           role = 'Soldier';
           taskSummary = u.attackTargetId !== null
             ? `Engaging enemy #${u.attackTargetId}`

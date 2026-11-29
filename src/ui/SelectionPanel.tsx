@@ -1,5 +1,5 @@
 import { GameSnapshot, GameCommands } from '../app/GameStore';
-import { buildingName, resourceName } from '../economy/types';
+import { BuildingType, buildingName, resourceName } from '../economy/types';
 import { UnitKind, UnitState, UnitStance } from '../game/types';
 import { PLAYER_ID } from '../game/SkirmishSetup';
 import { NATION_META } from '../app/AssetManifest';
@@ -137,7 +137,16 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 {selectedBuilding.isActive ? 'Pause Production' : 'Resume Production'}
               </button>
             )}
-            {isComplete && (
+            {isComplete &&
+              (selectedBuilding.kind === BuildingType.Woodcutter ||
+                selectedBuilding.kind === BuildingType.Stonecutter ||
+                selectedBuilding.kind === BuildingType.Farm ||
+                selectedBuilding.kind === BuildingType.TrojanFarm ||
+                selectedBuilding.kind === BuildingType.Fisherman ||
+                selectedBuilding.kind === BuildingType.Vineyard ||
+                selectedBuilding.kind === BuildingType.Apiary ||
+                selectedBuilding.kind === BuildingType.AgaveFarm ||
+                selectedBuilding.kind === BuildingType.MushroomFarm) && (
               <button
                 class="btn btn-sm"
                 onClick={() => commands.relocateWorkArea(selectedBuilding.index)}
