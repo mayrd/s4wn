@@ -7,6 +7,7 @@ interface PauseModalProps {
   quality: QualityTier;
   sfxVolume: number;
   ambienceVolume: number;
+  musicVolume: number;
   commands: GameCommands;
 }
 
@@ -16,7 +17,7 @@ function formatTime(sec: number): string {
   return `${m}:${s}`;
 }
 
-export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, commands }: PauseModalProps) {
+export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVolume, commands }: PauseModalProps) {
   return (
     <div class="outcome-backdrop" data-testid="pause-modal">
       <div class="outcome-card" style={{ width: '400px', textAlign: 'left' }}>
@@ -104,6 +105,17 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, commands
               step="0.05"
               value={ambienceVolume}
               onInput={(e) => commands.setAmbienceVolume(Number((e.target as HTMLInputElement).value))}
+            />
+          </label>
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: '#f2d394' }}>Medieval Music ({Math.round(musicVolume * 100)}%)</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={musicVolume}
+              onInput={(e) => commands.setMusicVolume(Number((e.target as HTMLInputElement).value))}
             />
           </label>
         </div>

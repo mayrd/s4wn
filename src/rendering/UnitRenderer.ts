@@ -49,6 +49,7 @@ interface RenderedUnit {
   hpBg: Mesh;
   hpFill: Mesh;
   hpFillMat: StandardMaterial;
+  rankBadge: Mesh;
   carryAnchor: TransformNode;
   carryBox: Mesh;
   carryMat: StandardMaterial;
@@ -238,9 +239,15 @@ export class UnitRenderer {
         entry.carryBox.isVisible = false;
       }
 
-      // Selection ring & HP bar
+      // Selection ring, veteran rank badge & HP bar
       const isSelected = selectedIds.has(u.id);
       entry.ring.isVisible = isSelected;
+      entry.rankBadge.isVisible = u.rank > 0;
+      if (u.rank > 0) {
+        entry.rankBadge.rotation.y = timeSec * 1.8;
+        const sc = 0.85 + Math.min(3, u.rank) * 0.15;
+        entry.rankBadge.scaling.set(sc, sc, sc);
+      }
 
       const maxHp = Math.max(1, u.getMaxHp());
       const ratio = Math.max(0, Math.min(1, u.hp / maxHp));
@@ -459,6 +466,17 @@ export class UnitRenderer {
     hpFill.isPickable = false;
     hpFill.isVisible = false;
 
+    const rankMat = new StandardMaterial(`unit-rank-mat-${u.id}`, this.scene);
+    rankMat.diffuseColor = new Color3(1.0, 0.84, 0.18);
+    rankMat.emissiveColor = new Color3(0.85, 0.65, 0.10);
+    rankMat.disableLighting = true;
+    const rankBadge = MeshBuilder.CreatePolyhedron(`unit-rank-${u.id}`, { type: 1, size: 0.11 }, this.scene);
+    rankBadge.parent = root;
+    rankBadge.position.y = 1.92;
+    rankBadge.material = rankMat;
+    rankBadge.isPickable = false;
+    rankBadge.isVisible = u.rank > 0;
+
     // Visible carried resource anchor cradled right between the settler's raised hands!
     const carryAnchor = new TransformNode(`unit-carry-anchor-${u.id}`, this.scene);
     if (joints.torso) {
@@ -497,6 +515,7 @@ export class UnitRenderer {
       hpBg,
       hpFill,
       hpFillMat,
+      rankBadge,
       carryAnchor,
       carryBox,
       carryMat,

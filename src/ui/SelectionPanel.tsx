@@ -137,6 +137,14 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 {selectedBuilding.isActive ? 'Pause Production' : 'Resume Production'}
               </button>
             )}
+            {isComplete && (
+              <button
+                class="btn btn-sm"
+                onClick={() => commands.relocateWorkArea(selectedBuilding.index)}
+              >
+                ⚑ Set Work Area
+              </button>
+            )}
             <button
               class="btn btn-sm"
               onClick={() => commands.demolishBuilding(selectedBuilding.index)}

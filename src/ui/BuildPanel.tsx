@@ -15,6 +15,8 @@ const BUILDING_TABS: Record<Exclude<TabId, 'recruit' | 'divine'>, BuildingType[]
     BuildingType.Stonecutter,
     BuildingType.StorageYard,
     BuildingType.SmallResidence,
+    BuildingType.LandingDock,
+    BuildingType.Shipyard,
   ],
   food: [
     BuildingType.Farm,

@@ -293,11 +293,11 @@ export function tickWorkerActivity(
       return true;
     }
 
-    // Find a nearby tree / rock / crop / shore tile
+    // Find a nearby tree / rock / crop / shore tile around the building's work-area flag
     const site = findFieldWorkTile(
       map,
-      building.x,
-      building.y,
+      building.workCenterX ?? building.x,
+      building.workCenterY ?? building.y,
       job.targetTerrain,
       job.searchRadius,
       tickCounter + unit.id * 7,
