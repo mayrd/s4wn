@@ -39,7 +39,7 @@ export function Minimap({ minimap, commands }: MinimapProps) {
       data-testid="minimap"
       onClick={onClick}
       title="Click to move camera"
-      style={{ position: 'relative', width: `${size}px`, height: `${size}px`, overflow: 'hidden' }}
+      style={{ width: `${size}px`, height: `${size}px`, overflow: 'hidden' }}
     >
       <canvas
         ref={canvasRef}
