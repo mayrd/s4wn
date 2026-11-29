@@ -73,6 +73,7 @@ uniform float tileRepeat;
 uniform vec3 uThemeTint;
 uniform vec3 uGritTint;
 uniform vec3 uCliffTint;
+uniform float uLowQuality;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -93,6 +94,7 @@ float smoothNoise(vec2 p) {
 
 vec3 sampleDual(sampler2D tex, vec2 uvFine, vec2 uvMacro, float macroMix) {
   vec3 cFine = texture2D(tex, uvFine).rgb;
+  if (uLowQuality > 0.5) return cFine;
   vec3 cMacro = texture2D(tex, uvMacro).rgb;
   return mix(cFine, cMacro, macroMix);
 }
@@ -157,19 +159,22 @@ void main() {
   col *= vec3(macroTint, 0.94 + macroNoise * 0.12, 0.95 + (1.0 - macroNoise) * 0.08);
 
   vec3 nrm = normalize(vNormal);
+  vec3 bump = nrm;
 
-  // Anno-inspired mid-slope grit / scree transition band between flat meadow and sheer cliff
-  float gritWeight = smoothstep(0.95, 0.82, nrm.y) * smoothstep(0.54, 0.76, nrm.y) * (1.0 - wB.g * 0.85);
-  if (gritWeight > 0.01) {
-    vec3 gritSample = texture2D(texMountain, uvFine * 1.45).rgb;
-    float gritBreak = 0.72 + edgeNoise * 1.3;
-    vec3 gritCol = mix(gritSample * uGritTint * 1.25, uGritTint * 0.82, 0.35);
-    col = mix(col, gritCol, clamp(gritWeight * 0.62 * gritBreak, 0.0, 0.72));
+  if (uLowQuality < 0.5) {
+    // Anno-inspired mid-slope grit / scree transition band between flat meadow and sheer cliff
+    float gritWeight = smoothstep(0.95, 0.82, nrm.y) * smoothstep(0.54, 0.76, nrm.y) * (1.0 - wB.g * 0.85);
+    if (gritWeight > 0.01) {
+      vec3 gritSample = texture2D(texMountain, uvFine * 1.45).rgb;
+      float gritBreak = 0.72 + edgeNoise * 1.3;
+      vec3 gritCol = mix(gritSample * uGritTint * 1.25, uGritTint * 0.82, 0.35);
+      col = mix(col, gritCol, clamp(gritWeight * 0.62 * gritBreak, 0.0, 0.72));
+    }
+
+    // Smooth tangent-space micro-normal map for flat/rolling ground
+    vec3 detN = texture2D(texDetailNormal, vWorldPos.xz * 0.55).xyz * 2.0 - 1.0;
+    bump = normalize(nrm + vec3(detN.x * 0.24, 0.0, detN.y * 0.24));
   }
-
-  // Smooth tangent-space micro-normal map for flat/rolling ground
-  vec3 detN = texture2D(texDetailNormal, vWorldPos.xz * 0.55).xyz * 2.0 - 1.0;
-  vec3 bump = normalize(nrm + vec3(detN.x * 0.24, 0.0, detN.y * 0.24));
 
   // Tri-planar rock projection + tri-planar cliff normal relief + sedimentary strata on steep slopes
   float steep = smoothstep(0.84, 0.50, nrm.y);
@@ -183,15 +188,17 @@ void main() {
     vec3 cliffCol = mix(cliffZ, cliffX, blendX) * uCliffTint * strata * 0.92;
     col = mix(col, cliffCol, steep * 0.88);
 
-    // Tri-planar cliff micro-normal perturbation so vertical rock faces show crisp crags
-    vec3 cnX = texture2D(texDetailNormal, cliffUVX * 1.65).xyz * 2.0 - 1.0;
-    vec3 cnZ = texture2D(texDetailNormal, cliffUVZ * 1.65).xyz * 2.0 - 1.0;
-    vec3 cliffPerturb = mix(
-      vec3(cnZ.x * 0.36, cnZ.y * 0.36, 0.0),
-      vec3(0.0, cnX.y * 0.36, cnX.x * 0.36),
-      blendX
-    );
-    bump = normalize(mix(bump, normalize(nrm + cliffPerturb), steep));
+    if (uLowQuality < 0.5) {
+      // Tri-planar cliff micro-normal perturbation so vertical rock faces show crisp crags
+      vec3 cnX = texture2D(texDetailNormal, cliffUVX * 1.65).xyz * 2.0 - 1.0;
+      vec3 cnZ = texture2D(texDetailNormal, cliffUVZ * 1.65).xyz * 2.0 - 1.0;
+      vec3 cliffPerturb = mix(
+        vec3(cnZ.x * 0.36, cnZ.y * 0.36, 0.0),
+        vec3(0.0, cnX.y * 0.36, cnX.x * 0.36),
+        blendX
+      );
+      bump = normalize(mix(bump, normalize(nrm + cliffPerturb), steep));
+    }
   }
 
   // Wet shoreline darkening & subtle coastal pebble tint near water level
@@ -217,6 +224,7 @@ export class SplatTerrainRenderer {
   private textures: Texture[] = [];
   private splatTextures: RawTexture[] = [];
   private subdiv: number;
+  private lowQuality = false;
 
   constructor(private scene: Scene, private map: GameMap, subdiv = 1) {
     this.subdiv = Math.max(1, Math.min(2, subdiv));
@@ -228,6 +236,12 @@ export class SplatTerrainRenderer {
       this.subdiv = next;
       if (this.mesh) this.rebuild();
     }
+  }
+
+  /** Enable fast single-octave shader mode on SwiftShader / 'low' quality GPUs. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
+    this.material?.setFloat('uLowQuality', low ? 1.0 : 0.0);
   }
 
   build(): Mesh {
@@ -289,6 +303,7 @@ export class SplatTerrainRenderer {
           'uThemeTint',
           'uGritTint',
           'uCliffTint',
+          'uLowQuality',
         ],
         samplers: [
           'splatA', 'splatB',
@@ -325,6 +340,7 @@ export class SplatTerrainRenderer {
     mat.setVector3('uThemeTint', new Vector3(1, 1, 1));
     mat.setVector3('uGritTint', new Vector3(0.66, 0.58, 0.45));
     mat.setVector3('uCliffTint', new Vector3(0.96, 0.93, 0.86));
+    mat.setFloat('uLowQuality', this.lowQuality ? 1.0 : 0.0);
     mat.backFaceCulling = false;
 
     mesh.material = mat;

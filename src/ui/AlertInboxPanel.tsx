@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { GameCommands } from '../app/GameStore';
 import { AlertCategory, GameAlert } from '../game/AlertInbox';
+import { useTranslation } from '../i18n/i18n';
 
 interface AlertInboxPanelProps {
   alerts: GameAlert[];
@@ -16,6 +17,7 @@ const CATEGORY_META: Record<AlertCategory, { icon: string; border: string }> = {
 };
 
 export function AlertInboxPanel({ alerts, unreadCount, commands }: AlertInboxPanelProps) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   if (alerts.length === 0) return null;
@@ -54,7 +56,8 @@ export function AlertInboxPanel({ alerts, unreadCount, commands }: AlertInboxPan
             borderColor: unreadCount > 0 ? 'rgba(255, 193, 7, 0.75)' : 'rgba(212, 169, 92, 0.35)',
           }}
         >
-          🔔 Alerts ({alerts.length}){unreadCount > 0 ? ` · ${unreadCount} new` : ''}
+          {t('alerts.header', { count: alerts.length })}
+          {unreadCount > 0 ? t('alerts.newSuffix', { n: unreadCount }) : ''}
         </button>
         {expanded && (
           <button
@@ -63,9 +66,9 @@ export function AlertInboxPanel({ alerts, unreadCount, commands }: AlertInboxPan
               commands.clearAlerts();
               setExpanded(false);
             }}
-            title="Clear all alerts"
+            title={t('alerts.clearAll')}
           >
-            Clear
+            {t('alerts.clear')}
           </button>
         )}
       </div>
@@ -95,7 +98,7 @@ export function AlertInboxPanel({ alerts, unreadCount, commands }: AlertInboxPan
               color: '#f4e8d1',
               fontSize: '0.72rem',
             }}
-            title="Click to jump camera to location"
+            title={t('alerts.jumpHint')}
           >
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: alert.read ? 500 : 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -112,7 +115,7 @@ export function AlertInboxPanel({ alerts, unreadCount, commands }: AlertInboxPan
                 e.stopPropagation();
                 commands.dismissAlert(alert.id);
               }}
-              title="Dismiss"
+              title={t('alerts.dismiss')}
             >
               ✕
             </button>

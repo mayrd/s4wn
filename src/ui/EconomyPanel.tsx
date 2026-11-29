@@ -56,18 +56,18 @@ function Sparkline({ data }: { data: number[] }) {
   );
 }
 
-const STATUS_BADGE: Record<string, { label: string; color: string }> = {
-  working: { label: 'Working', color: '#81c784' },
-  full: { label: 'Full 8/8', color: '#ffb74d' },
-  target_met: { label: 'Target Met', color: '#4fc3f7' },
-  no_inputs: { label: 'No Inputs', color: '#ce93d8' },
-  paused: { label: 'Paused', color: '#90a4ae' },
-  no_worker: { label: 'No Worker', color: '#ef9a9a' },
-  building: { label: 'Building', color: '#64b5f6' },
+const STATUS_BADGE: Record<string, { key: 'eco.status.working' | 'eco.status.full' | 'eco.status.targetMet' | 'eco.status.noInputs' | 'eco.status.paused' | 'eco.status.noWorker' | 'eco.status.building'; color: string }> = {
+  working: { key: 'eco.status.working', color: '#81c784' },
+  full: { key: 'eco.status.full', color: '#ffb74d' },
+  target_met: { key: 'eco.status.targetMet', color: '#4fc3f7' },
+  no_inputs: { key: 'eco.status.noInputs', color: '#ce93d8' },
+  paused: { key: 'eco.status.paused', color: '#90a4ae' },
+  no_worker: { key: 'eco.status.noWorker', color: '#ef9a9a' },
+  building: { key: 'eco.status.building', color: '#64b5f6' },
 };
 
 export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
-  const { locale } = useTranslation();
+  const { locale, t } = useTranslation();
   const [tab, setTab] = useState<'stockpile' | 'overview'>('stockpile');
 
   return (
@@ -75,7 +75,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
       <div class="outcome-card" style={{ width: '560px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
           <h2 class="selection-title" style={{ margin: 0 }}>
-            📊 Economy &amp; Settlement Overview
+            {t('eco.title')}
           </h2>
           <button class="btn btn-sm" onClick={() => commands.toggleEconomyPanel()}>
             ✕
@@ -87,21 +87,21 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
             class={`btn btn-sm ${tab === 'stockpile' ? 'btn-active' : ''}`}
             onClick={() => setTab('stockpile')}
           >
-            📦 Stockpile &amp; Priorities
+            {t('eco.tabStockpile')}
           </button>
           <button
             class={`btn btn-sm ${tab === 'overview' ? 'btn-active' : ''}`}
             data-testid="eco-tab-overview"
             onClick={() => setTab('overview')}
           >
-            🏘️ Buildings ({snap.buildingOverview.length}) &amp; Charts
+            {t('eco.tabOverview', { count: snap.buildingOverview.length })}
           </button>
         </div>
 
         {tab === 'stockpile' ? (
           <>
             <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
-              Global Stockpile ({snap.storageCapacity} max) · ⚔️ Combat Bonus: +{snap.combatStrength}%
+              {t('eco.globalStockpile', { max: snap.storageCapacity, bonus: snap.combatStrength })}
             </div>
             <div
               style={{
@@ -133,7 +133,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
             {snap.targetQuantities.length > 0 && (
               <>
                 <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
-                  Target Stock Caps (auto-pause producers when reached · ∞ = unlimited)
+                  {t('eco.targetCaps')}
                 </div>
                 <div
                   style={{
@@ -184,7 +184,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
                               class="btn btn-sm"
                               style={{ padding: '1px 5px', fontSize: '0.68rem' }}
                               onClick={() => commands.setTargetQuantity(tq.resource, 0)}
-                              title="Reset to unlimited"
+                              title={t('eco.resetUnlimited')}
                             >
                               ∞
                             </button>
@@ -286,7 +286,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
                     <span>
                       {tBuildingName(b.kind, locale)} ({b.x}, {b.y})
                     </span>
-                    <span style={{ color: badge.color, fontWeight: 600 }}>{badge.label}</span>
+                    <span style={{ color: badge.color, fontWeight: 600 }}>{t(badge.key)}</span>
                   </button>
                 );
               })}

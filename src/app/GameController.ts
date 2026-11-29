@@ -234,8 +234,10 @@ export class GameController {
 
     // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
-    this.envRenderer.setUseGlbMeshes(this.postFx.getTier() !== 'low');
-    if (this.postFx.getTier() !== 'low') {
+    const isLowTier = this.postFx.getTier() === 'low';
+    this.envRenderer.setUseGlbMeshes(!isLowTier);
+    this.terrainRenderer.setLowQuality(isLowTier);
+    if (!isLowTier) {
       this.terrainRenderer.setSubdivision(2);
       this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
     }
@@ -823,6 +825,11 @@ export class GameController {
   cycleQuality(): void {
     const next = nextQualityTier(this.postFx.getTier());
     this.postFx.setTier(next);
+    const isLow = next === 'low';
+    this.terrainRenderer.setLowQuality(isLow);
+    this.terrainRenderer.setSubdivision(isLow ? 1 : 2);
+    this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
+    this.weatherRenderer.setEnabled(!isLow);
     this.setStatus(`Graphics: ${QUALITY_PRESETS[next].label}`);
     this.pushSnapshot();
   }
