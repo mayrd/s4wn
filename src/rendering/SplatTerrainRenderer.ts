@@ -20,6 +20,7 @@ import {
 import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
 import { REQUIRED_ASSETS } from './AssetRegistry';
+import { versionedAssetUrl } from '../app/AssetManifest';
 
 const VERTEX_SHADER = `
 precision highp float;
@@ -175,7 +176,7 @@ export class SplatTerrainRenderer {
     mat.setTexture('splatB', splatB);
 
     const loadTiled = (url: string): Texture => {
-      const tex = new Texture(url, this.scene);
+      const tex = new Texture(versionedAssetUrl(url), this.scene);
       tex.wrapU = Texture.WRAP_ADDRESSMODE;
       tex.wrapV = Texture.WRAP_ADDRESSMODE;
       this.textures.push(tex);
