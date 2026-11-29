@@ -11,11 +11,14 @@ import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
 import { BuildingType, buildingInputs, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
+import { tickWorkerActivity, isFieldJobBuilding, WorkerVisualEvent } from './WorkerActivity';
 
 export class WorkerAI {
   private economy: Economy;
   private unitManager: UnitManager;
   private map: GameMap;
+  private visualEvents: WorkerVisualEvent[] = [];
+  private tickCount = 0;
 
   constructor(economy: Economy, unitManager: UnitManager, map: GameMap) {
     this.economy = economy;
@@ -23,14 +26,23 @@ export class WorkerAI {
     this.map = map;
   }
 
+  /** Drain pending visual events (falling trees, chop chips) for the 3D renderer. */
+  drainVisualEvents(): WorkerVisualEvent[] {
+    if (this.visualEvents.length === 0) return [];
+    const out = this.visualEvents;
+    this.visualEvents = [];
+    return out;
+  }
+
   tick(): void {
+    this.tickCount++;
     // Assign idle settlers to buildings that need them
     this.assignIdleSettlers();
 
-    // Handle gathering and delivery
+    // Handle gathering, field worker loops, and delivery
     this.processWorkerTasks();
 
-    // Move settlers to their assigned buildings (initial assignment)
+    // Move settlers to their assigned buildings (initial assignment for non-field buildings)
     this.moveSettlersToBuildings();
   }
 
@@ -167,8 +179,23 @@ export class WorkerAI {
 
       const building = this.economy.getBuilding(unit.assignedBuilding);
       if (!building) {
+        unit.isInsideBuilding = false;
+        unit.workPhase = 'idle';
+        unit.workTool = null;
         unit.unassign();
         continue;
+      }
+
+      if (building.constructionProgress >= 1.0) {
+        const handled = tickWorkerActivity(
+          unit,
+          building,
+          this.economy,
+          this.map,
+          this.visualEvents,
+          this.tickCount,
+        );
+        if (handled) continue;
       }
 
       if (unit.carrying) {
@@ -308,6 +335,9 @@ export class WorkerAI {
       const building = this.economy.getBuilding(unit.assignedBuilding);
       if (!building) {
         unit.unassign();
+        continue;
+      }
+      if (building.constructionProgress >= 1.0 && isFieldJobBuilding(building.kind)) {
         continue;
       }
 

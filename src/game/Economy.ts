@@ -31,6 +31,10 @@ export interface BuildingData {
   ownerId: number;
   /** Garrisoned military unit IDs (optional for mock objects) */
   garrisonUnitIds?: number[];
+  /** True while an assigned worker is inside the building (turns window lights ON). */
+  workerInside?: boolean;
+  /** Countdown ticks while the front door is swinging open for a worker entering/exiting. */
+  doorOpenTimer?: number;
 }
 
 export class Economy {

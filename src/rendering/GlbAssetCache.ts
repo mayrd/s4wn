@@ -14,9 +14,35 @@ import {
   Color3,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { BuildingType } from '../economy/types';
+import { BuildingType, ResourceType } from '../economy/types';
 import { UnitKind } from '../game/types';
 import { REQUIRED_ASSETS, PlayableNation, versionedAssetUrl } from '../app/AssetManifest';
+
+export function resolveResourceGlbUrl(type: ResourceType): string {
+  const r = REQUIRED_ASSETS.resources;
+  switch (type) {
+    case ResourceType.Wood:       return r.wood;
+    case ResourceType.IronOre:    return r.iron_ore;
+    case ResourceType.Coal:       return r.coal;
+    case ResourceType.Gold:       return r.gold;
+    case ResourceType.Stone:      return r.stone;
+    case ResourceType.Sulfur:     return r.sulfur;
+    case ResourceType.Fish:       return r.fish;
+    case ResourceType.Grain:      return r.grain;
+    case ResourceType.Meat:       return r.meat;
+    case ResourceType.Water:      return r.water;
+    case ResourceType.Honey:      return r.honey;
+    case ResourceType.Planks:     return r.planks;
+    case ResourceType.Tools:      return r.tools;
+    case ResourceType.Weapons:    return r.weapons;
+    case ResourceType.Bread:      return r.bread;
+    case ResourceType.Flour:      return r.flour;
+    case ResourceType.IronIngots: return r.iron_ingots;
+    case ResourceType.Mead:       return r.mead;
+    case ResourceType.Wine:       return r.wine;
+    default:                      return r.wood;
+  }
+}
 
 export function resolveBuildingGlbUrl(kind: BuildingType, nation: PlayableNation = 'romans'): string {
   const pack = REQUIRED_ASSETS.models[nation].buildings as Record<string, string>;
@@ -100,13 +126,16 @@ export class GlbAssetCache {
 
   constructor(private scene: Scene) {}
 
-  /** Preload only the specified nations (keeps startup fast even with 90+ total GLBs). */
+  /** Preload only the specified nations + shared 3D resource GLBs. */
   async preloadNations(nations: PlayableNation[]): Promise<void> {
     const urls = new Set<string>();
     for (const nation of nations) {
       const pack = REQUIRED_ASSETS.models[nation];
       for (const u of Object.values(pack.buildings)) urls.add(u);
       for (const u of Object.values(pack.units)) urls.add(u);
+    }
+    for (const u of Object.values(REQUIRED_ASSETS.resources)) {
+      urls.add(u);
     }
 
     await Promise.all(

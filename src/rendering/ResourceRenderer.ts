@@ -8,7 +8,7 @@
 
 import {
   Scene,
-  Mesh,
+  TransformNode,
   MeshBuilder,
   StandardMaterial,
   Color3,
@@ -16,6 +16,7 @@ import {
 import { Map as GameMap } from '../game/Map';
 import { ResourceItem } from '../game/Logistics';
 import { ResourceType } from '../economy/types';
+import { GlbAssetCache, resolveResourceGlbUrl } from './GlbAssetCache';
 
 export function getResourceColor(type: ResourceType): Color3 {
   switch (type) {
@@ -43,10 +44,10 @@ export function getResourceColor(type: ResourceType): Color3 {
 }
 
 export class ResourceRenderer {
-  private meshes = new Map<number, Mesh>();
+  private nodes = new Map<number, TransformNode>();
   private materials = new Map<ResourceType, StandardMaterial>();
 
-  constructor(private scene: Scene, private map: GameMap) {}
+  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
 
   private getMaterial(type: ResourceType): StandardMaterial {
     let mat = this.materials.get(type);
@@ -59,6 +60,28 @@ export class ResourceRenderer {
     return mat;
   }
 
+  private createVisual(item: ResourceItem): TransformNode {
+    const url = resolveResourceGlbUrl(item.type);
+    const glb = this.glbCache?.instantiate(url, 1, `res-item-${item.id}`);
+    if (glb) {
+      glb.scaling.setAll(0.42);
+      for (const child of glb.getChildMeshes()) {
+        child.isPickable = false;
+      }
+      return glb;
+    }
+
+    const box = MeshBuilder.CreateBox(`res-item-${item.id}`, { width: 0.26, height: 0.22, depth: 0.26 }, this.scene);
+    box.material = this.getMaterial(item.type);
+    box.isPickable = false;
+    return box;
+  }
+
+  rebuildAll(): void {
+    for (const node of this.nodes.values()) node.dispose();
+    this.nodes.clear();
+  }
+
   sync(items: ResourceItem[]): void {
     const active = new Set<number>();
     const tileSlotCount = new Map<string, number>();
@@ -69,35 +92,33 @@ export class ResourceRenderer {
       const slot = tileSlotCount.get(key) ?? 0;
       tileSlotCount.set(key, slot + 1);
 
-      let mesh = this.meshes.get(item.id);
-      if (!mesh) {
-        mesh = MeshBuilder.CreateBox(`res-item-${item.id}`, { width: 0.26, height: 0.22, depth: 0.26 }, this.scene);
-        mesh.material = this.getMaterial(item.type);
-        mesh.isPickable = false;
-        this.meshes.set(item.id, mesh);
+      let node = this.nodes.get(item.id);
+      if (!node) {
+        node = this.createVisual(item);
+        this.nodes.set(item.id, node);
       }
 
       // Neat 2x2x2 stack layout per tile (matches 8-stack StorageYard pattern)
       const layer = Math.floor(slot / 4);
       const inLayer = slot % 4;
-      const ox = ((inLayer % 2) - 0.5) * 0.30;
-      const oz = (Math.floor(inLayer / 2) - 0.5) * 0.30;
+      const ox = ((inLayer % 2) - 0.5) * 0.34;
+      const oz = (Math.floor(inLayer / 2) - 0.5) * 0.34;
       const wy = this.map.getHeightAt(item.x + ox, item.y + oz);
-      mesh.position.set(item.x + ox, wy + 0.12 + layer * 0.23, item.y + oz);
+      node.position.set(item.x + ox, wy + 0.02 + layer * 0.25, item.y + oz);
+      node.setEnabled(this.map.getVisibility(Math.floor(item.x), Math.floor(item.y)) > 0.08);
     }
 
-    for (const [id, mesh] of this.meshes) {
+    for (const [id, node] of this.nodes) {
       if (!active.has(id)) {
-        mesh.dispose();
-        this.meshes.delete(id);
+        node.dispose();
+        this.nodes.delete(id);
       }
     }
   }
 
   dispose(): void {
-    for (const m of this.meshes.values()) m.dispose();
+    this.rebuildAll();
     for (const mat of this.materials.values()) mat.dispose();
-    this.meshes.clear();
     this.materials.clear();
   }
 }

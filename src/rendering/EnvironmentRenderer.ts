@@ -297,6 +297,7 @@ export class EnvironmentRenderer {
     mat.freeze();
     disc.material = mat;
     disc.isPickable = false;
+    disc.alwaysSelectAsActiveMesh = true;
     disc.doNotSyncBoundingInfo = true;
     disc.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
     disc.freezeWorldMatrix();
@@ -363,6 +364,7 @@ export class EnvironmentRenderer {
     });
     mesh.material = mat;
     mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
     mesh.doNotSyncBoundingInfo = true;
     mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
     mesh.freezeWorldMatrix();
@@ -391,6 +393,7 @@ export class EnvironmentRenderer {
     });
     mesh.material = mat;
     mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
     mesh.doNotSyncBoundingInfo = true;
     mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
     mesh.freezeWorldMatrix();
@@ -432,6 +435,7 @@ export class EnvironmentRenderer {
     mat.freeze();
     mesh.material = mat;
     mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
     mesh.doNotSyncBoundingInfo = true;
     mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
     mesh.freezeWorldMatrix();

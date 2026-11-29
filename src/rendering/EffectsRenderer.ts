@@ -54,10 +54,28 @@ interface FloatingLabel {
 
 const SMOKING_BUILDINGS = new Set<BuildingType>([
   BuildingType.Bakery,
+  BuildingType.Smelter,
   BuildingType.IronSmelter,
   BuildingType.GoldSmelter,
   BuildingType.Weaponsmith,
   BuildingType.Toolsmith,
+  BuildingType.WeaponFoundry,
+  BuildingType.MeadMaker,
+  BuildingType.Distillery,
+  BuildingType.PowderMill,
+  BuildingType.OilPress,
+  BuildingType.Butcher,
+  BuildingType.Slaughterhouse,
+]);
+
+const FORGE_SPARK_BUILDINGS = new Set<BuildingType>([
+  BuildingType.Smelter,
+  BuildingType.IronSmelter,
+  BuildingType.GoldSmelter,
+  BuildingType.Weaponsmith,
+  BuildingType.Toolsmith,
+  BuildingType.WeaponFoundry,
+  BuildingType.PowderMill,
 ]);
 
 export class EffectsRenderer {
@@ -200,8 +218,15 @@ export class EffectsRenderer {
       this.smokeTimer = 0;
       for (const b of buildings) {
         if (b.hp <= 0 || b.constructionProgress < 1 || !b.isActive) continue;
-        if (!SMOKING_BUILDINGS.has(b.kind)) continue;
-        this.spawnSmoke(b.x, b.y);
+        if (SMOKING_BUILDINGS.has(b.kind)) {
+          this.spawnSmoke(b.x, b.y);
+        }
+        if (FORGE_SPARK_BUILDINGS.has(b.kind)) {
+          this.spawnForgeSparks(b.x, b.y);
+        }
+        if (b.kind === BuildingType.Sawmill) {
+          this.spawnWorkChips(b.x + 0.95, b.y + 0.15, 'wood');
+        }
       }
     }
 
@@ -238,6 +263,251 @@ export class EffectsRenderer {
       l.mesh.position.y += dt * 1.05;
       l.mat.alpha = Math.min(1, (1 - t) * 1.4);
     }
+
+    // 5. Update falling chopped trees (gravity tip + impact dust + gentle fade)
+    for (let i = this.fallingTrees.length - 1; i >= 0; i--) {
+      const ft = this.fallingTrees[i];
+      ft.age += dt;
+      if (ft.age >= ft.maxAge) {
+        ft.pivot.dispose();
+        ft.stump.dispose();
+        ft.trunkMat.dispose();
+        ft.canopyMat.dispose();
+        this.fallingTrees.splice(i, 1);
+        continue;
+      }
+      const fallDur = 1.05;
+      if (ft.age < fallDur) {
+        const p = ft.age / fallDur;
+        // Gravity acceleration curve: slow lean then dramatic crash
+        ft.pivot.rotation.z = p * p * (Math.PI * 0.48);
+      } else {
+        if (!ft.impacted) {
+          ft.impacted = true;
+          this.spawnWorkChips(ft.x + Math.cos(ft.yaw) * 0.8, ft.z + Math.sin(ft.yaw) * 0.8, 'wood');
+        }
+        const post = ft.age - fallDur;
+        // Playful ground bounce on impact
+        const bounce = Math.exp(-post * 6.0) * Math.abs(Math.sin(post * 12.0)) * 0.08;
+        ft.pivot.rotation.z = Math.PI * 0.48 - bounce;
+        if (post > 0.7) {
+          const fade = Math.max(0, 1 - (post - 0.7) / (ft.maxAge - fallDur - 0.7));
+          ft.trunkMat.alpha = fade;
+          ft.canopyMat.alpha = fade;
+        }
+      }
+    }
+
+    // 6. Update flying wood chips & stone sparks
+    for (let i = this.chips.length - 1; i >= 0; i--) {
+      const c = this.chips[i];
+      c.age += dt;
+      if (c.age >= c.maxAge) {
+        c.mesh.dispose();
+        c.mat.dispose();
+        this.chips.splice(i, 1);
+        continue;
+      }
+      c.vy -= 9.5 * dt;
+      c.mesh.position.x += c.vx * dt;
+      c.mesh.position.y += c.vy * dt;
+      c.mesh.position.z += c.vz * dt;
+      c.mesh.rotation.x += dt * 9;
+      c.mesh.rotation.z += dt * 7;
+    }
+    // 7. Update newly planted saplings popping up from the soil
+    for (let i = this.saplings.length - 1; i >= 0; i--) {
+      const sp = this.saplings[i];
+      sp.age += dt;
+      if (sp.age >= sp.maxAge) {
+        sp.mesh.dispose();
+        sp.mat.dispose();
+        this.saplings.splice(i, 1);
+        continue;
+      }
+      const grow = Math.min(1, sp.age / 0.8);
+      const ease = 1 - (1 - grow) * (1 - grow);
+      sp.mesh.scaling.set(ease, ease, ease);
+      if (sp.age > sp.maxAge - 1.0) {
+        sp.mat.alpha = Math.max(0, sp.maxAge - sp.age);
+      }
+    }
+  }
+
+  private saplings: Array<{
+    mesh: Mesh;
+    mat: StandardMaterial;
+    age: number;
+    maxAge: number;
+  }> = [];
+
+  /** Spawn a rising burst of glowing orange forge embers above active Smelters & Smiths. */
+  spawnForgeSparks(bx: number, bz: number): void {
+    if (this.chips.length >= 42) return;
+    const wy = this.map.getHeightAt(bx, bz);
+    for (let i = 0; i < 3; i++) {
+      const m = MeshBuilder.CreateBox(`spark-${Date.now()}-${i}`, { size: 0.06 }, this.scene);
+      m.position.set(bx + 0.35 + (Math.random() - 0.5) * 0.25, wy + 1.9, bz - 0.15 + (Math.random() - 0.5) * 0.25);
+      m.isPickable = false;
+      const mat = new StandardMaterial(`spark-mat-${Date.now()}-${i}`, this.scene);
+      mat.diffuseColor = new Color3(1.0, 0.68, 0.15);
+      mat.emissiveColor = new Color3(1.0, 0.55, 0.10);
+      mat.disableLighting = true;
+      m.material = mat;
+
+      this.chips.push({
+        mesh: m,
+        mat,
+        vx: (Math.random() - 0.5) * 0.7,
+        vy: 1.9 + Math.random() * 1.3,
+        vz: (Math.random() - 0.5) * 0.7,
+        age: 0,
+        maxAge: 0.65,
+      });
+    }
+  }
+
+  /** Spawn a fresh young pine sapling popping up from the earth when a Forester plants. */
+  spawnPlantedSapling(x: number, z: number): void {
+    if (this.saplings.length >= 16) return;
+    const wy = this.map.getHeightAt(x, z);
+    const mat = new StandardMaterial(`sapling-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(0.24, 0.62, 0.22);
+    mat.specularColor = Color3.Black();
+
+    const cone = MeshBuilder.CreateCylinder(
+      `sapling-${Date.now()}`,
+      { diameterTop: 0.04, diameterBottom: 0.42, height: 0.72, tessellation: 5 },
+      this.scene,
+    );
+    cone.position.set(x, wy + 0.36, z);
+    cone.scaling.set(0.05, 0.05, 0.05);
+    cone.material = mat;
+    cone.isPickable = false;
+
+    this.saplings.push({ mesh: cone, mat, age: 0, maxAge: 8.0 });
+  }
+
+  private fallingTrees: Array<{
+    pivot: Mesh;
+    stump: Mesh;
+    trunkMat: StandardMaterial;
+    canopyMat: StandardMaterial;
+    x: number;
+    z: number;
+    yaw: number;
+    age: number;
+    maxAge: number;
+    impacted: boolean;
+  }> = [];
+
+  private chips: Array<{
+    mesh: Mesh;
+    mat: StandardMaterial;
+    vx: number;
+    vy: number;
+    vz: number;
+    age: number;
+    maxAge: number;
+  }> = [];
+
+  /** Spawn a dramatic falling 3D pine tree animation when a Woodcutter finishes chopping. */
+  spawnFallingTree(x: number, z: number): void {
+    if (this.fallingTrees.length >= 10) return;
+    const wy = this.map.getHeightAt(x, z);
+    const yaw = ((x * 1.7 + z * 2.3) % (Math.PI * 2));
+
+    const trunkMat = new StandardMaterial(`ft-trunk-mat-${Date.now()}`, this.scene);
+    trunkMat.diffuseColor = new Color3(0.42, 0.26, 0.14);
+    trunkMat.specularColor = Color3.Black();
+
+    const canopyMat = new StandardMaterial(`ft-canopy-mat-${Date.now()}`, this.scene);
+    canopyMat.diffuseColor = new Color3(0.18, 0.46, 0.16);
+    canopyMat.specularColor = Color3.Black();
+
+    // Freshly cut tree stump remaining at the base
+    const stump = MeshBuilder.CreateCylinder(`ft-stump-${Date.now()}`, { diameterTop: 0.22, diameterBottom: 0.28, height: 0.24, tessellation: 6 }, this.scene);
+    stump.position.set(x, wy + 0.12, z);
+    stump.material = trunkMat;
+    stump.isPickable = false;
+
+    // Pivot at stump height so the whole tree topples cleanly
+    const pivot = MeshBuilder.CreateBox(`ft-pivot-${Date.now()}`, { size: 0.01 }, this.scene);
+    pivot.position.set(x, wy + 0.22, z);
+    pivot.rotation.y = yaw;
+    pivot.isVisible = false;
+    pivot.isPickable = false;
+
+    const trunk = MeshBuilder.CreateCylinder('ft-trunk', { diameterTop: 0.14, diameterBottom: 0.22, height: 0.85, tessellation: 5 }, this.scene);
+    trunk.position.y = 0.42;
+    trunk.material = trunkMat;
+    trunk.isPickable = false;
+    trunk.parent = pivot;
+
+    const c1 = MeshBuilder.CreateCylinder('ft-c1', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.88, tessellation: 5 }, this.scene);
+    c1.position.y = 0.92;
+    c1.material = canopyMat;
+    c1.isPickable = false;
+    c1.parent = pivot;
+
+    const c2 = MeshBuilder.CreateCylinder('ft-c2', { diameterTop: 0.14, diameterBottom: 0.92, height: 0.78, tessellation: 5 }, this.scene);
+    c2.position.y = 1.44;
+    c2.material = canopyMat;
+    c2.isPickable = false;
+    c2.parent = pivot;
+
+    const c3 = MeshBuilder.CreateCylinder('ft-c3', { diameterTop: 0, diameterBottom: 0.66, height: 0.68, tessellation: 5 }, this.scene);
+    c3.position.y = 1.90;
+    c3.material = canopyMat;
+    c3.isPickable = false;
+    c3.parent = pivot;
+
+    this.fallingTrees.push({
+      pivot,
+      stump,
+      trunkMat,
+      canopyMat,
+      x,
+      z,
+      yaw,
+      age: 0,
+      maxAge: 2.6,
+      impacted: false,
+    });
+  }
+
+  /** Spawn flying wood chips or stone sparks on worker axe/pickaxe strikes. */
+  spawnWorkChips(x: number, z: number, kind: 'wood' | 'stone' | 'grain' = 'wood'): void {
+    if (this.chips.length >= 36) return;
+    const wy = this.map.getHeightAt(x, z);
+    const col =
+      kind === 'stone'
+        ? new Color3(0.75, 0.74, 0.70)
+        : kind === 'grain'
+          ? new Color3(0.92, 0.80, 0.28)
+          : new Color3(0.78, 0.56, 0.30);
+
+    for (let i = 0; i < 4; i++) {
+      const m = MeshBuilder.CreateBox(`chip-${Date.now()}-${i}`, { width: 0.08, height: 0.05, depth: 0.06 }, this.scene);
+      m.position.set(x, wy + 0.55, z);
+      m.isPickable = false;
+      const mat = new StandardMaterial(`chip-mat-${Date.now()}-${i}`, this.scene);
+      mat.diffuseColor = col;
+      mat.specularColor = Color3.Black();
+      m.material = mat;
+
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.8 + Math.random() * 1.1;
+      this.chips.push({
+        mesh: m,
+        mat,
+        vx: Math.cos(ang) * spd,
+        vy: 1.6 + Math.random() * 1.4,
+        vz: Math.sin(ang) * spd,
+        age: 0,
+        maxAge: 0.55,
+      });
+    }
   }
 
   private spawnSmoke(bx: number, bz: number): void {
@@ -267,10 +537,21 @@ export class EffectsRenderer {
     for (const a of this.arrows) { a.mesh.dispose(); }
     for (const s of this.puffs) { s.mesh.dispose(); s.mat.dispose(); }
     for (const l of this.labels) { l.mesh.dispose(); l.mat.dispose(); l.tex.dispose(); }
+    for (const ft of this.fallingTrees) {
+      ft.pivot.dispose();
+      ft.stump.dispose();
+      ft.trunkMat.dispose();
+      ft.canopyMat.dispose();
+    }
+    for (const c of this.chips) { c.mesh.dispose(); c.mat.dispose(); }
+    for (const sp of this.saplings) { sp.mesh.dispose(); sp.mat.dispose(); }
     this.pulses = [];
     this.arrows = [];
     this.puffs = [];
     this.labels = [];
+    this.fallingTrees = [];
+    this.chips = [];
+    this.saplings = [];
     this.arrowMat.dispose();
   }
 }

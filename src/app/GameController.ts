@@ -198,13 +198,14 @@ export class GameController {
     );
     this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
-    this.resourceRenderer = new ResourceRenderer(this.scene, map);
+    this.resourceRenderer = new ResourceRenderer(this.scene, map, this.glbCache);
 
-    // Preload only the 2 active nations' .glb prefabs asynchronously
+    // Preload the 2 active nations' + 19 shared 3D resource .glb prefabs asynchronously
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
+      this.resourceRenderer.rebuildAll();
     });
 
     // Wire RTS input
@@ -340,8 +341,18 @@ export class GameController {
     this.envRenderer.update(dt);
     this.wildlifeRenderer.update(dt);
     this.scenicRenderer.update(dt, this.gameLoop.economy.buildings);
+    for (const ev of this.gameLoop.workerAI.drainVisualEvents()) {
+      if (ev.type === 'tree_fall') {
+        this.effectsRenderer.spawnFallingTree(ev.x, ev.y);
+      } else if (ev.type === 'tree_plant') {
+        this.effectsRenderer.spawnPlantedSapling(ev.x, ev.y);
+      } else if (ev.type === 'work_chips') {
+        this.effectsRenderer.spawnWorkChips(ev.x, ev.y, ev.kind);
+      }
+    }
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,
@@ -870,9 +881,18 @@ export class GameController {
         width: this.gameLoop.map.width,
         height: this.gameLoop.map.height,
         playerBuildings: eco.buildings.filter(b => b.ownerId === PLAYER_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
-        enemyBuildings: eco.buildings.filter(b => b.ownerId === ENEMY_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
+        enemyBuildings: eco.buildings
+          .filter(
+            b =>
+              b.ownerId === ENEMY_ID &&
+              b.hp > 0 &&
+              this.gameLoop.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08,
+          )
+          .map(b => ({ x: b.x, y: b.y })),
         playerUnits: playerUnits.map(u => ({ x: u.x, y: u.y })),
-        enemyUnits: enemyUnits.map(u => ({ x: u.x, y: u.y })),
+        enemyUnits: enemyUnits
+          .filter(u => this.gameLoop.map.getVisibility(Math.floor(u.x), Math.floor(u.y)) > 0.08)
+          .map(u => ({ x: u.x, y: u.y })),
         cameraX: cam.x,
         cameraZ: cam.z,
       },

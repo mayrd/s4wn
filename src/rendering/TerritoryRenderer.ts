@@ -112,7 +112,7 @@ export class TerritoryRenderer {
       for (let x = 0; x < w; x++) {
         const idx = (z * w + x) * 4;
         const owner = this.map.get(x, z)?.territory ?? 0;
-        if (owner === 0) {
+        if (owner === 0 || (owner === 2 && this.map.getVisibility(x, z) <= 0.08)) {
           this.buffer[idx] = 0;
           this.buffer[idx + 1] = 0;
           this.buffer[idx + 2] = 0;
