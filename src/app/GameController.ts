@@ -616,7 +616,7 @@ export class GameController {
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings, this.buildingRenderer);
     this.buildingRenderer.sync(
       this.gameLoop.economy.buildings,
-      (x, y) => this.gameLoop.economy.logistics.getStackCountAt(x, y),
+      (x, y) => this.gameLoop.economy.logistics.getStackCountNear(x, y, 1.8),
     );
     this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
 
@@ -1415,7 +1415,7 @@ export class GameController {
             : rawB.kind === BuildingType.Castle || rawB.kind === BuildingType.Fortress || rawB.kind === BuildingType.DarkFortress
               ? 8
               : 0,
-        outputPileCount: eco.logistics.getStackCountAt(rawB.x, rawB.y),
+        outputPileCount: eco.logistics.getStackCountNear(rawB.x, rawB.y, 1.8),
         outputLimit: 8,
       };
     }
@@ -1464,7 +1464,7 @@ export class GameController {
     const buildingOverview = eco.buildings
       .filter((b) => b.ownerId === PLAYER_ID && b.hp > 0)
       .map((b) => {
-        const pile = eco.logistics.getStackCountAt(b.x, b.y);
+        const pile = eco.logistics.getStackCountNear(b.x, b.y, 1.8);
         const status = evaluateBuildingStatus(b, pile);
         return { index: b.index, kind: b.kind, x: b.x, y: b.y, status };
       });

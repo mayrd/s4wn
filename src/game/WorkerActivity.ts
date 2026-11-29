@@ -207,9 +207,20 @@ export function tickWorkerActivity(
   const doorX = building.x;
   const doorY = Math.min(map.height - 2, building.y + 1.25);
 
+  const isPaused = !building.isActive || Boolean(building.targetPaused);
+
   // ── Non-field indoor craft buildings (Sawmill, Mill, Bakery, Smelters, Smiths, etc.) ──
   if (!job) {
     const dist = Math.hypot(unit.x - building.x, unit.y - building.y);
+    if (isPaused) {
+      unit.isInsideBuilding = dist <= 1.85;
+      building.workerInside = false; // Window light OFF while paused
+      unit.workPhase = dist <= 1.85 ? 'inside' : 'idle';
+      unit.workTool = null;
+      unit.state = UnitState.Idle;
+      return true;
+    }
+
     if (unit.workPhase === 'depositing') {
       // Brief step-out to front doorway to place finished goods, then re-enter
       unit.isInsideBuilding = false;
@@ -254,6 +265,14 @@ export function tickWorkerActivity(
   }
 
   // ── Field Gatherer Loop (Woodcutter, Stonecutter, Farm, Fisherman) ─────
+  // Keep Economy's passive timer reset while the assigned field worker drives physical harvesting
+  // so Woodcutters/Stonecutters produce 1 resource per real trip instead of double-producing.
+  building.productionCounter = 0;
+
+  const outputPileFull =
+    job.resource !== null &&
+    economy.logistics.getStackCountNear(building.x, building.y, 1.8) >= Economy.BUILDING_OUTPUT_LIMIT;
+
   // Phase 0: Initial arrival at hut -> enter hut & turn window light ON
   if (unit.workPhase === 'idle') {
     const dist = Math.hypot(unit.x - doorX, unit.y - doorY);
@@ -265,7 +284,7 @@ export function tickWorkerActivity(
       unit.carrying = null;
       unit.path = null;
       unit.state = UnitState.Idle;
-      building.workerInside = true;
+      building.workerInside = !isPaused;
       building.doorOpenTimer = 8;
     } else if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
       const path = Pathfinder.findPath(
@@ -281,12 +300,19 @@ export function tickWorkerActivity(
     return true;
   }
 
-  // Phase 1: Inside the hut — warm window light shines out!
+  // Phase 1: Inside the hut — warm window light shines out while active!
   if (unit.workPhase === 'inside') {
     unit.isInsideBuilding = true;
-    building.workerInside = true;
     unit.workTool = null;
     unit.state = UnitState.Idle;
+
+    if (isPaused || outputPileFull) {
+      // Respect Pause / Target Cap / 8-item Output Full: wait indoors with light OFF
+      building.workerInside = false;
+      return true;
+    }
+
+    building.workerInside = true;
 
     if (unit.workTimer > 0) {
       unit.workTimer--;
@@ -335,6 +361,16 @@ export function tickWorkerActivity(
   if (unit.workPhase === 'walking_to_site') {
     unit.isInsideBuilding = false;
     building.workerInside = false;
+
+    if (isPaused) {
+      // Abort work trip immediately when paused -> walk home empty-handed
+      unit.workTool = null;
+      unit.carrying = null;
+      unit.path = null;
+      unit.workPhase = 'returning';
+      return true;
+    }
+
     unit.workTool = job.tool;
 
     const tx = unit.workTargetX ?? building.x;
@@ -372,6 +408,17 @@ export function tickWorkerActivity(
   if (unit.workPhase === 'working') {
     unit.isInsideBuilding = false;
     building.workerInside = false;
+
+    if (isPaused) {
+      // Abort chopping immediately when paused -> return empty-handed without producing
+      unit.workTool = null;
+      unit.carrying = null;
+      unit.workTimer = 0;
+      unit.path = null;
+      unit.workPhase = 'returning';
+      return true;
+    }
+
     unit.workTool = job.tool;
     unit.state = UnitState.Working;
 
@@ -457,9 +504,9 @@ export function tickWorkerActivity(
       return true;
     }
 
-    // Step back inside hut -> window light turns back ON!
+    // Step back inside hut -> window light turns back ON if active!
     unit.isInsideBuilding = true;
-    building.workerInside = true;
+    building.workerInside = !isPaused;
     unit.workPhase = 'inside';
     unit.workTimer = job.insideTicks;
     unit.state = UnitState.Idle;

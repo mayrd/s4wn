@@ -133,7 +133,33 @@ export class WorkerAI {
       }
     }
 
-    // 2. Assign idle carriers to unmatched demands belonging to the SAME owner
+    // 2. Count in-flight deliveries per (buildingIndex, resourceType) so multiple idle carriers
+    // never stampede a single 1-Wood Sawmill demand while starving constructions & other workshops.
+    const allItems = this.economy.logistics.getItems();
+    const itemTypeById = new Map<number, number>();
+    for (const it of allItems) {
+      itemTypeById.set(it.id, it.type as number);
+    }
+
+    const inFlightCounts = new Map<string, number>();
+    const bumpInFlight = (buildingIndex: number, res: number) => {
+      const key = `${buildingIndex}:${res}`;
+      inFlightCounts.set(key, (inFlightCounts.get(key) ?? 0) + 1);
+    };
+
+    for (const u of this.unitManager.getAliveUnits()) {
+      if (u.logisticsTargetBuildingIndex === null) continue;
+      if (u.carrying) {
+        bumpInFlight(u.logisticsTargetBuildingIndex, u.carrying.resource as number);
+      } else if (u.logisticsTargetItemId !== null) {
+        const res = itemTypeById.get(u.logisticsTargetItemId);
+        if (res !== undefined) {
+          bumpInFlight(u.logisticsTargetBuildingIndex, res);
+        }
+      }
+    }
+
+    // 3. Assign idle carriers to unmatched, under-served demands belonging to the SAME owner
     const idleCarriers = this.unitManager.getAliveUnits().filter(
       u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
            u.assignedBuilding === null &&
@@ -149,13 +175,17 @@ export class WorkerAI {
     for (const carrier of idleCarriers) {
       const match = this.economy.logistics.matchDemand((d) => {
         const b = this.economy.getBuilding(d.buildingIndex);
-        return b !== undefined && b.ownerId === carrier.ownerId;
+        if (!b || b.ownerId !== carrier.ownerId) return false;
+        const key = `${d.buildingIndex}:${d.type as number}`;
+        const alreadyEnRoute = inFlightCounts.get(key) ?? 0;
+        return alreadyEnRoute < d.amount;
       });
       if (!match) continue; // No matching demand for this faction
 
       const { demand, item } = match;
-      // Reserve item so another carrier doesn't target it
+      // Reserve item so another carrier doesn't target it and record in-flight delivery immediately
       item.isReserved = true;
+      bumpInFlight(demand.buildingIndex, demand.type as number);
 
       carrier.logisticsTargetItemId = item.id;
       carrier.logisticsTargetBuildingIndex = demand.buildingIndex;
@@ -201,8 +231,8 @@ export class WorkerAI {
       if (unit.carrying) {
         // Deliver to building
         this.handleDelivery(unit, building);
-      } else {
-        // Gather for building
+      } else if (building.isActive && !building.targetPaused) {
+        // Gather for building only while active
         this.handleGathering(unit, building);
       }
     }
@@ -306,6 +336,7 @@ export class WorkerAI {
   private findBuildingNeedingSettler(ownerId: number): BuildingData | undefined {
     for (const building of this.economy.getCompleteBuildings()) {
       if (building.ownerId !== ownerId) continue;
+      if (!building.isActive) continue;
       if (!requiresSettler(building.kind)) continue;
       if (building.assignedSettlers.length >= building.maxSettlers) continue;
       if (building.destructionTimer !== null) continue;

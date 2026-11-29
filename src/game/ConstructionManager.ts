@@ -479,6 +479,10 @@ export class ConstructionManager {
           needed,
           dropX,
           dropY,
+          false,
+          0,
+          6,
+          true,
         );
       }
     }

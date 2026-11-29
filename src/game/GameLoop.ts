@@ -266,7 +266,7 @@ export class GameLoop {
         b.constructionProgress >= 1.0 &&
         b.isActive &&
         !b.targetPaused &&
-        this.economy.logistics?.getStackCountAt(b.x, b.y) >= Economy.BUILDING_OUTPUT_LIMIT
+        this.economy.logistics?.getStackCountNear(b.x, b.y, 1.8) >= Economy.BUILDING_OUTPUT_LIMIT
       ) {
         this.alertInbox.push(
           {
