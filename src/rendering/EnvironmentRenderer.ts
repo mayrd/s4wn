@@ -57,8 +57,13 @@ export class EnvironmentRenderer {
   private textures: Texture[] = [];
   private clouds: CloudEntry[] = [];
   private elapsed = 0;
+  private useGlbMeshes = true;
 
   constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
+
+  setUseGlbMeshes(enabled: boolean): void {
+    this.useGlbMeshes = enabled;
+  }
 
   build(): void {
     const pineTrunks: number[] = [];
@@ -229,7 +234,9 @@ export class EnvironmentRenderer {
     const fernTex = this.loadFoliageTex(REQUIRED_ASSETS.foliage.fernFrond);
 
     // ── Build ThinInstance Batches (Sculpted Blender nature GLBs when loaded, procedural fallback on frame 0) ──
-    const pineGlb = this.glbCache?.createThinInstanceMeshes(
+    const glb = this.useGlbMeshes ? this.glbCache : undefined;
+
+    const pineGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.pine_tree,
       new Float32Array(pineTrunks),
       'env-pine-glb',
@@ -249,7 +256,7 @@ export class EnvironmentRenderer {
       }, new Color3(0.18, 0.44, 0.16), pineCanopies, { swayAmp: 0.045, swayFreq: 1.4, baseY: 0.1, fogDensity: 0.0042 });
     }
 
-    const oakGlb = this.glbCache?.createThinInstanceMeshes(
+    const oakGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.oak_tree,
       new Float32Array(oakTrunks),
       'env-oak-glb',
@@ -261,7 +268,7 @@ export class EnvironmentRenderer {
       this.createWindBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns, { swayAmp: 0.055, swayFreq: 1.25, baseY: -0.6, fogDensity: 0.0042 });
     }
 
-    const bushGlb = this.glbCache?.createThinInstanceMeshes(
+    const bushGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.meadow_bush,
       new Float32Array(bushes),
       'env-bush-glb',
@@ -293,7 +300,7 @@ export class EnvironmentRenderer {
     // Shoreline reeds swaying along water edges
     this.createWindBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds, { swayAmp: 0.18, swayFreq: 2.1, baseY: -0.36 });
 
-    const rockGlb = this.glbCache?.createThinInstanceMeshes(
+    const rockGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.mountain_boulder,
       new Float32Array(rocks),
       'env-rock-glb',

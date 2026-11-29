@@ -209,6 +209,7 @@ export class GameController {
 
     // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
+    this.envRenderer.setUseGlbMeshes(this.postFx.getTier() !== 'low');
 
     this.buildingRenderer = new BuildingRenderer(
       this.scene,
@@ -230,8 +231,10 @@ export class GameController {
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
       this.resourceRenderer.rebuildAll();
-      this.envRenderer.rebuild();
-      this.envRenderer.applyTheme(getVisualTheme(this.themeId));
+      if (this.postFx.getTier() !== 'low') {
+        this.envRenderer.rebuild();
+        this.envRenderer.applyTheme(getVisualTheme(this.themeId));
+      }
       this.scenicRenderer.rebuild();
     });
 
