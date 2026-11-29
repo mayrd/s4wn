@@ -27,6 +27,8 @@ import {
   findWaterfallSites,
   computeWheatFieldPlots,
 } from '../game/ScenicFeatures';
+import { REQUIRED_ASSETS } from '../app/AssetManifest';
+import { GlbAssetCache } from './GlbAssetCache';
 
 function hash2(x: number, z: number, salt = 0): number {
   const n = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
@@ -45,10 +47,12 @@ export class ScenicPropsRenderer {
   private cropMesh: Mesh | null = null;
   private elapsed = 0;
   private lastCropSync = -1;
+  private lastBridges: BridgeSite[] | undefined = undefined;
 
-  constructor(private scene: Scene, private map: GameMap) {}
+  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
 
   build(bridges?: BridgeSite[]): void {
+    this.lastBridges = bridges;
     const bridgeSites = bridges ?? this.detectBridgeSites();
     for (let i = 0; i < bridgeSites.length; i++) {
       this.buildStoneBridge(bridgeSites[i], i);
@@ -61,6 +65,11 @@ export class ScenicPropsRenderer {
 
     this.buildStoryProps();
     this.initCropBatch();
+  }
+
+  rebuild(): void {
+    this.dispose();
+    this.build(this.lastBridges);
   }
 
   private detectBridgeSites(): BridgeSite[] {
@@ -76,8 +85,20 @@ export class ScenicPropsRenderer {
   }
 
   private buildStoneBridge(site: BridgeSite, idx: number): void {
-    const root = new TransformNode(`stone-bridge-${idx}`, this.scene);
     const wy = this.map.getHeightAt(site.x, site.z);
+    const glb = this.glbCache?.instantiate(REQUIRED_ASSETS.nature.stone_bridge, 1, `stone-bridge-glb-${idx}`);
+    if (glb) {
+      glb.position.set(site.x, wy + 0.04, site.z);
+      glb.rotation.y = site.yaw;
+      glb.scaling.set(1.25, 1.15, site.length / 3.6);
+      for (const child of glb.getChildMeshes()) {
+        child.isPickable = false;
+      }
+      this.disposables.push(glb);
+      return;
+    }
+
+    const root = new TransformNode(`stone-bridge-${idx}`, this.scene);
     root.position.set(site.x, wy + 0.08, site.z);
     root.rotation.y = site.yaw;
 

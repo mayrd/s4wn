@@ -140,8 +140,8 @@ export class UnitManager {
 
   // ── Tick ─────────────────────────────────────────────────────────
 
-  tick(map: GameMap): void {
-    this.tickUnits(map, null);
+  tick(map: GameMap, speedMultiplierAt?: (x: number, y: number) => number): void {
+    this.tickUnits(map, null, speedMultiplierAt);
   }
 
   /**
@@ -149,11 +149,19 @@ export class UnitManager {
    * Off-screen units are skipped (they pause in place).
    * Every 30th tick, a full pass runs (handled by GameLoop).
    */
-  tickCulled(map: GameMap, culler: { isWithinView(x: number, y: number): boolean }): void {
-    this.tickUnits(map, culler);
+  tickCulled(
+    map: GameMap,
+    culler: { isWithinView(x: number, y: number): boolean },
+    speedMultiplierAt?: (x: number, y: number) => number,
+  ): void {
+    this.tickUnits(map, culler, speedMultiplierAt);
   }
 
-  private tickUnits(map: GameMap, culler: { isWithinView(x: number, y: number): boolean } | null): void {
+  private tickUnits(
+    map: GameMap,
+    culler: { isWithinView(x: number, y: number): boolean } | null,
+    speedMultiplierAt?: (x: number, y: number) => number,
+  ): void {
     this.deathCount = 0;
     this.combatCount = 0;
 
@@ -175,11 +183,12 @@ export class UnitManager {
 
       if (!unit.isAlive()) continue;
 
-      // Handle movement
+      // Handle movement (boosted +25% on Stone Roads, +10% on worn footpaths)
       if (unit.path && !unit.path.isEmpty()) {
         const nextTile = unit.path.getTiles()[0];
         if (nextTile) {
-          const speed = unit.getSpeed() * 0.1;
+          const roadMult = speedMultiplierAt ? speedMultiplierAt(unit.x, unit.y) : 1.0;
+          const speed = unit.getSpeed() * 0.1 * roadMult;
           const dx = nextTile.x - unit.x;
           const dy = nextTile.y - unit.y;
           const dist = Math.sqrt(dx * dx + dy * dy);

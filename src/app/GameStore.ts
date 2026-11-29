@@ -152,6 +152,7 @@ export interface GameCommands {
   startNewSkirmish: (nation?: PlayableNation, mapSize?: MapSizeOption, theme?: ThemeId) => void;
   startTutorial: () => void;
   loadSavedGame: () => void;
+  watchReplay: (replayJson: string) => void;
   exitToMenu: () => void;
   togglePauseMenu: () => void;
   toggleEconomyPanel: () => void;

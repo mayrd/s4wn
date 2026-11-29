@@ -29,6 +29,7 @@ import { Terrain } from '../game/types';
 import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
 import { createWindMaterial, createCutoutWindMaterial } from './WindMaterial';
+import { GlbAssetCache } from './GlbAssetCache';
 
 interface CloudEntry {
   mesh: Mesh;
@@ -57,7 +58,7 @@ export class EnvironmentRenderer {
   private clouds: CloudEntry[] = [];
   private elapsed = 0;
 
-  constructor(private scene: Scene, private map: GameMap) {}
+  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
 
   build(): void {
     const pineTrunks: number[] = [];
@@ -227,21 +228,49 @@ export class EnvironmentRenderer {
     const flowerTex = this.loadFoliageTex(REQUIRED_ASSETS.foliage.wildflower);
     const fernTex = this.loadFoliageTex(REQUIRED_ASSETS.foliage.fernFrond);
 
-    // ── Build ThinInstance Batches (GPU wind-sway + alpha-cutout cards) ──
-    this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
-    this.createWindBatch('pine-canopy', () => {
-      const c1 = MeshBuilder.CreateCylinder('pine-c1', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.88, tessellation: 5 }, this.scene);
-      c1.position.y = 0.54;
-      const c2 = MeshBuilder.CreateCylinder('pine-c2', { diameterTop: 0.14, diameterBottom: 0.92, height: 0.78, tessellation: 5 }, this.scene);
-      c2.position.y = 1.06;
-      const c3 = MeshBuilder.CreateCylinder('pine-c3', { diameterTop: 0, diameterBottom: 0.66, height: 0.68, tessellation: 5 }, this.scene);
-      c3.position.y = 1.52;
-      return Mesh.MergeMeshes([c1, c2, c3], true, true) ?? c1;
-    }, new Color3(0.18, 0.44, 0.16), pineCanopies, { swayAmp: 0.045, swayFreq: 1.4, baseY: 0.1, fogDensity: 0.0042 });
+    // ── Build ThinInstance Batches (Sculpted Blender nature GLBs when loaded, procedural fallback on frame 0) ──
+    const pineGlb = this.glbCache?.createThinInstanceMeshes(
+      REQUIRED_ASSETS.nature.pine_tree,
+      new Float32Array(pineTrunks),
+      'env-pine-glb',
+    );
+    if (pineGlb) {
+      this.meshes.push(...pineGlb);
+    } else {
+      this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
+      this.createWindBatch('pine-canopy', () => {
+        const c1 = MeshBuilder.CreateCylinder('pine-c1', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.88, tessellation: 5 }, this.scene);
+        c1.position.y = 0.54;
+        const c2 = MeshBuilder.CreateCylinder('pine-c2', { diameterTop: 0.14, diameterBottom: 0.92, height: 0.78, tessellation: 5 }, this.scene);
+        c2.position.y = 1.06;
+        const c3 = MeshBuilder.CreateCylinder('pine-c3', { diameterTop: 0, diameterBottom: 0.66, height: 0.68, tessellation: 5 }, this.scene);
+        c3.position.y = 1.52;
+        return Mesh.MergeMeshes([c1, c2, c3], true, true) ?? c1;
+      }, new Color3(0.18, 0.44, 0.16), pineCanopies, { swayAmp: 0.045, swayFreq: 1.4, baseY: 0.1, fogDensity: 0.0042 });
+    }
 
-    this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
-    this.createWindBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns, { swayAmp: 0.055, swayFreq: 1.25, baseY: -0.6, fogDensity: 0.0042 });
-    this.createWindBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes, { swayAmp: 0.06, swayFreq: 1.9, baseY: -0.3 });
+    const oakGlb = this.glbCache?.createThinInstanceMeshes(
+      REQUIRED_ASSETS.nature.oak_tree,
+      new Float32Array(oakTrunks),
+      'env-oak-glb',
+    );
+    if (oakGlb) {
+      this.meshes.push(...oakGlb);
+    } else {
+      this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
+      this.createWindBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns, { swayAmp: 0.055, swayFreq: 1.25, baseY: -0.6, fogDensity: 0.0042 });
+    }
+
+    const bushGlb = this.glbCache?.createThinInstanceMeshes(
+      REQUIRED_ASSETS.nature.meadow_bush,
+      new Float32Array(bushes),
+      'env-bush-glb',
+    );
+    if (bushGlb) {
+      this.meshes.push(...bushGlb);
+    } else {
+      this.createWindBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes, { swayAmp: 0.06, swayFreq: 1.9, baseY: -0.3 });
+    }
 
     const makeCrossCard = (prefix: string, width: number, height: number): Mesh => {
       const p1 = MeshBuilder.CreatePlane(`${prefix}-p1`, { width, height }, this.scene);
@@ -264,7 +293,16 @@ export class EnvironmentRenderer {
     // Shoreline reeds swaying along water edges
     this.createWindBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds, { swayAmp: 0.18, swayFreq: 2.1, baseY: -0.36 });
 
-    this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
+    const rockGlb = this.glbCache?.createThinInstanceMeshes(
+      REQUIRED_ASSETS.nature.mountain_boulder,
+      new Float32Array(rocks),
+      'env-rock-glb',
+    );
+    if (rockGlb) {
+      this.meshes.push(...rockGlb);
+    } else {
+      this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
+    }
     this.createBatch('desert-cactus', () => MeshBuilder.CreateCylinder('desert-cactus', { diameter: 0.24, height: 0.96, tessellation: 5 }, this.scene), new Color3(0.22, 0.54, 0.24), cacti);
 
     // Dappled soft shadows beneath pines & oaks (1 draw call total)
