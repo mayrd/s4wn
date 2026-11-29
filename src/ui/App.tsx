@@ -9,6 +9,7 @@ import { DebugOverlay } from './DebugOverlay';
 import { TutorialBanner } from './TutorialBanner';
 import { PauseModal } from './PauseModal';
 import { EconomyPanel } from './EconomyPanel';
+import { AlertInboxPanel } from './AlertInboxPanel';
 
 interface AppProps {
   store: GameStore;
@@ -29,6 +30,7 @@ export function App({ store }: AppProps) {
   return (
     <>
       <TopBar snapshot={snap} commands={commands} />
+      <AlertInboxPanel alerts={snap.alerts} unreadCount={snap.unreadAlertCount} commands={commands} />
       <BuildPanel snapshot={snap} commands={commands} />
       <SelectionPanel snapshot={snap} commands={commands} />
       {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}

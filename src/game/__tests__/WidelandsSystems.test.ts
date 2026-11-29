@@ -1,0 +1,217 @@
+import { AlertInbox } from '../AlertInbox';
+import {
+  scorePlacementTile,
+  findBestPlacement,
+  pickNextAIBuilding,
+} from '../AIPlacementScorer';
+import {
+  evaluateTileCapability,
+  isBuildingCompatibleWithTile,
+  scanNearbyBuildSpots,
+  getBuildingInfluenceRadius,
+  evaluateBuildingStatus,
+} from '../BuildCapabilities';
+import { EconomyDistribution } from '../EconomyDistribution';
+import { Economy } from '../Economy';
+import { Map as GameMap } from '../Map';
+import { Terrain } from '../types';
+import { BuildingType, ResourceType, RESOURCE_COUNT } from '../../economy/types';
+
+function makeFlatMap(w = 32, h = 32, owner = 1): GameMap {
+  const map = new GameMap(w, h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const t = map.get(x, y);
+      if (t) {
+        t.terrain = Terrain.Grass;
+        t.elevation = 2;
+        t.territory = owner;
+      }
+    }
+  }
+  return map;
+}
+
+describe('Widelands-inspired gameplay systems', () => {
+  describe('AlertInbox', () => {
+    it('deduplicates repeated alerts within cooldown and allows jump-to-location tracking', () => {
+      const inbox = new AlertInbox(5);
+      const a1 = inbox.push({
+        category: 'warfare',
+        title: 'Guard Tower under attack!',
+        detail: 'HP 80/100',
+        x: 14,
+        y: 22,
+        tick: 100,
+        dedupeKey: 'atk:3',
+      }, 150);
+      expect(a1).not.toBeNull();
+      expect(inbox.getUnreadCount()).toBe(1);
+
+      // Duplicate within cooldown should be suppressed
+      const dup = inbox.push({
+        category: 'warfare',
+        title: 'Guard Tower under attack!',
+        detail: 'HP 70/100',
+        x: 14,
+        y: 22,
+        tick: 180,
+        dedupeKey: 'atk:3',
+      }, 150);
+      expect(dup).toBeNull();
+      expect(inbox.getAlerts()).toHaveLength(1);
+
+      // After cooldown expires, alert fires again and appears first (newest first)
+      const a2 = inbox.push({
+        category: 'warfare',
+        title: 'Guard Tower under attack!',
+        detail: 'HP 50/100',
+        x: 14,
+        y: 22,
+        tick: 260,
+        dedupeKey: 'atk:3',
+      }, 150);
+      expect(a2).not.toBeNull();
+      expect(inbox.getAlerts()).toHaveLength(2);
+      expect(inbox.getAlerts()[0].id).toBe(a2!.id);
+
+      inbox.markRead(a2!.id);
+      expect(inbox.getUnreadCount()).toBe(1);
+      inbox.dismiss(a1!.id);
+      expect(inbox.getAlerts()).toHaveLength(1);
+    });
+  });
+
+  describe('EconomyDistribution Target Quantities & Economy auto-pause', () => {
+    it('auto-pauses Player 1 production when output meets TargetQuantity and resumes below target', () => {
+      const dist = new EconomyDistribution();
+      dist.setTargetQuantity(ResourceType.Planks, 10);
+      expect(dist.getTargetQuantity(ResourceType.Planks)).toBe(10);
+      expect(dist.isTargetMet(ResourceType.Planks, 9)).toBe(false);
+      expect(dist.isTargetMet(ResourceType.Planks, 10)).toBe(true);
+
+      const eco = new Economy();
+      eco.resources[ResourceType.Planks] = 10;
+      eco.resources[ResourceType.Wood] = 20;
+      eco.buildings.push({
+        index: 1,
+        kind: BuildingType.Sawmill,
+        x: 10,
+        y: 10,
+        hp: 100,
+        maxHp: 100,
+        constructionProgress: 1.0,
+        isActive: true,
+        productionProgress: 0,
+        productionCounter: 0,
+        inputBuffer: new Array(RESOURCE_COUNT).fill(5),
+        outputBuffer: new Array(RESOURCE_COUNT).fill(0),
+        assignedSettlers: [1],
+        maxSettlers: 1,
+        destructionTimer: null,
+        destructionProgress: null,
+        ownerId: 1,
+      });
+
+      const isTargetMet = (r: ResourceType) => dist.isTargetMet(r, eco.getResource(r));
+      for (let i = 0; i < 40; i++) eco.tick(1.0, undefined, undefined, isTargetMet);
+
+      expect(eco.buildings[0].targetPaused).toBe(true);
+      expect(eco.getResource(ResourceType.Planks)).toBe(10);
+
+      // Spend planks so stock drops below target -> resumes automatically
+      eco.removeResource(ResourceType.Planks, 4);
+      eco.tick(1.0, undefined, undefined, isTargetMet);
+      expect(eco.buildings[0].targetPaused).toBe(false);
+    });
+  });
+
+  describe('AIPlacementScorer', () => {
+    it('places Woodcutters near Forest tiles and GuardTowers forward toward the enemy base', () => {
+      const map = makeFlatMap(32, 32, 2);
+      // Paint a forest grove on the east side of the hub (16, 16)
+      for (let y = 14; y <= 18; y++) {
+        for (let x = 21; x <= 25; x++) {
+          map.get(x, y)!.terrain = Terrain.Forest;
+        }
+      }
+
+      const hub = { x: 16, y: 16 };
+      const castle = { kind: BuildingType.Castle, x: 16, y: 16, hp: 500, ownerId: 2 };
+      const wcSpot = findBestPlacement(map, [castle], BuildingType.Woodcutter, hub, 10, 2, { x: 4, y: 4 });
+      expect(wcSpot).not.toBeNull();
+      // Should choose the eastern side near the forest grove
+      expect(wcSpot!.x).toBeGreaterThan(18);
+
+      const towerSpot = findBestPlacement(map, [castle], BuildingType.GuardTower, hub, 10, 2, { x: 4, y: 4 });
+      expect(towerSpot).not.toBeNull();
+      // Should choose a forward spot closer to the enemy anchor (4, 4)
+      expect(Math.hypot(towerSpot!.x - 4, towerSpot!.y - 4)).toBeLessThan(Math.hypot(16 - 4, 16 - 4));
+    });
+
+    it('rejects mines on grass and accepts mines on Mountain tiles', () => {
+      const map = makeFlatMap(24, 24, 2);
+      map.get(15, 12)!.terrain = Terrain.Mountain;
+      map.get(15, 12)!.elevation = 5;
+      const hub = { x: 10, y: 12 };
+      expect(scorePlacementTile(map, [], BuildingType.IronOreMine, 12, 12, 2, hub)).toBe(-Infinity);
+      expect(scorePlacementTile(map, [], BuildingType.IronOreMine, 15, 12, 2, hub)).toBeGreaterThan(0);
+    });
+
+    it('picks next building dynamically based on missing settlement roles', () => {
+      expect(pickNextAIBuilding([{ kind: BuildingType.Castle, hp: 500 }], true)).toBe(BuildingType.Woodcutter);
+      expect(
+        pickNextAIBuilding(
+          [
+            { kind: BuildingType.Castle, hp: 500 },
+            { kind: BuildingType.Woodcutter, hp: 100 },
+            { kind: BuildingType.Sawmill, hp: 100 },
+            { kind: BuildingType.GuardTower, hp: 150 },
+            { kind: BuildingType.Barracks, hp: 200 },
+            { kind: BuildingType.SmallResidence, hp: 100 },
+            { kind: BuildingType.Farm, hp: 100 },
+          ],
+          true,
+        ),
+      ).toBe(BuildingType.IronOreMine);
+    });
+  });
+
+  describe('BuildCapabilities (NodeCaps, Work-Area Radii & Building Status)', () => {
+    it('classifies flat, mountain mine, and coastal harbor capabilities accurately', () => {
+      const map = makeFlatMap(20, 20, 1);
+      map.get(10, 10)!.terrain = Terrain.Mountain;
+      map.get(5, 5)!.terrain = Terrain.Water;
+
+      expect(evaluateTileCapability(map, [], 10, 10, 1)).toBe('mine');
+      expect(evaluateTileCapability(map, [], 6, 5, 1)).toBe('harbor');
+      expect(evaluateTileCapability(map, [], 15, 15, 1)).toBe('flat');
+
+      expect(isBuildingCompatibleWithTile(BuildingType.CoalMine, map, [], 10, 10, 1)).toBe(true);
+      expect(isBuildingCompatibleWithTile(BuildingType.CoalMine, map, [], 15, 15, 1)).toBe(false);
+      expect(isBuildingCompatibleWithTile(BuildingType.LandingDock, map, [], 6, 5, 1)).toBe(true);
+      expect(isBuildingCompatibleWithTile(BuildingType.LandingDock, map, [], 15, 15, 1)).toBe(false);
+
+      const nearby = scanNearbyBuildSpots(map, [], BuildingType.Woodcutter, 15, 15, 5, 1, 16);
+      expect(nearby.length).toBeGreaterThan(0);
+      expect(getBuildingInfluenceRadius(BuildingType.Woodcutter)).toBe(9);
+      expect(getBuildingInfluenceRadius(BuildingType.GuardTower)).toBe(10);
+    });
+
+    it('classifies target_met, full, no_worker, and working building states', () => {
+      const base = {
+        kind: BuildingType.Sawmill,
+        constructionProgress: 1.0,
+        isActive: true,
+        targetPaused: false,
+        assignedSettlers: [1],
+        inputBuffer: new Array(RESOURCE_COUNT).fill(2),
+      };
+      expect(evaluateBuildingStatus(base, 0)).toBe('working');
+      expect(evaluateBuildingStatus(base, 8)).toBe('full');
+      expect(evaluateBuildingStatus({ ...base, targetPaused: true }, 0)).toBe('target_met');
+      expect(evaluateBuildingStatus({ ...base, assignedSettlers: [] }, 0)).toBe('no_worker');
+      expect(evaluateBuildingStatus({ ...base, inputBuffer: new Array(RESOURCE_COUNT).fill(0) }, 0)).toBe('no_inputs');
+    });
+  });
+});

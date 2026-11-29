@@ -15,6 +15,9 @@ import { SpellId } from '../game/MagicSystem';
 import { QualityTier } from '../game/GraphicsQuality';
 import { EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { SaveSlotInfo } from '../core/SaveManager';
+import { GameAlert } from '../game/AlertInbox';
+import { TargetQuantityRule } from '../game/EconomyDistribution';
+import { BuildingHealthStatus } from '../game/BuildCapabilities';
 import { PlayableNation } from './AssetManifest';
 
 export interface EditorStateSnapshot {
@@ -120,7 +123,7 @@ export interface BuildingOverviewEntry {
   kind: BuildingType;
   x: number;
   y: number;
-  status: 'working' | 'full' | 'paused' | 'no_worker' | 'building';
+  status: BuildingHealthStatus;
 }
 
 export interface GameSnapshot {
@@ -138,6 +141,9 @@ export interface GameSnapshot {
   economyPanelOpen: boolean;
   roadMode: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
+  targetQuantities: TargetQuantityRule[];
+  alerts: GameAlert[];
+  unreadAlertCount: number;
   buildingOverview: BuildingOverviewEntry[];
   resourceHistory: Record<number, number[]>;
   saveSlots: Array<SaveSlotInfo | null>;
@@ -182,6 +188,10 @@ export interface GameCommands {
   togglePauseMenu: () => void;
   toggleEconomyPanel: () => void;
   setDistributionPriority: (resource: ResourceType, building: BuildingType, priority: number) => void;
+  setTargetQuantity: (resource: ResourceType, target: number) => void;
+  markAlertRead: (id: number) => void;
+  dismissAlert: (id: number) => void;
+  clearAlerts: () => void;
   toggleRoadMode: () => void;
   sendGeologist: () => void;
   relocateWorkArea: (buildingIndex: number) => void;
@@ -245,6 +255,9 @@ export class GameStore {
       economyPanelOpen: false,
       roadMode: false,
       distributionRules: [],
+      targetQuantities: [],
+      alerts: [],
+      unreadAlertCount: 0,
       buildingOverview: [],
       resourceHistory: {},
       saveSlots: [null, null, null],

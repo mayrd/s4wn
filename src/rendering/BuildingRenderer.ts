@@ -12,20 +12,31 @@ import {
   TransformNode,
   Mesh,
   AbstractMesh,
+  LinesMesh,
   MeshBuilder,
   StandardMaterial,
   Texture,
   Color3,
   Vector3,
+  Matrix,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
+import { BuildingType } from '../economy/types';
 import { Terrain } from '../game/types';
 import {
   BuildingSocketMap,
   collectBuildingSockets,
   getApronBiomeTint,
 } from '../game/BuildingSockets';
+import {
+  BuildingHealthStatus,
+  evaluateBuildingStatus,
+  getBuildingInfluenceRadius,
+  isCoastalBuilding,
+  isMineBuilding,
+  scanNearbyBuildSpots,
+} from '../game/BuildCapabilities';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
 import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
 import { PlayableNation, REQUIRED_ASSETS, getOpposingNation, versionedAssetUrl } from '../app/AssetManifest';
@@ -46,17 +57,25 @@ interface RenderedBuilding {
   doorSpill: Mesh | null;
   animRig: BuildingAnimRig | null;
   sockets: BuildingSocketMap | null;
+  statusBeacon: Mesh | null;
+  beaconBaseY: number;
 }
 
 export class BuildingRenderer implements BuildingSocketProvider {
   private entries = new Map<number, RenderedBuilding>();
   private ghostMesh: Mesh | null = null;
   private ghostMat: StandardMaterial | null = null;
+  private buildHelpMesh: Mesh | null = null;
+  private buildHelpMat: StandardMaterial | null = null;
+  private lastBuildHelpKey = '';
+  private influenceRing: LinesMesh | null = null;
+  private lastRingKey = '';
   private windowLitMat: StandardMaterial | null = null;
   private doorMat: StandardMaterial | null = null;
   private shadowMat: StandardMaterial | null = null;
   private apronTex: Texture | null = null;
   private apronMats = new Map<Terrain, StandardMaterial>();
+  private beaconMats = new Map<BuildingHealthStatus, StandardMaterial>();
 
   constructor(
     private scene: Scene,
@@ -109,24 +128,33 @@ export class BuildingRenderer implements BuildingSocketProvider {
     }
   }
 
-  /** Advance 60 FPS animated 3D building mechanisms (mill sails, furnace glow, saws, wheels, banners). */
+  /** Advance 60 FPS animated 3D building mechanisms & gently bob stalled-building warning beacons. */
   update(dt: number, timeSec: number, buildings: BuildingData[]): void {
     for (const b of buildings) {
       if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
       const entry = this.entries.get(b.index);
-      if (!entry?.animRig || !entry.node.isEnabled()) continue;
-      updateBuildingAnimation(
-        entry.animRig,
-        dt,
-        timeSec,
-        b.isActive,
-        Boolean(b.workerInside),
-        b.index * 1.7,
-      );
+      if (!entry || !entry.node.isEnabled()) continue;
+      if (entry.animRig) {
+        updateBuildingAnimation(
+          entry.animRig,
+          dt,
+          timeSec,
+          b.isActive && !b.targetPaused,
+          Boolean(b.workerInside),
+          b.index * 1.7,
+        );
+      }
+      if (entry.statusBeacon && entry.statusBeacon.isVisible) {
+        entry.statusBeacon.rotation.y += dt * 2.1;
+        entry.statusBeacon.position.y = entry.beaconBaseY + Math.sin(timeSec * 3.4 + b.index) * 0.12;
+      }
     }
   }
 
-  sync(buildings: BuildingData[]): void {
+  sync(
+    buildings: BuildingData[],
+    getOutputPileCount?: (x: number, y: number) => number,
+  ): void {
     const active = new Set<number>();
 
     for (const b of buildings) {
@@ -163,6 +191,23 @@ export class BuildingRenderer implements BuildingSocketProvider {
         }
         if (entry.doorSpill) {
           entry.doorSpill.isVisible = doorOpen;
+        }
+
+        // Update stalled-building 3D status beacon for Player 1 completed buildings
+        if (entry.statusBeacon && isComplete && b.ownerId === 1) {
+          const pile = getOutputPileCount ? getOutputPileCount(b.x, b.y) : 0;
+          const status = evaluateBuildingStatus(b, pile);
+          const showBeacon =
+            status === 'full' ||
+            status === 'no_worker' ||
+            status === 'no_inputs' ||
+            status === 'target_met';
+          entry.statusBeacon.isVisible = showBeacon;
+          if (showBeacon) {
+            entry.statusBeacon.material = this.getBeaconMaterial(status);
+          }
+        } else if (entry.statusBeacon) {
+          entry.statusBeacon.isVisible = false;
         }
       }
     }
@@ -308,6 +353,21 @@ export class BuildingRenderer implements BuildingSocketProvider {
       animRig = attachBuildingAnimation(b.kind, owner, node, prefix, this.scene, sockets);
     }
 
+    let statusBeacon: Mesh | null = null;
+    const beaconBaseY =
+      b.kind === BuildingType.Castle ||
+      b.kind === BuildingType.Fortress ||
+      b.kind === BuildingType.DarkFortress
+        ? 4.1
+        : 2.85;
+    if (isComplete && owner === 1) {
+      statusBeacon = MeshBuilder.CreatePolyhedron(`${prefix}-status-beacon`, { type: 1, size: 0.19 }, this.scene);
+      statusBeacon.position.set(0, beaconBaseY, 0);
+      statusBeacon.isPickable = false;
+      statusBeacon.isVisible = false;
+      statusBeacon.parent = node;
+    }
+
     const visibleToPlayer =
       owner !== 2 || this.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08;
     node.setEnabled(visibleToPlayer);
@@ -321,7 +381,40 @@ export class BuildingRenderer implements BuildingSocketProvider {
       doorSpill,
       animRig,
       sockets,
+      statusBeacon,
+      beaconBaseY,
     });
+  }
+
+  private getBeaconMaterial(status: BuildingHealthStatus): StandardMaterial {
+    const cached = this.beaconMats.get(status);
+    if (cached) return cached;
+
+    let col: Color3;
+    switch (status) {
+      case 'full':
+        col = new Color3(1.0, 0.72, 0.18); // amber: output pile 8/8 full
+        break;
+      case 'no_worker':
+        col = new Color3(0.96, 0.28, 0.28); // crimson: waiting for settler
+        break;
+      case 'no_inputs':
+        col = new Color3(0.76, 0.44, 1.0); // violet: missing input goods
+        break;
+      case 'target_met':
+      default:
+        col = new Color3(0.32, 0.78, 1.0); // sky-blue: target quantity reached
+        break;
+    }
+
+    const mat = new StandardMaterial(`building-status-beacon-${status}`, this.scene);
+    mat.diffuseColor = col;
+    mat.emissiveColor = col;
+    mat.specularColor = Color3.Black();
+    mat.disableLighting = true;
+    mat.freeze();
+    this.beaconMats.set(status, mat);
+    return mat;
   }
 
   private getApronMaterial(terrain: Terrain): StandardMaterial {
@@ -385,7 +478,112 @@ export class BuildingRenderer implements BuildingSocketProvider {
     return this.shadowMat;
   }
 
-  updateGhost(tx: number, tz: number, valid: boolean): void {
+  /** Render an elevation-snapped work-area or territory influence ring on the 3D terrain. */
+  updateInfluenceRing(
+    cx: number,
+    cz: number,
+    radius: number,
+    tone: 'gold' | 'green' | 'red' = 'gold',
+  ): void {
+    if (radius <= 0.5) {
+      this.hideInfluenceRing();
+      return;
+    }
+    const key = `${Math.round(cx * 2)},${Math.round(cz * 2)},${radius.toFixed(1)},${tone}`;
+    if (key === this.lastRingKey && this.influenceRing) {
+      this.influenceRing.isVisible = true;
+      return;
+    }
+    this.lastRingKey = key;
+    this.influenceRing?.dispose();
+
+    const segs = 48;
+    const pts: Vector3[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const px = Math.max(1, Math.min(this.map.width - 2, cx + Math.cos(a) * radius));
+      const pz = Math.max(1, Math.min(this.map.height - 2, cz + Math.sin(a) * radius));
+      pts.push(new Vector3(px, this.map.getHeightAt(px, pz) + 0.22, pz));
+    }
+    const line = MeshBuilder.CreateLines('building-influence-ring', { points: pts }, this.scene);
+    line.color =
+      tone === 'green'
+        ? new Color3(0.32, 0.96, 0.52)
+        : tone === 'red'
+          ? new Color3(0.96, 0.32, 0.28)
+          : new Color3(0.98, 0.84, 0.36);
+    line.isPickable = false;
+    this.influenceRing = line;
+  }
+
+  hideInfluenceRing(): void {
+    if (this.influenceRing) {
+      this.influenceRing.isVisible = false;
+    }
+  }
+
+  private updateBuildHelpMarkers(
+    tx: number,
+    tz: number,
+    kind: BuildingType,
+    buildings: ReadonlyArray<BuildingData>,
+  ): void {
+    const key = `${kind}:${tx}:${tz}:${buildings.length}`;
+    if (key === this.lastBuildHelpKey && this.buildHelpMesh) {
+      this.buildHelpMesh.isVisible = true;
+      return;
+    }
+    this.lastBuildHelpKey = key;
+
+    const spots = scanNearbyBuildSpots(this.map, buildings, kind, tx, tz, 7, 1, 36);
+    if (spots.length === 0) {
+      if (this.buildHelpMesh) this.buildHelpMesh.isVisible = false;
+      return;
+    }
+
+    if (!this.buildHelpMesh) {
+      const disc = MeshBuilder.CreateDisc('build-help-spots', { radius: 0.34, tessellation: 10 }, this.scene);
+      disc.isPickable = false;
+      disc.alwaysSelectAsActiveMesh = true;
+      const mat = new StandardMaterial('build-help-spots-mat', this.scene);
+      mat.specularColor = Color3.Black();
+      mat.disableLighting = true;
+      mat.alpha = 0.52;
+      mat.zOffset = -2;
+      disc.material = mat;
+      this.buildHelpMesh = disc;
+      this.buildHelpMat = mat;
+    }
+
+    if (this.buildHelpMat) {
+      const col = isMineBuilding(kind)
+        ? new Color3(1.0, 0.72, 0.20)
+        : isCoastalBuilding(kind)
+          ? new Color3(0.24, 0.85, 0.98)
+          : new Color3(0.32, 0.92, 0.48);
+      this.buildHelpMat.diffuseColor = col;
+      this.buildHelpMat.emissiveColor = col;
+    }
+
+    const buf = new Float32Array(spots.length * 16);
+    const rotX = Matrix.RotationX(Math.PI / 2);
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      const wy = this.map.getHeightAt(s.x, s.y) + 0.14;
+      const m = rotX.multiply(Matrix.Translation(s.x, wy, s.y));
+      m.copyToArray(buf, i * 16);
+    }
+    this.buildHelpMesh.thinInstanceSetBuffer('matrix', buf, 16, false);
+    this.buildHelpMesh.isVisible = true;
+  }
+
+  updateGhost(
+    tx: number,
+    tz: number,
+    valid: boolean,
+    kind?: BuildingType,
+    buildings?: ReadonlyArray<BuildingData>,
+  ): void {
     if (!this.ghostMesh) {
       this.ghostMesh = MeshBuilder.CreateBox('placement-ghost', { width: 1.8, height: 1.4, depth: 1.8 }, this.scene);
       this.ghostMesh.isPickable = false;
@@ -400,12 +598,28 @@ export class BuildingRenderer implements BuildingSocketProvider {
       this.ghostMat.emissiveColor = valid ? new Color3(0.1, 0.35, 0.12) : new Color3(0.4, 0.08, 0.08);
       this.ghostMat.alpha = 0.45;
     }
+
+    if (kind !== undefined) {
+      const radius = getBuildingInfluenceRadius(kind);
+      if (radius > 0) {
+        this.updateInfluenceRing(tx, tz, radius, valid ? 'green' : 'red');
+      } else {
+        this.hideInfluenceRing();
+      }
+      if (buildings) {
+        this.updateBuildHelpMarkers(tx, tz, kind, buildings);
+      }
+    }
   }
 
   hideGhost(): void {
     if (this.ghostMesh) {
       this.ghostMesh.isVisible = false;
     }
+    if (this.buildHelpMesh) {
+      this.buildHelpMesh.isVisible = false;
+    }
+    this.hideInfluenceRing();
   }
 
   dispose(): void {
@@ -417,6 +631,8 @@ export class BuildingRenderer implements BuildingSocketProvider {
     this.apronMats.clear();
     this.apronTex?.dispose();
     this.apronTex = null;
+    for (const mat of this.beaconMats.values()) mat.dispose();
+    this.beaconMats.clear();
     this.windowLitMat?.dispose();
     this.windowLitMat = null;
     this.doorMat?.dispose();
@@ -425,5 +641,11 @@ export class BuildingRenderer implements BuildingSocketProvider {
     this.ghostMat?.dispose();
     this.ghostMesh = null;
     this.ghostMat = null;
+    this.buildHelpMesh?.dispose();
+    this.buildHelpMat?.dispose();
+    this.buildHelpMesh = null;
+    this.buildHelpMat = null;
+    this.influenceRing?.dispose();
+    this.influenceRing = null;
   }
 }
