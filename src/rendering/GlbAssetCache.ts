@@ -138,6 +138,12 @@ export function resolveUnitGlbUrl(kind: UnitKind, nation: PlayableNation = 'roma
       return REQUIRED_ASSETS.specialists.gardener;
     case UnitKind.Shaman:
       return REQUIRED_ASSETS.models.dark.units.bowman;
+    case UnitKind.SquadLeader:
+      return u.swordsman;
+    case UnitKind.WarMachine:
+      return u.bowman;
+    case UnitKind.DonkeyCart:
+      return u.settler;
     default:
       return u.settler;
   }

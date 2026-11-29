@@ -60,6 +60,8 @@ import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { findWaterfallSites } from '../game/ScenicFeatures';
 import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
+import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
+import { VesselKind } from '../game/NavalFleet';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
@@ -424,17 +426,21 @@ export class GameController {
     }
   }
 
-  /** Allow player soldiers adjacent to an enemy building to siege it. */
+  /** Allow player soldiers & War Machines adjacent to an enemy building to siege it. */
   private processBuildingSiege(): void {
     const fighters = this.gameLoop.unitManager.getAliveUnits().filter(
       u => u.ownerId === PLAYER_ID && u.canFight(),
     );
+    for (const volley of this.gameLoop.navalFleet.recentVolleys) {
+      this.effectsRenderer.spawnArrow(volley.fromX, volley.fromY, volley.toX, volley.toY);
+    }
     for (const b of this.gameLoop.economy.buildings) {
       if (b.ownerId !== ENEMY_ID || b.hp <= 0) continue;
       for (const f of fighters) {
         const dist = Math.hypot(f.x - b.x, f.y - b.y);
         if (dist <= Math.max(2.4, f.getAttackRange() + 1)) {
-          this.gameLoop.economy.damageBuilding(b.index, 4);
+          const dmg = Math.max(4, Math.round(getSiegeBuildingDamage(f, fighters) * 0.16));
+          this.gameLoop.economy.damageBuilding(b.index, dmg);
         }
       }
     }
@@ -568,6 +574,7 @@ export class GameController {
       this.gameLoop.economy.buildings,
       this.gameLoop.geologist.getDiscoveredVeins(),
       this.elapsedSec,
+      this.gameLoop.navalFleet.getVessels(),
     );
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
@@ -621,15 +628,66 @@ export class GameController {
       if (
         res.unitId !== undefined &&
         this.rallyPoint &&
-        (kind === UnitKind.Swordsman || kind === UnitKind.Bowman)
+        (kind === UnitKind.Swordsman ||
+          kind === UnitKind.Bowman ||
+          kind === UnitKind.SquadLeader ||
+          kind === UnitKind.WarMachine)
       ) {
         this.gameLoop.unitManager.moveUnitTo(res.unitId, this.rallyPoint.x, this.rallyPoint.z, this.gameLoop.map);
       }
       soundManager.play('select', 0.45);
-      this.setStatus(`Recruited ${UnitKind[kind]}`);
+      const label =
+        kind === UnitKind.WarMachine ? getWarMachineLabel(this.playerNation) : UnitKind[kind];
+      this.setStatus(`Recruited ${label}`);
     } else {
       soundManager.play('error', 0.45);
       this.setStatus(res.reason ?? 'Cannot recruit unit');
+    }
+    this.pushSnapshot();
+  }
+
+  promoteSelectedUnits(): void {
+    const selectedIds = this.inputController.getSelectedUnitIds();
+    let promoted = 0;
+    let lastErr: string | undefined;
+    for (const id of selectedIds) {
+      const u = this.gameLoop.unitManager.getUnit(id);
+      if (!u || u.ownerId !== PLAYER_ID) continue;
+      const res = promoteSoldier(u, this.gameLoop.economy);
+      if (res.ok) {
+        promoted++;
+        this.effectsRenderer.spawnFloatingLabel(u.x, u.y, `★ Lv.${res.newRank + 1}`, '#ffe082');
+      } else if (res.reason) {
+        lastErr = res.reason;
+      }
+    }
+    if (promoted > 0) {
+      soundManager.play('win', 0.45);
+      this.setStatus(`Promoted ${promoted} soldier${promoted > 1 ? 's' : ''}!`);
+    } else {
+      soundManager.play('error', 0.45);
+      this.setStatus(lastErr ?? 'Cannot promote selected unit(s)');
+    }
+    this.pushSnapshot();
+  }
+
+  commissionVessel(buildingIndex: number, kind: VesselKind): void {
+    const dock = this.gameLoop.economy.getBuilding(buildingIndex);
+    if (!dock) return;
+    const res = this.gameLoop.navalFleet.commissionVessel(
+      kind,
+      dock,
+      this.gameLoop.map,
+      this.gameLoop.economy,
+      PLAYER_ID,
+    );
+    if (res.ok && res.vessel) {
+      soundManager.play('build', 0.5);
+      this.effectsRenderer.spawnConstructionBurst(res.vessel.x, res.vessel.y);
+      this.setStatus(kind === 'warship' ? '⛵ Commissioned Warship!' : '⛴️ Commissioned Ferry Ship!');
+    } else {
+      soundManager.play('error', 0.45);
+      this.setStatus(res.reason ?? 'Cannot commission vessel');
     }
     this.pushSnapshot();
   }

@@ -18,6 +18,7 @@ import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
 import { BuildingType, ResourceType } from '../economy/types';
 import { MineralVein } from '../game/GeologistSystem';
+import { NavalVessel } from '../game/NavalFleet';
 import { Terrain } from '../game/types';
 
 interface ShipVisual {
@@ -31,12 +32,18 @@ interface ShipVisual {
 
 export class ShipRenderer {
   private ships = new Map<number, ShipVisual>();
+  private fleetMeshes = new Map<number, TransformNode>();
   private signs = new Map<string, TransformNode>();
   private disposables: Array<{ dispose(): void }> = [];
 
   constructor(private scene: Scene, private map: GameMap) {}
 
-  sync(buildings: BuildingData[], discoveredVeins: MineralVein[], timeSec: number): void {
+  sync(
+    buildings: BuildingData[],
+    discoveredVeins: MineralVein[],
+    timeSec: number,
+    navalVessels: readonly NavalVessel[] = [],
+  ): void {
     // 1. Sync Cargo Ships for completed Shipyards & Landing Docks
     const activeDocks = new Set<number>();
     for (const b of buildings) {
@@ -72,12 +79,100 @@ export class ShipRenderer {
       }
     }
 
+    // 1b. Sync commissioned Warships & Ferry Ships from NavalFleet
+    const activeFleet = new Set<number>();
+    for (const v of navalVessels) {
+      if (v.hp <= 0) continue;
+      activeFleet.add(v.id);
+      let node = this.fleetMeshes.get(v.id);
+      if (!node) {
+        node = this.createFleetVessel(v);
+        this.fleetMeshes.set(v.id, node);
+      }
+      node.position.set(v.x, -0.16 + Math.sin(timeSec * 2.8 + v.id) * 0.05, v.y);
+      const dx = v.targetX - v.x;
+      const dy = v.targetY - v.y;
+      if (Math.hypot(dx, dy) > 0.1) {
+        node.rotation.y = Math.atan2(dx, dy);
+      }
+      node.rotation.z = Math.sin(timeSec * 2.2 + v.id) * 0.05;
+    }
+    for (const [id, node] of this.fleetMeshes) {
+      if (!activeFleet.has(id)) {
+        node.dispose();
+        this.fleetMeshes.delete(id);
+      }
+    }
+
     // 2. Sync Geologist Mineral Signposts on mountain tiles
     for (const v of discoveredVeins) {
       const key = `${v.x},${v.y}`;
       if (this.signs.has(key)) continue;
       this.signs.set(key, this.createMineralSign(v));
     }
+  }
+
+  private createFleetVessel(v: NavalVessel): TransformNode {
+    const root = new TransformNode(`naval-${v.kind}-${v.id}`, this.scene);
+    const isWar = v.kind === 'warship';
+    const hullMat = new StandardMaterial(`naval-hull-${v.id}`, this.scene);
+    hullMat.diffuseColor = isWar ? new Color3(0.30, 0.18, 0.10) : new Color3(0.46, 0.30, 0.15);
+    hullMat.specularColor = Color3.Black();
+
+    const sailMat = new StandardMaterial(`naval-sail-${v.id}`, this.scene);
+    sailMat.diffuseColor = isWar ? new Color3(0.76, 0.14, 0.14) : new Color3(0.20, 0.48, 0.85);
+    sailMat.specularColor = Color3.Black();
+    sailMat.backFaceCulling = false;
+
+    const hull = MeshBuilder.CreateBox(
+      `naval-hull-m-${v.id}`,
+      { width: isWar ? 0.88 : 1.05, height: 0.38, depth: isWar ? 2.1 : 1.85 },
+      this.scene,
+    );
+    hull.position.y = 0.18;
+    hull.material = hullMat;
+    hull.isPickable = false;
+    hull.parent = root;
+
+    const mast = MeshBuilder.CreateCylinder(
+      `naval-mast-${v.id}`,
+      { diameter: 0.09, height: isWar ? 1.75 : 1.35, tessellation: 6 },
+      this.scene,
+    );
+    mast.position.y = isWar ? 1.02 : 0.82;
+    mast.material = hullMat;
+    mast.isPickable = false;
+    mast.parent = root;
+
+    const sail = MeshBuilder.CreatePlane(
+      `naval-sail-m-${v.id}`,
+      { width: isWar ? 1.15 : 0.85, height: isWar ? 0.95 : 0.65 },
+      this.scene,
+    );
+    sail.position.set(0, isWar ? 1.15 : 0.95, 0.08);
+    sail.material = sailMat;
+    sail.isPickable = false;
+    sail.parent = root;
+
+    if (isWar) {
+      // Brass deck cannon barrel
+      const cannonMat = new StandardMaterial(`naval-cannon-${v.id}`, this.scene);
+      cannonMat.diffuseColor = new Color3(0.24, 0.24, 0.28);
+      const cannon = MeshBuilder.CreateCylinder(
+        `naval-gun-${v.id}`,
+        { diameter: 0.14, height: 0.65, tessellation: 6 },
+        this.scene,
+      );
+      cannon.rotation.x = Math.PI / 2;
+      cannon.position.set(0, 0.46, 0.72);
+      cannon.material = cannonMat;
+      cannon.isPickable = false;
+      cannon.parent = root;
+      this.disposables.push(cannonMat);
+    }
+
+    this.disposables.push(hullMat, sailMat);
+    return root;
   }
 
   private findNearestWater(bx: number, by: number): { x: number; z: number } {

@@ -22,6 +22,8 @@ import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem } from './GeologistSystem';
 import { AlertInbox } from './AlertInbox';
 import { DarkBlightSystem, isDarkBlightBuilding } from './DarkBlightSystem';
+import { NavalFleet } from './NavalFleet';
+import { tickDonkeyCarts } from './MilitaryWarfare';
 import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
@@ -48,6 +50,7 @@ export class GameLoop {
   geologist: GeologistSystem;
   alertInbox: AlertInbox;
   darkBlight: DarkBlightSystem;
+  navalFleet: NavalFleet;
 
   private prevBuildingHp = new Map<number, number>();
   private completedBuildingIds = new Set<number>();
@@ -91,6 +94,7 @@ export class GameLoop {
     this.geologist = new GeologistSystem(map);
     this.alertInbox = new AlertInbox();
     this.darkBlight = new DarkBlightSystem(map.width, map.height);
+    this.navalFleet = new NavalFleet();
   }
 
   update(dt: number): void {
@@ -188,9 +192,13 @@ export class GameLoop {
     this.combatAI.tick();
     this.enemyAI.tick();
 
-    // Autonomous Pioneer border expansion, Geologist mountain ore surveying, Dark Blight & Residences
+    // Autonomous Pioneer border expansion, Geologist surveying, Dark Blight, Donkey Carts & Naval Fleet
     this.tickDarkBlight();
     this.tickAutonomousSpecialists();
+    if (this.state.ticks % 10 === 0) {
+      tickDonkeyCarts(this.unitManager.getAliveUnits(), this.economy, this.map, this.unitManager);
+    }
+    this.navalFleet.tick(this.map, this.economy, this.unitManager.getAliveUnits());
     this.tickResidences();
     this.tickSettlementAlerts();
 

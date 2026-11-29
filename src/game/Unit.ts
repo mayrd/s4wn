@@ -101,6 +101,33 @@ const UNIT_STATS: Record<UnitKind, UnitStats> = {
     canWork: false,
     canFight: true,
   },
+  [UnitKind.SquadLeader]: {
+    maxHp: 210,
+    speed: 0.85,
+    attackDamage: 30,
+    attackRange: 1.2,
+    attackInterval: 55,
+    canWork: false,
+    canFight: true,
+  },
+  [UnitKind.WarMachine]: {
+    maxHp: 260,
+    speed: 0.55,
+    attackDamage: 55,
+    attackRange: 7.5,
+    attackInterval: 80,
+    canWork: false,
+    canFight: true,
+  },
+  [UnitKind.DonkeyCart]: {
+    maxHp: 120,
+    speed: 1.15,
+    attackDamage: 0,
+    attackRange: 0,
+    attackInterval: 0,
+    canWork: true,
+    canFight: false,
+  },
 };
 
 export class Unit {
@@ -168,7 +195,7 @@ export class Unit {
   }
 
   getMaxHp(): number {
-    return UNIT_STATS[this.kind].maxHp;
+    return UNIT_STATS[this.kind].maxHp + this.rank * 35;
   }
 
   getSpeed(): number {

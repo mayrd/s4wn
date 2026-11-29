@@ -217,6 +217,8 @@ export interface GameCommands {
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
   recruitUnit: (kind: UnitKind) => void;
+  promoteSelectedUnits: () => void;
+  commissionVessel: (buildingIndex: number, kind: 'warship' | 'ferry') => void;
   castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
   demolishBuilding: (buildingIndex: number) => void;

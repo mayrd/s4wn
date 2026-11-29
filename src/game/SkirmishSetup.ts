@@ -254,6 +254,24 @@ export function recruitPlayerUnit(
       return { ok: false, reason: 'Requires 1 Weapon (build Weaponsmith)' };
     }
     eco.resources[ResourceType.Weapons] -= 1;
+  } else if (kind === UnitKind.SquadLeader) {
+    if ((eco.resources[ResourceType.Gold] ?? 0) < 1 || (eco.resources[ResourceType.Weapons] ?? 0) < 1) {
+      return { ok: false, reason: 'Requires 1 Gold & 1 Weapon' };
+    }
+    eco.resources[ResourceType.Gold] -= 1;
+    eco.resources[ResourceType.Weapons] -= 1;
+  } else if (kind === UnitKind.WarMachine) {
+    if ((eco.resources[ResourceType.Planks] ?? 0) < 3 || (eco.resources[ResourceType.IronIngots] ?? 0) < 2) {
+      return { ok: false, reason: 'Requires 3 Planks & 2 Iron Ingots' };
+    }
+    eco.resources[ResourceType.Planks] -= 3;
+    eco.resources[ResourceType.IronIngots] -= 2;
+  } else if (kind === UnitKind.DonkeyCart) {
+    if ((eco.resources[ResourceType.Planks] ?? 0) < 2 || (eco.resources[ResourceType.Tools] ?? 0) < 1) {
+      return { ok: false, reason: 'Requires 2 Planks & 1 Tool' };
+    }
+    eco.resources[ResourceType.Planks] -= 2;
+    eco.resources[ResourceType.Tools] -= 1;
   } else if (kind === UnitKind.Geologist) {
     if ((eco.resources[ResourceType.Tools] ?? 0) < 1) {
       return { ok: false, reason: 'Requires 1 Tool (build Toolsmith)' };
