@@ -179,6 +179,11 @@ export interface GameCommands {
     scenario?: import('../game/ScenarioPresets').ScenarioId,
   ) => void;
   startCampaignMission: (missionId: string) => void;
+  startMultiplayerMatch: (session: {
+    client: import('../core/MultiplayerNetcode').MultiplayerClient;
+    room: import('../core/MultiplayerNetcode').RoomStatePayload;
+    playerId: 1 | 2;
+  }) => void;
   startCustomMap: (mapJson: string, nation?: PlayableNation) => void;
   startTutorial: () => void;
   loadSavedGame: () => void;

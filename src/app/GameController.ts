@@ -63,6 +63,12 @@ import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/Buil
 import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
+import {
+  computeStateChecksum,
+  LockstepCoordinator,
+  MultiplayerClient,
+  RoomStatePayload,
+} from '../core/MultiplayerNetcode';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
@@ -138,6 +144,10 @@ export class GameController {
   private rallyPoint: { x: number; z: number } | null = null;
   private resourceHistory: Record<number, number[]> = {};
   private campaignMissionId: string | null = null;
+  private mpClient: MultiplayerClient | null = null;
+  private mpCoordinator: LockstepCoordinator | null = null;
+  private mpRoom: RoomStatePayload | null = null;
+  private mpLastDesyncCount = 0;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
   private onFirstGesture: () => void;
@@ -153,10 +163,28 @@ export class GameController {
     scenario: ScenarioId = 'standard',
     customMap?: CustomMapPayload,
     campaignMissionId?: string,
+    mpSession?: { client: MultiplayerClient; room: RoomStatePayload; playerId: 1 | 2 },
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
     this.campaignMissionId = campaignMissionId ?? null;
+    if (mpSession) {
+      this.mpClient = mpSession.client;
+      this.mpRoom = mpSession.room;
+      this.mpCoordinator = new LockstepCoordinator(mpSession.playerId, 2);
+      this.mpClient.setHandlers({
+        onRemoteTurn: (tick, _playerId, commands, checksum) => {
+          this.mpCoordinator?.receiveRemoteTurn(tick, commands, checksum);
+        },
+        onChat: (from, text) => {
+          this.setStatus(`💬 P${from}: ${text}`);
+        },
+        onError: (msg) => this.setStatus(`🌐 ${msg}`),
+      });
+      this.setStatus(
+        `🌐 Room ${this.mpRoom.roomCode} (${this.mpRoom.mode === 'coop' ? '2P Co-op' : '1v1 PvP'} · P${mpSession.playerId})`,
+      );
+    }
     this.replayLog = new ReplayLog(this.playerNation, mapSize, theme);
     this.playbackReplay = playbackReplay ?? null;
     this.tutorial = new TutorialTracker(mode === 'tutorial');
@@ -359,6 +387,47 @@ export class GameController {
           this.effectsRenderer.spawnBlightPuff(ev.x, ev.y);
         }
         this.gameLoop.darkBlight.recentSpreads = [];
+      }
+      if (this.mpClient && this.mpCoordinator) {
+        const tick = this.gameLoop.state.ticks;
+        const checksum =
+          tick % 50 === 0
+            ? computeStateChecksum({
+                ticks: tick,
+                resources: this.gameLoop.economy.resources,
+                buildings: this.gameLoop.economy.buildings,
+                units: this.gameLoop.unitManager.units,
+                blightedCount: this.gameLoop.darkBlight.blightedCount,
+              })
+            : undefined;
+        this.mpClient.send(this.mpCoordinator.flushLocalTurn(tick, checksum));
+        const scheduled = this.mpCoordinator.drainCommandsForTick(tick);
+        for (const cmd of scheduled) {
+          if (cmd.playerId === this.mpCoordinator.localPlayerId) continue;
+          const p = cmd.payload as Record<string, number>;
+          if (cmd.type === 'build_road') {
+            this.gameLoop.roadNetwork.buildStoneRoad(p.x, p.y, this.gameLoop.map, cmd.playerId);
+            this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
+          } else if (cmd.type === 'geologist_survey') {
+            this.gameLoop.geologist.surveyAround(p.x, p.y, 14);
+          }
+        }
+        if (this.mpCoordinator.desyncs.length > this.mpLastDesyncCount) {
+          const latest = this.mpCoordinator.desyncs[this.mpCoordinator.desyncs.length - 1];
+          this.mpLastDesyncCount = this.mpCoordinator.desyncs.length;
+          this.gameLoop.alertInbox.push(
+            {
+              category: 'warfare',
+              title: `Multiplayer desync @ tick ${latest.tick}`,
+              detail: `Local ${latest.localHash} ≠ Remote ${latest.remoteHash}`,
+              x: this.startCamX,
+              y: this.startCamZ,
+              tick,
+              dedupeKey: `mp-desync:${latest.tick}`,
+            },
+            100,
+          );
+        }
       }
       this.territoryRenderer.refresh();
       this.fogRenderer.refresh();
@@ -1542,6 +1611,10 @@ export class GameController {
 
   dispose(): void {
     this.disposed = true;
+    this.mpClient?.disconnect();
+    this.mpClient = null;
+    this.mpCoordinator = null;
+    this.mpRoom = null;
     this.workAreaFlag?.dispose();
     this.weatherRenderer?.dispose();
     window.removeEventListener('resize', this.onResize);

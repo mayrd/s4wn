@@ -4,11 +4,11 @@ All 6 original post-PR #130 milestones (100% EN/DE/FR/ES i18n, dedicated special
 
 ---
 
-## Grand Expansion Tracks (In Progress)
+## Grand Expansion Tracks (✅ Complete)
 
-1. **Polish & Hygiene:** Full EN/DE/FR/ES coverage for AlertInbox & Target Stock Caps + SwiftShader `'low'`-tier terrain shader fast-path (`uLowQuality`).
-2. **Dark Tribe Blight & Gardener Purification:** Spreading Dark Land blight, Mushroom Farms & Dark Shaman corruption, Gardener land restoration, terrain blight rendering & effects.
-3. **Late-Game Military, Siege & Naval Warfare + Donkey Carts:** Level 1–3 soldier promotion + Squad Leaders, Faction War Machines (Catapult/Ram/Cannon/Ballista), Warships & Ferry Ships, and bulk Donkey Cart road logistics.
-4. **Living Construction, Ware-Flow Overlay & Production Chain Encyclopedia:** Multi-stage 3D construction scaffolding (foundation → timber framing → rising walls → complete), toggleable 3D Ware-Flow lines, and in-game Production Chain Encyclopedia (`EconomyPanel` Tab 3).
-5. **2-Player Online Multiplayer / Co-op Skirmish:** Deterministic lockstep command sync, checksum desync detector, lightweight WebSocket room-code relay server (`scripts/mp-relay.mjs`), and Multiplayer Lobby UI.
+1. ✅ **Polish & Hygiene:** Full EN/DE/FR/ES coverage for AlertInbox & Target Stock Caps + SwiftShader `'low'`-tier terrain shader fast-path (`uLowQuality`).
+2. ✅ **Dark Tribe Blight & Gardener Purification:** Spreading Dark Land blight (`splatB.a`), Mushroom Farms & Dark Shaman corruption, Gardener autonomous land restoration, build blocking & effects.
+3. ✅ **Late-Game Military, Siege & Naval Warfare + Donkey Carts:** Level 1–3 soldier promotion + Squad Leaders (+20% aura), Faction War Machines (2.2× building siege), commissioned 3D Warships & Ferry Ships, and bulk Donkey Cart road logistics.
+4. ✅ **Living Construction, Ware-Flow Overlay & Production Chain Encyclopedia:** 4-stage progressive medieval construction scaffolding, toggleable 3D Ware-Flow arcs (`TopBar` toggle), and interactive Production Chain Encyclopedia (`EconomyPanel` Tab 3).
+5. ✅ **2-Player Online Multiplayer / Co-op Skirmish:** Deterministic lockstep command sync, FNV-1a checksum desync detector, zero-dependency RFC 6455 room-code WebSocket relay (`scripts/mp-relay.mjs`), and Multiplayer Lobby UI.
 
