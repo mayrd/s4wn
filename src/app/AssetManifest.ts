@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v6';
+export const ASSET_VERSION = 'detailed-v7';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -293,7 +293,34 @@ export const REQUIRED_ASSETS = {
       woodcutter: ['/models/dark/buildings/woodcutter.glb', '/models/dark/buildings/woodcutter_v2.glb'],
     },
   },
+  specialists: {
+    geologist: '/models/specialists/geologist.glb',
+    thief: '/models/specialists/thief.glb',
+    gardener: '/models/specialists/gardener.glb',
+  },
 } as const;
+
+export interface SpecialistCatalogEntry {
+  id: string;
+  key: keyof typeof REQUIRED_ASSETS.specialists;
+  label: string;
+  url: string;
+}
+
+const SPECIALIST_LABELS: Record<keyof typeof REQUIRED_ASSETS.specialists, string> = {
+  geologist: 'Geologist (Ore Prospector)',
+  thief: 'Thief (Hooded Scout)',
+  gardener: 'Gardener (Land Reclaimer)',
+};
+
+export const SPECIALIST_MODEL_CATALOG: SpecialistCatalogEntry[] = (
+  Object.entries(REQUIRED_ASSETS.specialists) as Array<[keyof typeof REQUIRED_ASSETS.specialists, string]>
+).map(([key, url]) => ({
+  id: `specialist-${key}`,
+  key,
+  label: SPECIALIST_LABELS[key],
+  url,
+}));
 
 export interface NatureCatalogEntry {
   id: string;

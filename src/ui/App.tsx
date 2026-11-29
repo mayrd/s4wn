@@ -39,6 +39,7 @@ export function App({ store }: AppProps) {
         <PauseModal
           slots={snap.saveSlots}
           quality={snap.quality}
+          dayDuskCycle={snap.dayDuskCycle}
           sfxVolume={snap.sfxVolume}
           ambienceVolume={snap.ambienceVolume}
           musicVolume={snap.musicVolume}

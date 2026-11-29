@@ -49,10 +49,12 @@ import { RoadRenderer } from '../rendering/RoadRenderer';
 import { ShipRenderer } from '../rendering/ShipRenderer';
 import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
 import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
+import { WeatherRenderer } from '../rendering/WeatherRenderer';
 import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
+import { markCampaignMissionComplete } from '../game/CampaignMissions';
 import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
@@ -125,6 +127,11 @@ export class GameController {
   private minimapRgba: Uint8ClampedArray | null = null;
   private lastMinimapTick = -100;
   private workAreaFlag: TransformNode | null = null;
+  private weatherRenderer!: WeatherRenderer;
+  private dayDuskCycle = false;
+  private rallyPoint: { x: number; z: number } | null = null;
+  private resourceHistory: Record<number, number[]> = {};
+  private campaignMissionId: string | null = null;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
   private onFirstGesture: () => void;
@@ -139,9 +146,11 @@ export class GameController {
     playbackReplay?: ReplayLog,
     scenario: ScenarioId = 'standard',
     customMap?: CustomMapPayload,
+    campaignMissionId?: string,
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
+    this.campaignMissionId = campaignMissionId ?? null;
     this.replayLog = new ReplayLog(this.playerNation, mapSize, theme);
     this.playbackReplay = playbackReplay ?? null;
     this.tutorial = new TutorialTracker(mode === 'tutorial');
@@ -243,6 +252,9 @@ export class GameController {
     this.roadRenderer = new RoadRenderer(this.scene, map);
     this.roadRenderer.build(this.gameLoop.roadNetwork);
     this.shipRenderer = new ShipRenderer(this.scene, map);
+    this.weatherRenderer = new WeatherRenderer(this.scene, map.width, map.height);
+    this.weatherRenderer.setEnabled(this.postFx.getTier() !== 'low');
+    this.weatherRenderer.applyTheme(this.themeId);
 
     // Preload the 2 active nations', 19 shared 3D resources, and 5 sculpted nature .glb prefabs asynchronously
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
@@ -277,6 +289,12 @@ export class GameController {
         onStatus: (msg) => this.setStatus(msg),
         onOrderPulse: (x, z, isAttack) => this.effectsRenderer.spawnOrderPulse(x, z, isAttack),
         onEditorClick: (x, y) => this.handleEditorPaint(x, y),
+        onSetRallyPoint: (_bIdx, x, z) => {
+          this.rallyPoint = { x, z };
+          this.updateWorkAreaFlag({ x, z });
+          this.setStatus(`⚑ Barracks Rally Point set to (${x}, ${z})`);
+          this.pushSnapshot();
+        },
         onTogglePause: () => this.togglePause(),
         onToggleDebug: () => this.toggleDebug(),
       },
@@ -523,6 +541,15 @@ export class GameController {
       if (this.statusTimer <= 0) this.statusMessage = null;
     }
 
+    const camTarget = this.cameraController.getTargetXZ();
+    this.weatherRenderer.update(dt, camTarget.x, camTarget.z);
+    if (this.dayDuskCycle) {
+      const dusk = 0.5 - 0.5 * Math.cos(this.elapsedSec * 0.08);
+      this.sunLight.intensity = 0.94 - dusk * 0.42;
+      this.hemiLight.intensity = 0.78 - dusk * 0.34;
+      this.sunLight.direction.set(-0.45 - dusk * 0.35, -0.85 + dusk * 0.48, -0.35);
+    }
+
     this.uiSyncAccum += dt;
     if (this.uiSyncAccum >= 0.15) {
       this.uiSyncAccum = 0;
@@ -534,6 +561,15 @@ export class GameController {
 
   // ── Command Handlers (invoked by Preact UI via GameStore) ──────────
 
+  toggleDayDusk(): void {
+    this.dayDuskCycle = !this.dayDuskCycle;
+    if (!this.dayDuskCycle) {
+      this.applyTheme(this.themeId);
+    }
+    this.setStatus(this.dayDuskCycle ? '🌅 Day/Dusk cycle enabled' : '☀️ Static daylight restored');
+    this.pushSnapshot();
+  }
+
   setPlacingBuilding(kind: BuildingType | null): void {
     this.inputController.setPlacingBuilding(kind);
   }
@@ -542,6 +578,13 @@ export class GameController {
     const res = recruitPlayerUnit(this.gameLoop, kind);
     if (res.ok) {
       this.recruitedCount++;
+      if (
+        res.unitId !== undefined &&
+        this.rallyPoint &&
+        (kind === UnitKind.Swordsman || kind === UnitKind.Bowman)
+      ) {
+        this.gameLoop.unitManager.moveUnitTo(res.unitId, this.rallyPoint.x, this.rallyPoint.z, this.gameLoop.map);
+      }
       soundManager.play('select', 0.45);
       this.setStatus(`Recruited ${UnitKind[kind]}`);
     } else {
@@ -1184,7 +1227,46 @@ export class GameController {
     if (!this.outcomeAnnounced && outcome !== 'playing') {
       this.outcomeAnnounced = true;
       soundManager.play(outcome === 'victory' ? 'win' : 'lose', 0.6);
+      if (outcome === 'victory' && this.campaignMissionId) {
+        markCampaignMissionComplete(this.campaignMissionId);
+      }
     }
+
+    // Sample rolling production history every ~50 ticks (last 24 points)
+    const trackedRes = [
+      ResourceType.Wood,
+      ResourceType.Planks,
+      ResourceType.Stone,
+      ResourceType.Bread,
+      ResourceType.IronIngots,
+      ResourceType.Gold,
+      ResourceType.Weapons,
+    ];
+    if (this.gameLoop.state.ticks % 50 === 0 || Object.keys(this.resourceHistory).length === 0) {
+      for (const rt of trackedRes) {
+        const arr = this.resourceHistory[rt] ?? [];
+        arr.push(resCopy[rt] ?? 0);
+        if (arr.length > 24) arr.shift();
+        this.resourceHistory[rt] = arr;
+      }
+    }
+
+    const buildingOverview = eco.buildings
+      .filter((b) => b.ownerId === PLAYER_ID && b.hp > 0)
+      .map((b) => {
+        const isComp = b.constructionProgress >= 1.0;
+        const pile = eco.logistics.getStackCountAt(b.x, b.y);
+        const status: 'working' | 'full' | 'paused' | 'no_worker' | 'building' = !isComp
+          ? 'building'
+          : !b.isActive
+            ? 'paused'
+            : pile >= 8 && buildingOutputs(b.kind).length > 0
+              ? 'full'
+              : requiresSettler(b.kind) && b.assignedSettlers.length === 0
+                ? 'no_worker'
+                : 'working';
+        return { index: b.index, kind: b.kind, x: b.x, y: b.y, status };
+      });
 
     this.debugState = {
       ...this.debugState,
@@ -1197,6 +1279,7 @@ export class GameController {
       nation: this.playerNation,
       theme: this.themeId,
       quality: this.postFx.getTier(),
+      dayDuskCycle: this.dayDuskCycle,
       muted: soundManager.muted,
       sfxVolume: soundManager.sfxVolume,
       ambienceVolume: soundManager.ambienceVolume,
@@ -1206,6 +1289,8 @@ export class GameController {
       economyPanelOpen: this.economyPanelOpen,
       roadMode: this.roadMode,
       distributionRules: this.gameLoop.distribution.getRules(),
+      buildingOverview,
+      resourceHistory: { ...this.resourceHistory },
       saveSlots: SaveManager.listSlots(),
       editor: this.editorState,
       isPaused: this.gameLoop.state.isPaused,
@@ -1216,6 +1301,7 @@ export class GameController {
       maxMana: this.magic.maxMana,
       resources: resCopy,
       storageCapacity: eco.storageCapacity,
+      combatStrength: eco.combatStrength,
       population: playerUnits.length,
       housingCap: this.gameLoop.getHousingCap(PLAYER_ID),
       militaryCount: playerUnits.filter(u => u.canFight()).length,
@@ -1321,6 +1407,7 @@ export class GameController {
   dispose(): void {
     this.disposed = true;
     this.workAreaFlag?.dispose();
+    this.weatherRenderer?.dispose();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('pointerdown', this.onFirstGesture);

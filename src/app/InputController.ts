@@ -17,6 +17,7 @@ import { PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { SelectionBox } from './GameStore';
 import { soundManager } from '../audio/SoundManager';
+import { computeFormationOffsets } from '../game/FormationMath';
 
 export interface InputCallbacks {
   onSelectionChanged: (unitIds: Set<number>, buildingIndex: number | null) => void;
@@ -26,6 +27,7 @@ export interface InputCallbacks {
   onStatus: (msg: string) => void;
   onOrderPulse?: (x: number, z: number, isAttack: boolean) => void;
   onEditorClick?: (x: number, y: number) => boolean;
+  onSetRallyPoint?: (buildingIndex: number, x: number, z: number) => void;
   onTogglePause: () => void;
   onToggleDebug: () => void;
 }
@@ -266,6 +268,19 @@ export class InputController {
     const meta = pick?.hit && pick.pickedMesh ? (pick.pickedMesh.metadata as { entityType?: string; entityId?: number } | undefined) : undefined;
     const ids = Array.from(this.selectedUnitIds);
 
+    // 0. If a Barracks is selected and no units selected, right-click sets its Rally Point
+    if (ids.length === 0 && this.selectedBuildingIndex !== null) {
+      const b = this.gameLoop.economy.getBuilding(this.selectedBuildingIndex);
+      if (b && b.ownerId === PLAYER_ID && (b.kind === BuildingType.Barracks || b.kind === BuildingType.Castle)) {
+        const tile = this.pickTerrainTile(px, py);
+        if (tile) {
+          this.callbacks.onSetRallyPoint?.(b.index, tile.x, tile.y);
+          this.callbacks.onOrderPulse?.(tile.x, tile.y, false);
+        }
+        return;
+      }
+    }
+
     // 1. Right-click on enemy unit -> attack
     if (meta?.entityType === 'unit' && typeof meta.entityId === 'number') {
       const target = this.gameLoop.unitManager.getUnit(meta.entityId);
@@ -298,19 +313,25 @@ export class InputController {
       }
     }
 
-    // 3. Right-click on terrain -> move with slight formation spread
+    // 3. Right-click on terrain -> move with clean military formation spread
     const tile = this.pickTerrainTile(px, py);
     if (!tile) return;
     let moved = 0;
-    const cols = Math.ceil(Math.sqrt(ids.length));
+    const pts = computeFormationOffsets(
+      ids.length,
+      tile.x,
+      tile.y,
+      this.gameLoop.map.width,
+      this.gameLoop.map.height,
+    );
     for (let i = 0; i < ids.length; i++) {
-      const ox = (i % cols) - Math.floor(cols / 2);
-      const oz = Math.floor(i / cols) - Math.floor(cols / 2);
-      const tx = Math.max(1, Math.min(this.gameLoop.map.width - 2, tile.x + ox));
-      const tz = Math.max(1, Math.min(this.gameLoop.map.height - 2, tile.y + oz));
+      const pt = pts[i];
       const u = this.gameLoop.unitManager.getUnit(ids[i]);
-      if (u) u.attackTargetId = null;
-      if (this.gameLoop.unitManager.moveUnitTo(ids[i], tx, tz, this.gameLoop.map)) {
+      if (u) {
+        u.attackTargetId = null;
+        u.isExpandingBorder = false;
+      }
+      if (this.gameLoop.unitManager.moveUnitTo(ids[i], pt.x, pt.y, this.gameLoop.map)) {
         moved++;
       }
     }

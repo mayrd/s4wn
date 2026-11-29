@@ -159,6 +159,40 @@ def build_articulated_unit(nation, kind, mats):
         attach_part(gen.add_cylinder("spade_shaft", 0.024, 0.024, 0.78, (0, -0.06, -0.26), wood, segs=8, rot=(0.25, 0, 0)), j_arm_r)
         attach_part(gen.add_box("spade_blade", (0.15, 0.025, 0.18), (0, -0.16, 0.12), metal, rot=(0.25, 0, 0), bevel=0.01), j_arm_r)
 
+    elif kind == "geologist":
+        # Miner's brass-rimmed helmet with glowing lamp + heavy ore satchel + prospecting hammer
+        helm_brass = gen.get_color_mat("geo_brass", (0.76, 0.56, 0.16, 1.0), roughness=0.35, metallic=0.65)
+        lamp_glow = gen.get_color_mat("geo_lamp", (1.0, 0.88, 0.42, 1.0), roughness=0.2, emission=(1.0, 0.82, 0.30, 1.0), emission_strength=2.2)
+        attach_part(gen.add_sphere("geo_helm", 0.195, (0, 0.01, 0.21), helm_brass, segs=14, rings=8, scale=(1.02, 1.06, 0.78)), j_head)
+        attach_part(gen.add_cylinder("geo_brim", 0.23, 0.23, 0.03, (0, -0.02, 0.20), leather, segs=14), j_head)
+        attach_part(gen.add_sphere("geo_lamp", 0.048, (0, -0.19, 0.25), lamp_glow, segs=10, rings=6), j_head)
+        attach_part(gen.add_box("ore_pack", (0.28, 0.18, 0.30), (0, 0.21, 0.20), leather, bevel=0.04), j_torso)
+        attach_part(gen.add_sphere("ore_nugget", 0.075, (0.04, 0.26, 0.36), helm_brass, segs=8, rings=6), j_torso)
+        attach_part(gen.add_cylinder("hammer_shaft", 0.022, 0.022, 0.58, (0, -0.08, -0.24), wood, segs=8, rot=(0.45, 0, 0)), j_arm_r)
+        attach_part(gen.add_box("hammer_head", (0.22, 0.08, 0.09), (0, -0.22, -0.02), metal, rot=(0.45, 0, 0), bevel=0.015), j_arm_r)
+
+    elif kind == "thief":
+        # Dark hooded cloak, shadow mask, bulging loot sack & belt dagger
+        cloak_dark = gen.get_color_mat("thief_cloak", (0.10, 0.11, 0.16, 1.0), roughness=0.88)
+        attach_part(gen.add_sphere("thief_hood", 0.215, (0, 0.03, 0.19), cloak_dark, segs=14, rings=10, scale=(1.04, 1.15, 1.02)), j_head)
+        attach_part(gen.add_box("thief_mask", (0.18, 0.05, 0.07), (0, -0.165, 0.10), cloak_dark, bevel=0.01), j_head)
+        attach_part(gen.add_box("thief_cape", (0.38, 0.05, 0.50), (0, 0.21, 0.12), cloak_dark, rot=(0.16, 0, 0), bevel=0.02), j_torso)
+        attach_part(gen.add_sphere("loot_sack", 0.17, (0.06, 0.27, 0.22), leather, segs=10, rings=8, scale=(1.0, 0.9, 1.25)), j_torso)
+        attach_part(gen.add_box("dagger_blade", (0.03, 0.015, 0.26), (0, -0.18, -0.26), metal, rot=(-1.1, 0, 0), bevel=0.005), j_arm_r)
+
+    elif kind == "gardener":
+        # Sunlit straw hat with flower band, emerald apron & garden spade
+        straw = gen.get_color_mat("straw_hat", (0.86, 0.74, 0.36, 1.0), roughness=0.92)
+        emerald = gen.get_color_mat("garden_green", (0.16, 0.56, 0.22, 1.0), roughness=0.82)
+        blossom = gen.get_color_mat("hat_blossom", (0.94, 0.32, 0.38, 1.0), roughness=0.72)
+        attach_part(gen.add_cylinder("straw_brim", 0.29, 0.29, 0.028, (0, 0, 0.24), straw, segs=16), j_head)
+        attach_part(gen.add_cylinder("straw_crown", 0.16, 0.13, 0.13, (0, 0, 0.31), straw, segs=12), j_head)
+        attach_part(gen.add_cylinder("straw_band", 0.165, 0.165, 0.032, (0, 0, 0.265), emerald, segs=12), j_head)
+        attach_part(gen.add_sphere("hat_flower", 0.045, (0.16, -0.05, 0.28), blossom, segs=8, rings=6), j_head)
+        attach_part(gen.add_box("garden_apron", (0.24, 0.05, 0.34), (0, -0.20, 0.14), emerald, bevel=0.01), j_torso)
+        attach_part(gen.add_cylinder("gspade_shaft", 0.022, 0.022, 0.76, (0, -0.06, -0.25), wood, segs=8, rot=(0.24, 0, 0)), j_arm_r)
+        attach_part(gen.add_box("gspade_blade", (0.14, 0.025, 0.17), (0, -0.15, 0.12), metal, rot=(0.24, 0, 0), bevel=0.01), j_arm_r)
+
     else:
         # Charming medieval Settler / Carrier: soft cloth beret/cap + hair fringe + leather messenger satchel
         attach_part(gen.add_sphere("hair_back", 0.175, (0, 0.04, 0.16), hair, segs=12, rings=8, scale=(1.02, 0.95, 0.92)), j_head)
@@ -167,19 +201,37 @@ def build_articulated_unit(nation, kind, mats):
 
 
 def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    specialists_only = "--specialists-only" in argv
     total = 0
     max_kb = 0.0
-    for nation in gen.NATION_THEMES.keys():
-        for kind in gen.UNITS:
-            gen.reset_scene()
-            mats = gen.make_nation_mats(nation)
-            build_articulated_unit(nation, kind, mats)
-            out = os.path.join(MODELS_DIR, nation, "units", f"{kind}.glb")
-            gen.export_glb(out)
-            kb = os.path.getsize(out) / 1024.0
-            max_kb = max(max_kb, kb)
-            total += 1
-        print(f"[Blender Units] Generated {nation}: 4 articulated units (max={max_kb:.1f} KB)")
+
+    if not specialists_only:
+        for nation in gen.NATION_THEMES.keys():
+            for kind in gen.UNITS:
+                gen.reset_scene()
+                mats = gen.make_nation_mats(nation)
+                build_articulated_unit(nation, kind, mats)
+                out = os.path.join(MODELS_DIR, nation, "units", f"{kind}.glb")
+                gen.export_glb(out)
+                kb = os.path.getsize(out) / 1024.0
+                max_kb = max(max_kb, kb)
+                total += 1
+            print(f"[Blender Units] Generated {nation}: 4 articulated units (max={max_kb:.1f} KB)")
+
+    spec_dir = os.path.join(MODELS_DIR, "specialists")
+    os.makedirs(spec_dir, exist_ok=True)
+    for sk in ("geologist", "thief", "gardener"):
+        gen.reset_scene()
+        mats = gen.make_nation_mats("romans")
+        build_articulated_unit("romans", sk, mats)
+        out = os.path.join(spec_dir, f"{sk}.glb")
+        gen.export_glb(out)
+        kb = os.path.getsize(out) / 1024.0
+        max_kb = max(max_kb, kb)
+        total += 1
+        print(f"[Blender Specialists] Generated {sk}.glb ({kb:.1f} KB)")
+
     print(f"\n✅ Generated {total} articulated Settlers-style units (max={max_kb:.1f} KB)")
 
 

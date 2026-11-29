@@ -115,11 +115,20 @@ export interface DebugSnapshot {
   hoverTile: { x: number; y: number; terrain: string; owner: number; elev: number } | null;
 }
 
+export interface BuildingOverviewEntry {
+  index: number;
+  kind: BuildingType;
+  x: number;
+  y: number;
+  status: 'working' | 'full' | 'paused' | 'no_worker' | 'building';
+}
+
 export interface GameSnapshot {
   screen: ScreenMode;
   nation: PlayableNation;
   theme: ThemeId;
   quality: QualityTier;
+  dayDuskCycle: boolean;
   muted: boolean;
   sfxVolume: number;
   ambienceVolume: number;
@@ -129,6 +138,8 @@ export interface GameSnapshot {
   economyPanelOpen: boolean;
   roadMode: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
+  buildingOverview: BuildingOverviewEntry[];
+  resourceHistory: Record<number, number[]>;
   saveSlots: Array<SaveSlotInfo | null>;
   editor: EditorStateSnapshot;
   isPaused: boolean;
@@ -139,6 +150,7 @@ export interface GameSnapshot {
   maxMana: number;
   resources: Record<number, number>;
   storageCapacity: number;
+  combatStrength: number;
   population: number;
   housingCap: number;
   militaryCount: number;
@@ -159,12 +171,14 @@ export interface GameCommands {
     theme?: ThemeId,
     scenario?: import('../game/ScenarioPresets').ScenarioId,
   ) => void;
+  startCampaignMission: (missionId: string) => void;
   startCustomMap: (mapJson: string, nation?: PlayableNation) => void;
   startTutorial: () => void;
   loadSavedGame: () => void;
   watchReplay: (replayJson: string) => void;
   openMapEditor: (mapSize?: MapSizeOption, theme?: ThemeId) => void;
   exitToMenu: () => void;
+  toggleDayDusk: () => void;
   togglePauseMenu: () => void;
   toggleEconomyPanel: () => void;
   setDistributionPriority: (resource: ResourceType, building: BuildingType, priority: number) => void;
@@ -221,6 +235,7 @@ export class GameStore {
       nation: 'romans',
       theme: 'spring',
       quality: 'medium',
+      dayDuskCycle: false,
       muted: false,
       sfxVolume: 0.85,
       ambienceVolume: 0.65,
@@ -230,6 +245,8 @@ export class GameStore {
       economyPanelOpen: false,
       roadMode: false,
       distributionRules: [],
+      buildingOverview: [],
+      resourceHistory: {},
       saveSlots: [null, null, null],
       editor: { open: false, tool: 'forest', radius: 2 },
       isPaused: false,
@@ -250,6 +267,7 @@ export class GameStore {
         [ResourceType.Weapons]: 0,
       },
       storageCapacity: 50,
+      combatStrength: 0,
       population: 0,
       housingCap: 14,
       militaryCount: 0,
