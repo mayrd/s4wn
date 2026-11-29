@@ -15,12 +15,39 @@ import './ui/styles.css';
 errorHandler.init();
 
 const uiRoot = document.getElementById('ui-root');
-const isExplorerRoute = new URLSearchParams(window.location.search).get('explorer') === '1';
+const params = new URLSearchParams(window.location.search);
+const isExplorerRoute = params.get('explorer') === '1';
+const isEditorRoute = params.get('editor') === '1';
+
+function mountStandaloneEditor(
+  size: import('./app/GameStore').MapSizeOption = 80,
+  theme: import('./game/VisualThemes').ThemeId = 'spring',
+): void {
+  if (!uiRoot) return;
+  void import('./ui/MapEditorApp').then(({ MapEditorApp }) => {
+    render(
+      h(MapEditorApp, {
+        initialSize: size,
+        initialTheme: theme,
+        onExit: () => {
+          if (isEditorRoute) {
+            window.location.href = '/';
+          } else {
+            bootGameApp();
+          }
+        },
+      }),
+      uiRoot,
+    );
+  });
+}
 
 if (isExplorerRoute && uiRoot) {
   void import('./explorer/AssetExplorerApp').then(({ AssetExplorerApp }) => {
     render(h(AssetExplorerApp, {}), uiRoot);
   });
+} else if (isEditorRoute && uiRoot) {
+  mountStandaloneEditor(80, 'spring');
 } else {
   bootGameApp();
 }
@@ -66,10 +93,17 @@ store.commands = {
       const { ReplayLog } = await import('./core/ReplayLog');
       const replay = ReplayLog.fromJson(replayJson);
       const nation = (replay.meta.nation as import('./app/AssetManifest').PlayableNation) || 'romans';
-      const mapSize = ([64, 80, 96].includes(replay.meta.mapSize) ? replay.meta.mapSize : 80) as import('./app/GameStore').MapSizeOption;
+      const mapSize = ([64, 80, 100].includes(replay.meta.mapSize) ? replay.meta.mapSize : 80) as import('./app/GameStore').MapSizeOption;
       const theme = (replay.meta.theme as import('./game/VisualThemes').ThemeId) || 'spring';
       await startMatch('new', nation, mapSize, theme, replay);
     })().catch((err) => errorHandler.handleError('WatchReplay', err));
+  },
+  openMapEditor: (mapSize = 80, theme = 'spring') => {
+    if (controller) {
+      controller.dispose();
+      controller = null;
+    }
+    mountStandaloneEditor(mapSize, theme);
   },
   exitToMenu: () => {
     if (controller) {

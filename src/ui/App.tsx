@@ -9,7 +9,6 @@ import { DebugOverlay } from './DebugOverlay';
 import { TutorialBanner } from './TutorialBanner';
 import { PauseModal } from './PauseModal';
 import { EconomyPanel } from './EconomyPanel';
-import { EditorPanel } from './EditorPanel';
 
 interface AppProps {
   store: GameStore;
@@ -35,7 +34,6 @@ export function App({ store }: AppProps) {
       {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
-      {snap.editor.open && <EditorPanel editor={snap.editor} commands={commands} />}
       {snap.economyPanelOpen && <EconomyPanel snap={snap} commands={commands} />}
       {snap.pauseMenuOpen && (
         <PauseModal

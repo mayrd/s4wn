@@ -215,6 +215,14 @@ export class BuildingRenderer {
       doorSpill.isVisible = false;
       doorSpill.parent = node;
 
+      // Subtle feathered earthen/cobblestone foundation apron so buildings sit naturally in grass/hills
+      const apron = MeshBuilder.CreateDisc(`${prefix}-apron`, { radius: 1.62 * wallScale, tessellation: 14 }, this.scene);
+      apron.rotation.x = Math.PI / 2;
+      apron.position.y = 0.035;
+      apron.material = this.getApronMaterial();
+      apron.isPickable = false;
+      apron.parent = node;
+
       animRig = attachBuildingAnimation(b.kind, owner, node, prefix, this.scene);
     }
 
@@ -234,6 +242,18 @@ export class BuildingRenderer {
   }
 
   private shadowMat: StandardMaterial | null = null;
+  private apronMat: StandardMaterial | null = null;
+
+  private getApronMaterial(): StandardMaterial {
+    if (!this.apronMat) {
+      const mat = new StandardMaterial('building-foundation-apron-mat', this.scene);
+      mat.diffuseColor = new Color3(0.46, 0.39, 0.29);
+      mat.specularColor = Color3.Black();
+      mat.alpha = 0.58;
+      this.apronMat = mat;
+    }
+    return this.apronMat;
+  }
 
   private getWindowLitMaterial(): StandardMaterial {
     if (!this.windowLitMat) {
@@ -301,6 +321,8 @@ export class BuildingRenderer {
     this.entries.clear();
     this.shadowMat?.dispose();
     this.shadowMat = null;
+    this.apronMat?.dispose();
+    this.apronMat = null;
     this.ghostMesh?.dispose();
     this.ghostMat?.dispose();
     this.ghostMesh = null;
