@@ -14,6 +14,7 @@ import {
   Mesh,
   MeshBuilder,
   StandardMaterial,
+  RawTexture,
   Color3,
   Matrix,
   Quaternion,
@@ -29,6 +30,7 @@ import {
 } from '../game/ScenicFeatures';
 import { REQUIRED_ASSETS } from '../app/AssetManifest';
 import { GlbAssetCache } from './GlbAssetCache';
+import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
 function hash2(x: number, z: number, salt = 0): number {
   const n = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
@@ -49,7 +51,12 @@ export class ScenicPropsRenderer {
   private lastCropSync = -1;
   private lastBridges: BridgeSite[] | undefined = undefined;
 
-  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private glbCache?: GlbAssetCache,
+    private fowTexture?: RawTexture | null,
+  ) {}
 
   build(bridges?: BridgeSite[]): void {
     this.lastBridges = bridges;
@@ -93,6 +100,7 @@ export class ScenicPropsRenderer {
       glb.scaling.set(1.25, 1.15, site.length / 3.6);
       for (const child of glb.getChildMeshes()) {
         child.isPickable = false;
+        attachFogOfWarPlugin(child.material, this.fowTexture, this.map.width, this.map.height);
       }
       this.disposables.push(glb);
       return;
@@ -158,6 +166,7 @@ export class ScenicPropsRenderer {
     waterMat.alpha = 0.78;
     waterMat.backFaceCulling = false;
     waterMat.maxSimultaneousLights = 1;
+    attachFogOfWarPlugin(waterMat, this.fowTexture, this.map.width, this.map.height);
 
     const curtain = MeshBuilder.CreatePlane(
       `waterfall-${idx}`,
@@ -261,7 +270,8 @@ export class ScenicPropsRenderer {
     mat.specularColor = Color3.Black();
     mat.maxSimultaneousLights = 1;
     mat.backFaceCulling = false;
-    mat.freeze();
+    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) mat.freeze();
     mesh.material = mat;
     mesh.isPickable = false;
     mesh.alwaysSelectAsActiveMesh = true;
@@ -288,7 +298,8 @@ export class ScenicPropsRenderer {
     mat.diffuseColor = color;
     mat.specularColor = Color3.Black();
     mat.maxSimultaneousLights = 1;
-    mat.freeze();
+    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) mat.freeze();
     this.disposables.push(mat);
     return mat;
   }

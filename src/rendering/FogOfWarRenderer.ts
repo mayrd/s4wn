@@ -92,9 +92,18 @@ export class FogOfWarRenderer {
   }
 
   refresh(): void {
-    if (!this.texture || !this.enabled) return;
+    if (!this.texture) return;
+    if (!this.enabled) {
+      this.buffer.fill(0);
+      this.texture.update(this.buffer);
+      return;
+    }
     this.fillBuffer();
     this.texture.update(this.buffer);
+  }
+
+  getTexture(): RawTexture | null {
+    return this.texture;
   }
 
   setEnabled(enabled: boolean): void {
@@ -102,7 +111,8 @@ export class FogOfWarRenderer {
     if (this.mesh) {
       this.mesh.isVisible = enabled;
     }
-    if (enabled) this.refresh();
+    // Always update the shared RawTexture (alpha=0 when disabled) so trees/props/shaders stay in sync
+    this.refresh();
   }
 
   isEnabled(): boolean {
@@ -123,9 +133,9 @@ export class FogOfWarRenderer {
         if (vis > 0.08) {
           this.buffer[idx + 3] = 0;
         } else if (explored) {
-          this.buffer[idx + 3] = 125;
+          this.buffer[idx + 3] = 142;
         } else {
-          this.buffer[idx + 3] = 228;
+          this.buffer[idx + 3] = 255;
         }
       }
     }
