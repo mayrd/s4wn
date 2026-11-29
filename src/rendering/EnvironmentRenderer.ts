@@ -19,6 +19,7 @@ import {
   StandardMaterial,
   ShaderMaterial,
   Texture,
+  RawTexture,
   Color3,
   Matrix,
   Quaternion,
@@ -30,6 +31,7 @@ import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
 import { createWindMaterial, createCutoutWindMaterial } from './WindMaterial';
 import { GlbAssetCache } from './GlbAssetCache';
+import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
 interface CloudEntry {
   mesh: Mesh;
@@ -60,7 +62,12 @@ export class EnvironmentRenderer {
   private elapsed = 0;
   private useGlbMeshes = true;
 
-  constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
+  constructor(
+    private scene: Scene,
+    private map: GameMap,
+    private glbCache?: GlbAssetCache,
+    private fowTexture?: RawTexture | null,
+  ) {}
 
   setUseGlbMeshes(enabled: boolean): void {
     this.useGlbMeshes = enabled;
@@ -255,12 +262,19 @@ export class EnvironmentRenderer {
       }
     };
 
+    const applyGlbFow = (meshes: Mesh[]) => {
+      for (const m of meshes) {
+        attachFogOfWarPlugin(m.material, this.fowTexture, w, h);
+      }
+    };
+
     const pineGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.pine_tree,
       new Float32Array(pineGlbMats),
       'env-pine-glb',
     );
     if (pineGlb) {
+      applyGlbFow(pineGlb);
       this.meshes.push(...pineGlb);
       registerCanopySway(pineGlb);
     } else {
@@ -282,6 +296,7 @@ export class EnvironmentRenderer {
       'env-oak-glb',
     );
     if (oakGlb) {
+      applyGlbFow(oakGlb);
       this.meshes.push(...oakGlb);
       registerCanopySway(oakGlb);
     } else {
@@ -295,6 +310,7 @@ export class EnvironmentRenderer {
       'env-bush-glb',
     );
     if (bushGlb) {
+      applyGlbFow(bushGlb);
       this.meshes.push(...bushGlb);
       registerCanopySway(bushGlb);
     } else {
@@ -328,6 +344,7 @@ export class EnvironmentRenderer {
       'env-rock-glb',
     );
     if (rockGlb) {
+      applyGlbFow(rockGlb);
       this.meshes.push(...rockGlb);
     } else {
       this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
@@ -361,7 +378,8 @@ export class EnvironmentRenderer {
     mat.disableLighting = true;
     mat.alpha = 0.26;
     mat.fogEnabled = false;
-    mat.freeze();
+    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) mat.freeze();
     disc.material = mat;
     disc.isPickable = false;
     disc.alwaysSelectAsActiveMesh = true;
@@ -436,6 +454,9 @@ export class EnvironmentRenderer {
       baseY: wind.baseY,
       doubleSided: wind.doubleSided,
       fogDensity: wind.fogDensity,
+      fowTexture: this.fowTexture,
+      mapWidth: this.map.width,
+      mapHeight: this.map.height,
     });
     mesh.material = mat;
     mesh.isPickable = false;
@@ -465,6 +486,9 @@ export class EnvironmentRenderer {
       baseY: wind.baseY,
       fogDensity: wind.fogDensity,
       maxDist: wind.maxDist,
+      fowTexture: this.fowTexture,
+      mapWidth: this.map.width,
+      mapHeight: this.map.height,
     });
     mesh.material = mat;
     mesh.isPickable = false;
@@ -507,7 +531,8 @@ export class EnvironmentRenderer {
     mat.maxSimultaneousLights = 1;
     mat.fogEnabled = fogEnabled;
     if (doubleSided) mat.backFaceCulling = false;
-    mat.freeze();
+    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
+    if (!this.fowTexture) mat.freeze();
     mesh.material = mat;
     mesh.isPickable = false;
     mesh.alwaysSelectAsActiveMesh = true;

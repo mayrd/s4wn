@@ -242,16 +242,17 @@ export class GameController {
 
     this.fogRenderer = new FogOfWarRenderer(this.scene, map);
     this.fogRenderer.build();
+    const fowTex = this.fogRenderer.getTexture();
 
     this.glbCache = new GlbAssetCache(this.scene);
 
-    this.envRenderer = new EnvironmentRenderer(this.scene, map, this.glbCache);
+    this.envRenderer = new EnvironmentRenderer(this.scene, map, this.glbCache, fowTex);
     this.envRenderer.build();
 
-    this.wildlifeRenderer = new WildlifeRenderer(this.scene, map);
+    this.wildlifeRenderer = new WildlifeRenderer(this.scene, map, fowTex);
     this.wildlifeRenderer.build();
 
-    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map, this.glbCache);
+    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map, this.glbCache, fowTex);
     this.scenicRenderer.build();
 
     // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
