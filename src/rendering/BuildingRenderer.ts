@@ -78,6 +78,13 @@ export class BuildingRenderer {
         existing.node.dispose();
         this.spawnVisual(b, false, stage);
       }
+
+      const entry = this.entries.get(b.index);
+      if (entry) {
+        const visibleToPlayer =
+          b.ownerId !== 2 || this.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08;
+        entry.node.setEnabled(visibleToPlayer);
+      }
     }
 
     // Remove destroyed buildings
@@ -120,6 +127,10 @@ export class BuildingRenderer {
       shadow.isPickable = false;
       shadow.parent = node;
     }
+
+    const visibleToPlayer =
+      owner !== 2 || this.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08;
+    node.setEnabled(visibleToPlayer);
 
     this.entries.set(b.index, { node, isComplete, scaffoldStage: stage });
   }

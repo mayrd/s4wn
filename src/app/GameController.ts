@@ -870,9 +870,18 @@ export class GameController {
         width: this.gameLoop.map.width,
         height: this.gameLoop.map.height,
         playerBuildings: eco.buildings.filter(b => b.ownerId === PLAYER_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
-        enemyBuildings: eco.buildings.filter(b => b.ownerId === ENEMY_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
+        enemyBuildings: eco.buildings
+          .filter(
+            b =>
+              b.ownerId === ENEMY_ID &&
+              b.hp > 0 &&
+              this.gameLoop.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08,
+          )
+          .map(b => ({ x: b.x, y: b.y })),
         playerUnits: playerUnits.map(u => ({ x: u.x, y: u.y })),
-        enemyUnits: enemyUnits.map(u => ({ x: u.x, y: u.y })),
+        enemyUnits: enemyUnits
+          .filter(u => this.gameLoop.map.getVisibility(Math.floor(u.x), Math.floor(u.y)) > 0.08)
+          .map(u => ({ x: u.x, y: u.y })),
         cameraX: cam.x,
         cameraZ: cam.z,
       },

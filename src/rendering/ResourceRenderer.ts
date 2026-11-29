@@ -84,6 +84,7 @@ export class ResourceRenderer {
       const oz = (Math.floor(inLayer / 2) - 0.5) * 0.30;
       const wy = this.map.getHeightAt(item.x + ox, item.y + oz);
       mesh.position.set(item.x + ox, wy + 0.12 + layer * 0.23, item.y + oz);
+      mesh.setEnabled(this.map.getVisibility(Math.floor(item.x), Math.floor(item.y)) > 0.08);
     }
 
     for (const [id, mesh] of this.meshes) {

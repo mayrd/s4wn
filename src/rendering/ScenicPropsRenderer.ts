@@ -243,6 +243,7 @@ export class ScenicPropsRenderer {
     mat.freeze();
     mesh.material = mat;
     mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
     mesh.isVisible = false;
     this.cropMesh = mesh;
     this.disposables.push(mesh, mat);
@@ -254,6 +255,7 @@ export class ScenicPropsRenderer {
     const mat = this.makeMat(`${name}-mat`, color);
     mesh.material = mat;
     mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
     mesh.doNotSyncBoundingInfo = true;
     mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
     mesh.freezeWorldMatrix();
