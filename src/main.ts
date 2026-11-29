@@ -36,6 +36,7 @@ async function startMatch(
   nation: import('./app/AssetManifest').PlayableNation = 'romans',
   mapSize: import('./app/GameStore').MapSizeOption = 80,
   theme: import('./game/VisualThemes').ThemeId = 'spring',
+  playbackReplay?: import('./core/ReplayLog').ReplayLog,
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -46,7 +47,7 @@ async function startMatch(
     throw new Error('Missing #renderCanvas element');
   }
   const { GameController } = await import('./app/GameController');
-  controller = new GameController(canvas, store, mode, nation, mapSize, theme);
+  controller = new GameController(canvas, store, mode, nation, mapSize, theme, playbackReplay);
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
@@ -59,6 +60,16 @@ store.commands = {
   },
   loadSavedGame: () => {
     void startMatch('load').catch((err) => errorHandler.handleError('LoadMatch', err));
+  },
+  watchReplay: (replayJson: string) => {
+    void (async () => {
+      const { ReplayLog } = await import('./core/ReplayLog');
+      const replay = ReplayLog.fromJson(replayJson);
+      const nation = (replay.meta.nation as import('./app/AssetManifest').PlayableNation) || 'romans';
+      const mapSize = ([64, 80, 96].includes(replay.meta.mapSize) ? replay.meta.mapSize : 80) as import('./app/GameStore').MapSizeOption;
+      const theme = (replay.meta.theme as import('./game/VisualThemes').ThemeId) || 'spring';
+      await startMatch('new', nation, mapSize, theme, replay);
+    })().catch((err) => errorHandler.handleError('WatchReplay', err));
   },
   exitToMenu: () => {
     if (controller) {

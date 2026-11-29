@@ -137,6 +137,9 @@ export class GlbAssetCache {
     for (const u of Object.values(REQUIRED_ASSETS.resources)) {
       urls.add(u);
     }
+    for (const u of Object.values(REQUIRED_ASSETS.nature)) {
+      urls.add(u);
+    }
 
     await Promise.all(
       Array.from(urls).map(async (url) => {
@@ -152,6 +155,46 @@ export class GlbAssetCache {
         }
       }),
     );
+  }
+
+  has(url: string): boolean {
+    return this.containers.has(url);
+  }
+
+  /**
+   * Instantiate a preloaded nature GLB once and bind a ThinInstance matrix buffer
+   * to each sub-mesh so hundreds of sculpted trees/bushes/boulders render in minimal draw calls.
+   */
+  createThinInstanceMeshes(
+    url: string,
+    matrices: Float32Array,
+    prefix: string,
+  ): import('@babylonjs/core').Mesh[] | null {
+    const container = this.containers.get(url);
+    if (!container || matrices.length === 0) return null;
+
+    const result = container.instantiateModelsToScene((name) => `${prefix}-${name}`, false);
+    const out: import('@babylonjs/core').Mesh[] = [];
+    for (const node of result.rootNodes) {
+      for (const child of node.getChildMeshes(false)) {
+        if ('thinInstanceSetBuffer' in child) {
+          const mesh = child as import('@babylonjs/core').Mesh;
+          mesh.parent = null;
+          mesh.position.set(0, 0, 0);
+          mesh.rotationQuaternion = null;
+          mesh.rotation.set(0, 0, 0);
+          mesh.scaling.set(1, 1, 1);
+          mesh.isPickable = false;
+          mesh.alwaysSelectAsActiveMesh = true;
+          mesh.doNotSyncBoundingInfo = true;
+          mesh.thinInstanceSetBuffer('matrix', matrices, 16, true);
+          mesh.freezeWorldMatrix();
+          out.push(mesh);
+        }
+      }
+      node.dispose();
+    }
+    return out.length > 0 ? out : null;
   }
 
   instantiateWithAnimations(

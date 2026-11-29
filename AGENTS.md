@@ -86,8 +86,8 @@ docker compose up -d          # Pull & run ghcr.io/mayrd/s4wn:latest
 | **v2 Custom Map Editor** | ✅ Complete | 8 circular biome/elevation brushes, live terrain/forest `rebuild()`, custom map `.json` export |
 | **Deployment & Repo Hygiene** | ✅ Complete | Clean Caddy 2 Dockerfile & Compose v2, `.dockerignore`, 390+ obsolete v1 assets/scripts/code removed, docs fully synced |
 | **Blender 4.0 Art, 3D Resources & Living Animations** | ✅ Complete | Detailed 5-nation buildings & articulated units (`scripts/blender/`), 19 3D resource `.glb` models, Settlers-IV worker loops (window lights, opening doors, hand tools, falling trees), per-building 3D mechanisms (mill sails, glowing ovens, saw blades, wheels, bees, banners), full 133-model `?explorer=1`, fog-of-war enemy hiding & frustum-cull fixes |
-| **Spatial Foley & Nature Soundscape** | ✅ Complete | `AudioEcology`, `FoleySynth` (18 procedural medieval SFX), `NatureAmbience` (biome-adaptive wind/water/waterfall beds + stereo wildlife), `PauseModal` SFX/Ambience sliders |
-| **Next Priorities** | 📋 Planned | 1) Organic Dirt Footpaths & Stone Roads, 2) High-Detail Blender Nature Models, 3) Economy Distribution & Work-Area Flags, 4) Geologist & Mountain Veins, 5) Maritime Trade & Harbors, 6) Procedural Medieval Music & Combat Polish, 7) Replays & Multiplayer |
+| **Spatial Foley, Nature & Music** | ✅ Complete | `AudioEcology`, `FoleySynth` (18 medieval SFX), `NatureAmbience` (biome-adaptive wind/water/waterfall + wildlife), `MedievalMusic` (D-Dorian harp & flute), `PauseModal` SFX/Ambience/Music sliders |
+| **Roads, Economy, Geologist, Harbors & Replay** | ✅ Complete | `RoadNetwork` (+25% stone road speed in `UnitManager`) + `RoadRenderer`, 5 sculpted Blender nature `.glb`s live in forests & bridges, `EconomyDistribution` (priority-sorted `Logistics`) + `EconomyPanel`, relocatable Work-Area Flags, `GeologistSystem` (+50% mine bonus + signposts), coastal Harbors + `ShipRenderer` 3D Cargo Ships, Tower Garrisoning UI, `ReplayLog` export & `MainMenu` Watch Replay playback |
 
 ---
 
@@ -98,6 +98,7 @@ All runtime assets live under `assets/` (served as Vite `publicDir`) and are cat
 - `assets/textures/foliage/*.png` — 3 supersampled 512×512 RGBA alpha-cutout foliage textures.
 - `assets/models/{romans,vikings,mayans,trojans,dark}/{buildings,units}/*.glb` — 91 stylized painterly Blender 4.0 binary glTF models (`scripts/blender/build_blender_assets.py`, `scripts/blender/build_detailed_units.py`).
 - `assets/models/resources/*.glb` — 19 Settlers-IV 3D resource models with painterly PBR textures (`scripts/blender/build_resources.py`).
+- `assets/models/nature/*.glb` — 5 sculpted painterly Blender 4.0 nature models (`scripts/blender/build_nature.py`).
 - `assets/nations/{romans,vikings,mayans,trojans,dark}/nation.json` — authoritative nation metadata validated against `BASE.md`.
 - `assets/ui/` — splash art, logo, favicons, and PWA `manifest.json`.
 
@@ -109,10 +110,8 @@ Run `npm run validate:assets` to verify every referenced asset exists and passes
 
 | Session | Summary |
 |---|---|
-| P73 | **AAA Phase A & B (PRs #110, #111):** GPU-tiered `PostFxManager` (ACES/Bloom/FXAA/Cascaded Shadows), tri-planar cliff shader, 512×512 painterly RGBA foliage atlas & alpha-cutout wind shader. |
-| P74 | **AAA Phase C (PR #112):** 5 high-detail Hero Castles, glTF `AnimationGroup` + procedural unit gait animation, CI GLB header + 512 KB budget gate. |
-| P75 | **AAA Phase D & Map Editor (PR #113):** 20 upgraded 5-nation architectural `.glb` landmarks + interactive v2 Custom Map Editor (`MapEditorBrush`, `EditorPanel`, live terrain/forest `rebuild()`, JSON export). |
 | P76 | **Deployment, Cleanup & Live Fixes (PRs #114–#115):** Fixed Caddy 2 `Dockerfile`, purged 440+ v1 files, added RMB ground-plane camera panning, fixed worker faction filtering & construction logistics. |
 | P77 | **Blender 4.0 Art, Articulated Units, Rich Menus & Blocking (PRs #116–#120):** Rebuilt all 71 buildings & 20 articulated units in Blender 4.0 with painterly PBR textures, added 60 FPS joint animations, building footprint blocking, rich `SelectionPanel` menus, continuous output pickup, and cache-busting. |
-| P78 | **Living Animations, 19 3D Resources & Full Asset Explorer (PR #121):** Fixed `ThinInstance` tree culling & fog-of-war enemy hiding; generated 19 Settlers-IV 3D resource `.glb` models for stockpiles/carriers/explorer; added Settlers-IV worker loops (glowing hut windows, opening doors, hand tools, falling trees, planted saplings) and per-building 3D mechanism animations across all production chains. |
-| P79 | **Spatial Foley & Living Nature Audio (PR #122):** Implemented `AudioEcology`, `FoleySynth` (18 procedural medieval Foley sounds), `NatureAmbience` (biome-adaptive wind/water/waterfall beds + stereo birds/woodpeckers/crickets), and `PauseModal` volume sliders; synced roadmap in `plans/`. |
+| P78 | **Living Animations, 19 3D Resources & Full Asset Explorer (PR #121):** Fixed `ThinInstance` tree culling & fog-of-war enemy hiding; generated 19 Settlers-IV 3D resource `.glb` models; added Settlers-IV worker loops (window lights, opening doors, hand tools, falling trees, planted saplings) and per-building 3D mechanisms. |
+| P79 | **Spatial Foley & Living Nature Audio (PR #122):** Implemented `AudioEcology`, `FoleySynth`, `NatureAmbience`, and `PauseModal` volume sliders. |
+| P80 | **Roads, Sculpted Nature, Economy, Geologist, Harbors, Music & Replay (PRs #124–#126):** Implemented `RoadNetwork` (+25% stone road speed in `UnitManager`) + `RoadRenderer`, 5 sculpted Blender nature `.glb`s live in forests & bridges, `EconomyDistribution` (priority-sorted `Logistics`) + `EconomyPanel` + Work-Area Flags, `GeologistSystem`, coastal Harbors + `ShipRenderer` Cargo Ships, `MedievalMusic`, Tower Garrisoning UI, and `ReplayLog` export & `MainMenu` Watch Replay playback. |

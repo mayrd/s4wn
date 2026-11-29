@@ -144,11 +144,15 @@ export class GameLoop {
       }
     }
 
-    // Unit tick — cull off-screen units on non-full ticks
+    // Unit tick — cull off-screen units on non-full ticks, with road speed bonus
+    const roadSpeedAt = (x: number, y: number) => this.roadNetwork.getSpeedMultiplier(x, y);
     if (isFullTick || this.state.showFullMap) {
-      this.unitManager.tick(this.map);
+      this.unitManager.tick(this.map, roadSpeedAt);
     } else {
-      this.unitManager.tickCulled(this.map, this.viewCuller);
+      this.unitManager.tickCulled(this.map, this.viewCuller, roadSpeedAt);
+    }
+    if (typeof this.unitManager.tickGarrisons === 'function') {
+      this.unitManager.tickGarrisons(this.economy);
     }
 
     // Record organic dirt footpath wear under moving settlers

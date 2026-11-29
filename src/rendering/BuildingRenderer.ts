@@ -168,14 +168,17 @@ export class BuildingRenderer {
       shadow.parent = node;
 
       // Warm glowing window lights (ON while worker is inside, OFF when outside)
+      const isLarge =
+        b.kind === 0 /* Castle */ || b.kind === 19 /* Fortress */ || b.kind === 59 /* DarkFortress */;
+      const wallScale = isLarge ? 1.38 : 1.0;
       windowGlow = new TransformNode(`${prefix}-win-glow`, this.scene);
       windowGlow.parent = node;
       const litMat = this.getWindowLitMaterial();
       const panes: Array<[number, number, number, number]> = [
-        [-0.46, 0.78, 0.86, 0],
-        [0.46, 0.78, 0.86, 0],
-        [-0.86, 0.78, 0.0, Math.PI / 2],
-        [0.86, 0.78, 0.0, Math.PI / 2],
+        [-0.46 * wallScale, 0.78, 0.86 * wallScale, 0],
+        [0.46 * wallScale, 0.78, 0.86 * wallScale, 0],
+        [-0.86 * wallScale, 0.78, 0.0, Math.PI / 2],
+        [0.86 * wallScale, 0.78, 0.0, Math.PI / 2],
       ];
       for (let i = 0; i < panes.length; i++) {
         const [px, py, pz, ry] = panes[i];
@@ -187,9 +190,9 @@ export class BuildingRenderer {
         p.parent = windowGlow;
       }
       // Subtle warm lantern light spill on the ground outside the front windows
-      const winSpill = MeshBuilder.CreateDisc(`${prefix}-win-spill`, { radius: 0.65, tessellation: 10 }, this.scene);
+      const winSpill = MeshBuilder.CreateDisc(`${prefix}-win-spill`, { radius: 0.65 * wallScale, tessellation: 10 }, this.scene);
       winSpill.rotation.x = Math.PI / 2;
-      winSpill.position.set(0, 0.06, 1.05);
+      winSpill.position.set(0, 0.06, 1.05 * wallScale);
       winSpill.material = litMat;
       winSpill.isPickable = false;
       winSpill.parent = windowGlow;
@@ -198,7 +201,7 @@ export class BuildingRenderer {
       // Swinging front doorway leaf + warm threshold light spill when worker enters/exits
       const hinge = new TransformNode(`${prefix}-door-hinge`, this.scene);
       hinge.parent = node;
-      hinge.position.set(-0.19, 0.44, 0.88);
+      hinge.position.set(-0.19, 0.44, 0.88 * wallScale);
       doorPanel = MeshBuilder.CreateBox(`${prefix}-door`, { width: 0.38, height: 0.76, depth: 0.06 }, this.scene);
       doorPanel.position.set(0.19, 0, 0);
       doorPanel.material = this.getDoorMaterial();
@@ -206,7 +209,7 @@ export class BuildingRenderer {
       doorPanel.parent = hinge;
 
       doorSpill = MeshBuilder.CreatePlane(`${prefix}-door-spill`, { width: 0.36, height: 0.72 }, this.scene);
-      doorSpill.position.set(0, 0.44, 0.86);
+      doorSpill.position.set(0, 0.44, 0.86 * wallScale);
       doorSpill.material = litMat;
       doorSpill.isPickable = false;
       doorSpill.isVisible = false;

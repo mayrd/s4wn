@@ -117,6 +117,7 @@ export class GameController {
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
   private replayLog: ReplayLog;
+  private playbackReplay: ReplayLog | null = null;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
   private onFirstGesture: () => void;
@@ -128,10 +129,12 @@ export class GameController {
     nation: PlayableNation = 'romans',
     mapSize: MapSizeOption = 80,
     theme: ThemeId = 'spring',
+    playbackReplay?: ReplayLog,
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
     this.replayLog = new ReplayLog(this.playerNation, mapSize, theme);
+    this.playbackReplay = playbackReplay ?? null;
     this.tutorial = new TutorialTracker(mode === 'tutorial');
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
@@ -182,13 +185,15 @@ export class GameController {
     this.fogRenderer = new FogOfWarRenderer(this.scene, map);
     this.fogRenderer.build();
 
-    this.envRenderer = new EnvironmentRenderer(this.scene, map);
+    this.glbCache = new GlbAssetCache(this.scene);
+
+    this.envRenderer = new EnvironmentRenderer(this.scene, map, this.glbCache);
     this.envRenderer.build();
 
     this.wildlifeRenderer = new WildlifeRenderer(this.scene, map);
     this.wildlifeRenderer.build();
 
-    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map);
+    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map, this.glbCache);
     this.scenicRenderer.build();
 
     // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
@@ -204,8 +209,8 @@ export class GameController {
 
     // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
+    this.envRenderer.setUseGlbMeshes(this.postFx.getTier() !== 'low');
 
-    this.glbCache = new GlbAssetCache(this.scene);
     this.buildingRenderer = new BuildingRenderer(
       this.scene,
       map,
@@ -220,13 +225,22 @@ export class GameController {
     this.roadRenderer.build(this.gameLoop.roadNetwork);
     this.shipRenderer = new ShipRenderer(this.scene, map);
 
-    // Preload the 2 active nations' + 19 shared 3D resource .glb prefabs asynchronously
+    // Preload the 2 active nations', 19 shared 3D resources, and 5 sculpted nature .glb prefabs asynchronously
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
       this.resourceRenderer.rebuildAll();
+      if (this.postFx.getTier() !== 'low') {
+        this.envRenderer.rebuild();
+        this.envRenderer.applyTheme(getVisualTheme(this.themeId));
+      }
+      this.scenicRenderer.rebuild();
     });
+
+    if (this.playbackReplay) {
+      this.setStatus(`📽️ Watching Replay (${this.playbackReplay.getCommands().length} commands)`);
+    }
 
     // Wire RTS input
     this.inputController = new InputController(
@@ -251,6 +265,24 @@ export class GameController {
 
     // Refresh overlays, spawn projectile arcs, production popups & check siege each tick
     this.gameLoop.onTick(() => {
+      if (this.playbackReplay) {
+        const due = this.playbackReplay.popCommandsForTick(this.gameLoop.state.ticks);
+        for (const cmd of due) {
+          const p = cmd.payload as Record<string, number>;
+          if (cmd.type === 'set_distribution') {
+            this.gameLoop.distribution.setPriority(p.resource as ResourceType, p.building as BuildingType, p.priority);
+          } else if (cmd.type === 'garrison_add') {
+            this.garrisonBuilding(p.buildingIndex);
+          } else if (cmd.type === 'garrison_release') {
+            this.releaseGarrison(p.buildingIndex);
+          } else if (cmd.type === 'build_road') {
+            this.gameLoop.roadNetwork.buildStoneRoad(p.x, p.y, this.gameLoop.map, PLAYER_ID);
+            this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
+          } else if (cmd.type === 'geologist_survey') {
+            this.gameLoop.geologist.surveyAround(p.x, p.y, 14);
+          }
+        }
+      }
       this.processBuildingSiege();
       this.checkBuildingFeedback();
       this.magic.tick(this.gameLoop.economy, this.gameLoop.unitManager);
@@ -654,6 +686,7 @@ export class GameController {
   sendGeologist(): void {
     const cam = this.cameraController.getTargetXZ();
     const found = this.gameLoop.geologist.surveyAround(cam.x, cam.z, 14);
+    this.replayLog.record(this.gameLoop.state.ticks, 'geologist_survey', { x: cam.x, y: cam.z });
     soundManager.playSpatial('pickaxe_clink', cam.x, cam.z, cam.x, cam.z, this.cameraController.getRadius(), 0.7);
     if (found.length > 0) {
       for (const v of found.slice(0, 4)) {
@@ -748,6 +781,7 @@ export class GameController {
       const built = this.gameLoop.roadNetwork.buildStoneRoad(tx, tz, this.gameLoop.map, PLAYER_ID);
       if (built) {
         this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
+        this.replayLog.record(this.gameLoop.state.ticks, 'build_road', { x: tx, y: tz });
         soundManager.playSpatial('pickaxe_clink', tx, tz, tx, tz, this.cameraController.getRadius(), 0.45);
       } else {
         this.setStatus('Roads require passable player-owned terrain');

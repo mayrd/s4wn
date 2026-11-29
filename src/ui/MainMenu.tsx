@@ -99,6 +99,20 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           </button>
         )}
 
+        <label class="btn" style={{ textAlign: 'center', cursor: 'pointer' }} data-testid="btn-watch-replay">
+          📽️ Watch Replay (.json)
+          <input
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = (e.target as HTMLInputElement).files?.[0];
+              if (!file) return;
+              void file.text().then((text) => commands.watchReplay(text));
+            }}
+          />
+        </label>
+
         <div class="menu-hints">
           <strong>Controls</strong>
           <br />• WASD / Arrows: Pan · Wheel: Zoom close into meadows · Q/E: Rotate

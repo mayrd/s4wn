@@ -65,4 +65,32 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
     const first = found[0];
     expect(geo.getMineBonusMultiplier(BuildingType.Mine, first.x, first.y)).toBe(1.5);
   });
+
+  test('UnitManager moves units faster on Stone Roads than on plain grass', () => {
+    const { UnitManager } = require('../UnitManager');
+    const { UnitKind } = require('../types');
+    const map = new GameMap(16, 16);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const t = map.get(x, y);
+        if (t) {
+          t.terrain = Terrain.Grass;
+          t.territory = 1;
+        }
+      }
+    }
+    const roads = new RoadNetwork(16, 16);
+    for (let x = 2; x <= 10; x++) roads.buildStoneRoad(x, 4, map, 1);
+
+    const um = new UnitManager();
+    const uRoad = um.spawnUnit(UnitKind.Settler, 2, 4, 1);
+    const uGrass = um.spawnUnit(UnitKind.Settler, 2, 8, 1);
+    um.moveUnitTo(uRoad.id, 10, 4, map);
+    um.moveUnitTo(uGrass.id, 10, 8, map);
+
+    for (let i = 0; i < 30; i++) {
+      um.tick(map, (x: number, y: number) => roads.getSpeedMultiplier(x, y));
+    }
+    expect(uRoad.x).toBeGreaterThan(uGrass.x + 0.35);
+  });
 });
