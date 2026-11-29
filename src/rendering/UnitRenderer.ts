@@ -21,9 +21,10 @@ import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
 import { UnitState } from '../game/types';
 import { buildProceduralUnit } from './AssetRegistry';
-import { GlbAssetCache, resolveUnitGlbUrl } from './GlbAssetCache';
+import { GlbAssetCache, resolveUnitGlbUrl, resolveResourceGlbUrl } from './GlbAssetCache';
 import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
 import { getResourceColor } from './ResourceRenderer';
+import { ResourceType } from '../economy/types';
 
 type AnimClip = 'idle' | 'walk' | 'work' | 'attack' | 'death';
 
@@ -48,8 +49,11 @@ interface RenderedUnit {
   hpBg: Mesh;
   hpFill: Mesh;
   hpFillMat: StandardMaterial;
+  carryAnchor: TransformNode;
   carryBox: Mesh;
   carryMat: StandardMaterial;
+  carryGlb: TransformNode | null;
+  carryType: ResourceType | null;
   wasCarrying: boolean;
   pickupAnimEndSec: number;
   facingYaw: number;
@@ -179,11 +183,39 @@ export class UnitRenderer {
         this.animateJoints(entry, targetClip, isCarrying, pickupPhase, timeSec, u.id);
       }
 
-      // Carried resource bundle cradled in front of torso/hands
+      // Carried 3D resource model cradled in front of torso/hands
       if (u.carrying) {
-        entry.carryBox.isVisible = true;
-        entry.carryMat.diffuseColor = getResourceColor(u.carrying.resource);
+        const resType = u.carrying.resource;
+        if (entry.carryType !== resType) {
+          entry.carryGlb?.dispose();
+          entry.carryGlb = null;
+          entry.carryType = resType;
+          const glb = this.glbCache?.instantiate(
+            resolveResourceGlbUrl(resType),
+            1,
+            `unit-carry-glb-${u.id}-${resType}`,
+          );
+          if (glb) {
+            glb.parent = entry.carryAnchor;
+            glb.position.set(0, -0.10, 0);
+            glb.scaling.setAll(0.42);
+            for (const child of glb.getChildMeshes()) {
+              child.isPickable = false;
+            }
+            entry.carryGlb = glb;
+          }
+        }
+        if (entry.carryGlb) {
+          entry.carryGlb.setEnabled(true);
+          entry.carryBox.isVisible = false;
+        } else {
+          entry.carryBox.isVisible = true;
+          entry.carryMat.diffuseColor = getResourceColor(resType);
+        }
       } else {
+        if (entry.carryGlb) {
+          entry.carryGlb.setEnabled(false);
+        }
         entry.carryBox.isVisible = false;
       }
 
@@ -408,17 +440,20 @@ export class UnitRenderer {
     hpFill.isPickable = false;
     hpFill.isVisible = false;
 
-    // Visible carried resource crate cradled right between the settler's raised hands!
+    // Visible carried resource anchor cradled right between the settler's raised hands!
+    const carryAnchor = new TransformNode(`unit-carry-anchor-${u.id}`, this.scene);
+    if (joints.torso) {
+      carryAnchor.parent = joints.torso;
+      carryAnchor.position = new Vector3(0, 0.24, 0.36);
+    } else {
+      carryAnchor.parent = body;
+      carryAnchor.position = new Vector3(0, 0.80, 0.34);
+    }
+
     const carryMat = new StandardMaterial(`unit-carry-mat-${u.id}`, this.scene);
     carryMat.diffuseColor = new Color3(0.8, 0.65, 0.35);
     const carryBox = MeshBuilder.CreateBox(`unit-carry-${u.id}`, { width: 0.34, height: 0.24, depth: 0.28 }, this.scene);
-    if (joints.torso) {
-      carryBox.parent = joints.torso;
-      carryBox.position = new Vector3(0, 0.26, 0.34);
-    } else {
-      carryBox.parent = body;
-      carryBox.position = new Vector3(0, 0.82, 0.32);
-    }
+    carryBox.parent = carryAnchor;
     carryBox.material = carryMat;
     carryBox.isPickable = false;
     carryBox.isVisible = false;
@@ -433,8 +468,11 @@ export class UnitRenderer {
       hpBg,
       hpFill,
       hpFillMat,
+      carryAnchor,
       carryBox,
       carryMat,
+      carryGlb: null,
+      carryType: null,
       wasCarrying: false,
       pickupAnimEndSec: 0,
       facingYaw: 0,

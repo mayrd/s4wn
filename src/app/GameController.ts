@@ -198,13 +198,14 @@ export class GameController {
     );
     this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
-    this.resourceRenderer = new ResourceRenderer(this.scene, map);
+    this.resourceRenderer = new ResourceRenderer(this.scene, map, this.glbCache);
 
-    // Preload only the 2 active nations' .glb prefabs asynchronously
+    // Preload the 2 active nations' + 19 shared 3D resource .glb prefabs asynchronously
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
+      this.resourceRenderer.rebuildAll();
     });
 
     // Wire RTS input

@@ -21,7 +21,16 @@ import {
   PBRMaterial,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { MODEL_CATALOG, ModelCatalogEntry, ALL_NATIONS, NATION_META, PlayableNation, versionedAssetUrl } from '../app/AssetManifest';
+import {
+  MODEL_CATALOG,
+  ModelCatalogEntry,
+  RESOURCE_MODEL_CATALOG,
+  ResourceCatalogEntry,
+  ALL_NATIONS,
+  NATION_META,
+  PlayableNation,
+  versionedAssetUrl,
+} from '../app/AssetManifest';
 import { PROCEDURAL_MODEL_CATALOG, ProceduralModelEntry } from './ProceduralPropsCatalog';
 
 interface ModelStats {
@@ -30,10 +39,10 @@ interface ModelStats {
   status: string;
 }
 
-type ExplorerFilter = 'all' | PlayableNation | 'world';
+type ExplorerFilter = 'all' | PlayableNation | 'resources' | 'world';
 
 type ExplorerItem =
-  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation; entry: ModelCatalogEntry }
+  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'resources'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry }
   | { kind: 'procedural'; id: string; label: string; subtitle: string; filterGroup: 'world'; entry: ProceduralModelEntry };
 
 const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
@@ -43,6 +52,16 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
     label: entry.label,
     subtitle: `${entry.nation} · ${entry.category}`,
     filterGroup: entry.nation,
+    url: entry.url,
+    entry,
+  })),
+  ...RESOURCE_MODEL_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'glb',
+    id: entry.id,
+    label: entry.label,
+    subtitle: 'resource · .glb',
+    filterGroup: 'resources',
+    url: entry.url,
     entry,
   })),
   ...PROCEDURAL_MODEL_CATALOG.map((entry): ExplorerItem => ({
@@ -140,9 +159,9 @@ export function AssetExplorerApp() {
       };
     }
 
-    const slash = selected.entry.url.lastIndexOf('/');
-    const rootUrl = selected.entry.url.slice(0, slash + 1);
-    const filename = versionedAssetUrl(selected.entry.url.slice(slash + 1));
+    const slash = selected.url.lastIndexOf('/');
+    const rootUrl = selected.url.slice(0, slash + 1);
+    const filename = versionedAssetUrl(selected.url.slice(slash + 1));
 
     SceneLoader.LoadAssetContainerAsync(rootUrl, filename, scene, undefined, '.glb')
       .then((container) => {
@@ -196,6 +215,9 @@ export function AssetExplorerApp() {
               {NATION_META[n].label.replace(' Tribe', '')}
             </button>
           ))}
+          <button class={`btn btn-sm ${filter === 'resources' ? 'btn-active' : ''}`} onClick={() => setFilter('resources')}>
+            Resources
+          </button>
           <button class={`btn btn-sm ${filter === 'world' ? 'btn-active' : ''}`} onClick={() => setFilter('world')}>
             Nature &amp; Props
           </button>

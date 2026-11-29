@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v2';
+export const ASSET_VERSION = 'detailed-v3';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -228,7 +228,66 @@ export const REQUIRED_ASSETS = {
       },
     },
   },
+  resources: {
+    wood: '/models/resources/wood.glb',
+    planks: '/models/resources/planks.glb',
+    stone: '/models/resources/stone.glb',
+    coal: '/models/resources/coal.glb',
+    iron_ore: '/models/resources/iron_ore.glb',
+    iron_ingots: '/models/resources/iron_ingots.glb',
+    gold: '/models/resources/gold.glb',
+    sulfur: '/models/resources/sulfur.glb',
+    grain: '/models/resources/grain.glb',
+    flour: '/models/resources/flour.glb',
+    bread: '/models/resources/bread.glb',
+    fish: '/models/resources/fish.glb',
+    meat: '/models/resources/meat.glb',
+    water: '/models/resources/water.glb',
+    honey: '/models/resources/honey.glb',
+    mead: '/models/resources/mead.glb',
+    wine: '/models/resources/wine.glb',
+    tools: '/models/resources/tools.glb',
+    weapons: '/models/resources/weapons.glb',
+  },
 } as const;
+
+export interface ResourceCatalogEntry {
+  id: string;
+  key: keyof typeof REQUIRED_ASSETS.resources;
+  label: string;
+  url: string;
+}
+
+const RESOURCE_LABELS: Record<keyof typeof REQUIRED_ASSETS.resources, string> = {
+  wood: 'Wood (Stacked Logs)',
+  planks: 'Planks (Sawn Boards)',
+  stone: 'Stone (Cut Ashlar Blocks)',
+  coal: 'Coal (Anthracite Mound)',
+  iron_ore: 'Iron Ore (Hematite Rock)',
+  iron_ingots: 'Iron Ingots (Forged Bars)',
+  gold: 'Gold (Bullion Bars)',
+  sulfur: 'Sulfur (Brimstone Crystals)',
+  grain: 'Grain (Golden Wheat Sheaf)',
+  flour: 'Flour (Burlap Sack)',
+  bread: 'Bread (Sourdough Loaves)',
+  fish: 'Fish (Wicker Trout Basket)',
+  meat: 'Meat (Glazed Roast Ham)',
+  water: 'Water (Oak Stave Bucket)',
+  honey: 'Honey (Glazed Honey Pot)',
+  mead: 'Mead (Oak Barrel Cask)',
+  wine: 'Wine (Roman Amphora)',
+  tools: 'Tools (Hammer & Pick Crate)',
+  weapons: 'Weapons (Sword & Shield)',
+};
+
+export const RESOURCE_MODEL_CATALOG: ResourceCatalogEntry[] = (
+  Object.entries(REQUIRED_ASSETS.resources) as Array<[keyof typeof REQUIRED_ASSETS.resources, string]>
+).map(([key, url]) => ({
+  id: `resource-${key}`,
+  key,
+  label: RESOURCE_LABELS[key],
+  url,
+}));
 
 function titleCase(key: string): string {
   return key
