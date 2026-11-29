@@ -268,7 +268,6 @@ export class GameController {
     // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
     const isLowTier = this.postFx.getTier() === 'low';
-    this.envRenderer.setUseGlbMeshes(!isLowTier);
     this.terrainRenderer.setLowQuality(isLowTier);
     if (!isLowTier) {
       this.terrainRenderer.setSubdivision(2);
@@ -292,16 +291,14 @@ export class GameController {
     this.weatherRenderer.setEnabled(this.postFx.getTier() !== 'low');
     this.weatherRenderer.applyTheme(this.themeId);
 
-    // Preload the 2 active nations', 19 shared 3D resources, and 5 sculpted nature .glb prefabs asynchronously
+    // Preload the 2 active nations', 19 shared 3D resources, and 11 sculpted nature .glb prefabs asynchronously
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
       this.resourceRenderer.rebuildAll();
-      if (this.postFx.getTier() !== 'low') {
-        this.envRenderer.rebuild();
-        this.envRenderer.applyTheme(getVisualTheme(this.themeId));
-      }
+      this.envRenderer.rebuild();
+      this.envRenderer.applyTheme(getVisualTheme(this.themeId));
       this.scenicRenderer.rebuild();
     });
 

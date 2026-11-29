@@ -93,16 +93,13 @@ export class MapEditorController {
       Math.floor(this.map.height * 0.5),
     );
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
-    this.envRenderer.setUseGlbMeshes(this.postFx.getTier() !== 'low');
     this.applyTheme(this.themeId);
 
     // Preload sculpted nature GLBs asynchronously
     void this.glbCache.preloadNations([]).then(() => {
       if (this.disposed) return;
-      if (this.postFx.getTier() !== 'low') {
-        this.envRenderer.rebuild();
-        this.envRenderer.applyTheme(getVisualTheme(this.themeId));
-      }
+      this.envRenderer.rebuild();
+      this.envRenderer.applyTheme(getVisualTheme(this.themeId));
       this.scenicRenderer.rebuild();
     });
 
@@ -142,7 +139,6 @@ export class MapEditorController {
     this.waterRenderer.build();
 
     this.envRenderer = new EnvironmentRenderer(this.scene, this.map, this.glbCache);
-    this.envRenderer.setUseGlbMeshes(highQuality);
     this.envRenderer.build();
 
     this.scenicRenderer = new ScenicPropsRenderer(this.scene, this.map, this.glbCache);
