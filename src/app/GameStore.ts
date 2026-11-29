@@ -116,6 +116,8 @@ export interface GameSnapshot {
   theme: ThemeId;
   quality: QualityTier;
   muted: boolean;
+  sfxVolume: number;
+  ambienceVolume: number;
   hasSave: boolean;
   pauseMenuOpen: boolean;
   saveSlots: Array<SaveSlotInfo | null>;
@@ -157,6 +159,8 @@ export interface GameCommands {
   exportSave: () => void;
   togglePause: () => void;
   toggleMute: () => void;
+  setSfxVolume: (volume: number) => void;
+  setAmbienceVolume: (volume: number) => void;
   cycleTheme: () => void;
   cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
@@ -191,6 +195,8 @@ export class GameStore {
       theme: 'spring',
       quality: 'medium',
       muted: false,
+      sfxVolume: 0.85,
+      ambienceVolume: 0.65,
       hasSave,
       pauseMenuOpen: false,
       saveSlots: [null, null, null],

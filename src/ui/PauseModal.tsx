@@ -5,6 +5,8 @@ import { QualityTier, QUALITY_PRESETS } from '../game/GraphicsQuality';
 interface PauseModalProps {
   slots: Array<SaveSlotInfo | null>;
   quality: QualityTier;
+  sfxVolume: number;
+  ambienceVolume: number;
   commands: GameCommands;
 }
 
@@ -14,7 +16,7 @@ function formatTime(sec: number): string {
   return `${m}:${s}`;
 }
 
-export function PauseModal({ slots, quality, commands }: PauseModalProps) {
+export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, commands }: PauseModalProps) {
   return (
     <div class="outcome-backdrop" data-testid="pause-modal">
       <div class="outcome-card" style={{ width: '400px', textAlign: 'left' }}>
@@ -69,8 +71,45 @@ export function PauseModal({ slots, quality, commands }: PauseModalProps) {
           })}
         </div>
 
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            marginBottom: '10px',
+            padding: '8px 10px',
+            background: 'rgba(20, 16, 12, 0.72)',
+            border: '1px solid rgba(212, 169, 92, 0.35)',
+            borderRadius: '6px',
+            fontSize: '0.75rem',
+          }}
+        >
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: '#f2d394' }}>World &amp; Animation SFX ({Math.round(sfxVolume * 100)}%)</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={sfxVolume}
+              onInput={(e) => commands.setSfxVolume(Number((e.target as HTMLInputElement).value))}
+            />
+          </label>
+          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: '#f2d394' }}>Nature Ambience ({Math.round(ambienceVolume * 100)}%)</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={ambienceVolume}
+              onInput={(e) => commands.setAmbienceVolume(Number((e.target as HTMLInputElement).value))}
+            />
+          </label>
+        </div>
+
         <div style={{ fontSize: '0.7rem', color: '#c2b294', marginBottom: '12px', lineHeight: '1.45' }}>
-          <strong>Shortcuts:</strong> H = Center Castle · T = Cycle Season Theme · M = Mute SFX · Space = Pause · F3 = Debug
+          <strong>Shortcuts:</strong> H = Center Castle · T = Cycle Season Theme · M = Mute Audio · Space = Pause · F3 = Debug
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
