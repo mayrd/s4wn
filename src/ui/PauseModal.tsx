@@ -1,6 +1,8 @@
 import { GameCommands } from '../app/GameStore';
 import { SaveSlotInfo } from '../core/SaveManager';
 import { QualityTier, QUALITY_PRESETS } from '../game/GraphicsQuality';
+import { LOCALE_OPTIONS } from '../i18n/types';
+import { useTranslation } from '../i18n/i18n';
 
 interface PauseModalProps {
   slots: Array<SaveSlotInfo | null>;
@@ -18,11 +20,13 @@ function formatTime(sec: number): string {
 }
 
 export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVolume, commands }: PauseModalProps) {
+  const { locale, setLocale, t } = useTranslation();
+
   return (
     <div class="outcome-backdrop" data-testid="pause-modal">
       <div class="outcome-card" style={{ width: '400px', textAlign: 'left' }}>
         <h2 class="selection-title" style={{ textAlign: 'center', marginBottom: '10px' }}>
-          Game Menu &amp; Save Slots
+          {t('pause.title')}
         </h2>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
@@ -43,11 +47,11 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
                 }}
               >
                 <div style={{ fontSize: '0.78rem' }}>
-                  <strong style={{ color: '#f2d394' }}>Slot {slotNum}</strong>
+                  <strong style={{ color: '#f2d394' }}>{t('pause.slot', { n: slotNum })}</strong>
                   <div style={{ fontSize: '0.68rem', color: '#c2b294' }}>
                     {info
                       ? `${info.nation ?? 'Match'} · ${formatTime(info.gameTime)} · ${new Date(info.timestamp).toLocaleTimeString()}`
-                      : 'Empty'}
+                      : t('pause.empty')}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '4px' }}>
@@ -56,7 +60,7 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
                     data-testid={`save-slot-${slotNum}`}
                     onClick={() => commands.saveSlot(slotNum)}
                   >
-                    Save
+                    {t('pause.save')}
                   </button>
                   <button
                     class="btn btn-sm"
@@ -64,7 +68,7 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
                     disabled={!info}
                     onClick={() => commands.loadSlot(slotNum)}
                   >
-                    Load
+                    {t('pause.load')}
                   </button>
                 </div>
               </div>
@@ -85,8 +89,24 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
             fontSize: '0.75rem',
           }}
         >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+            <span style={{ color: '#f2d394' }}>{t('pause.language')}</span>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {LOCALE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  class={`btn btn-sm ${locale === opt.code ? 'btn-active' : ''}`}
+                  data-testid={`settings-lang-${opt.code}`}
+                  style={{ padding: '2px 6px', fontSize: '0.68rem' }}
+                  onClick={() => setLocale(opt.code)}
+                >
+                  {opt.flag} {opt.code.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
           <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <span style={{ color: '#f2d394' }}>World &amp; Animation SFX ({Math.round(sfxVolume * 100)}%)</span>
+            <span style={{ color: '#f2d394' }}>{t('pause.sfxVol')} ({Math.round(sfxVolume * 100)}%)</span>
             <input
               type="range"
               min="0"
@@ -97,7 +117,7 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
             />
           </label>
           <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <span style={{ color: '#f2d394' }}>Nature Ambience ({Math.round(ambienceVolume * 100)}%)</span>
+            <span style={{ color: '#f2d394' }}>{t('pause.ambVol')} ({Math.round(ambienceVolume * 100)}%)</span>
             <input
               type="range"
               min="0"
@@ -108,7 +128,7 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
             />
           </label>
           <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <span style={{ color: '#f2d394' }}>Medieval Music ({Math.round(musicVolume * 100)}%)</span>
+            <span style={{ color: '#f2d394' }}>{t('pause.musicVol')} ({Math.round(musicVolume * 100)}%)</span>
             <input
               type="range"
               min="0"
@@ -120,45 +140,21 @@ export function PauseModal({ slots, quality, sfxVolume, ambienceVolume, musicVol
           </label>
         </div>
 
-        <div style={{ fontSize: '0.7rem', color: '#c2b294', marginBottom: '12px', lineHeight: '1.45' }}>
-          <strong>Shortcuts:</strong> H = Center Castle · T = Cycle Season Theme · M = Mute Audio · Space = Pause · F3 = Debug
-        </div>
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <button
-            class="btn btn-primary"
-            data-testid="btn-resume-game"
-            onClick={() => commands.togglePauseMenu()}
-          >
-            Resume Match
+          <button class="btn" data-testid="btn-quality" onClick={() => commands.cycleQuality()}>
+            {t('pause.quality')}: {QUALITY_PRESETS[quality].label}
           </button>
-          <button
-            class="btn"
-            data-testid="btn-quality"
-            onClick={() => commands.cycleQuality()}
-          >
-            Graphics Quality: {QUALITY_PRESETS[quality].label}
+          <button class="btn" data-testid="btn-export-save" onClick={() => commands.exportSave()}>
+            {t('pause.exportSave')}
           </button>
-          <button
-            class="btn"
-            data-testid="btn-export-save"
-            onClick={() => commands.exportSave()}
-          >
-            Export Quick-Save (.json)
+          <button class="btn" data-testid="btn-export-replay" onClick={() => commands.exportReplay()}>
+            {t('pause.exportReplay')}
           </button>
-          <button
-            class="btn"
-            data-testid="btn-export-replay"
-            onClick={() => commands.exportReplay()}
-          >
-            Export Match Replay (.json)
+          <button class="btn btn-primary" data-testid="btn-resume-match" onClick={() => commands.togglePauseMenu()}>
+            {t('pause.resumeMatch')}
           </button>
-          <button
-            class="btn"
-            data-testid="btn-exit-menu"
-            onClick={() => commands.exitToMenu()}
-          >
-            Return to Main Menu
+          <button class="btn" data-testid="btn-exit-menu" onClick={() => commands.exitToMenu()}>
+            {t('pause.returnMenu')}
           </button>
         </div>
       </div>

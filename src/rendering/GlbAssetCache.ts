@@ -116,6 +116,8 @@ export function resolveUnitGlbUrl(kind: UnitKind, nation: PlayableNation = 'roma
       return u.bowman;
     case UnitKind.Pioneer:
     case UnitKind.Geologist:
+    case UnitKind.Thief:
+    case UnitKind.Gardener:
       return u.pioneer;
     default:
       return u.settler;

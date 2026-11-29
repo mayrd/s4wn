@@ -13,9 +13,13 @@ import {
   Vector3,
   Color3,
   Color4,
+  MeshBuilder,
+  StandardMaterial,
+  TransformNode,
 } from '@babylonjs/core';
 import { GameLoop } from '../game/GameLoop';
 import { createRomanSkirmish, recruitPlayerUnit, checkMatchOutcome, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
+import { ScenarioId, CustomMapPayload } from '../game/ScenarioPresets';
 import { TutorialTracker } from '../game/TutorialSteps';
 import {
   BuildingType,
@@ -28,7 +32,7 @@ import {
   resourceName,
   ResourceType,
 } from '../economy/types';
-import { UnitKind, UnitStance, UnitState } from '../game/types';
+import { Terrain, UnitKind, UnitStance, UnitState } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
 import { ReplayLog } from '../core/ReplayLog';
 import { soundManager } from '../audio/SoundManager';
@@ -118,6 +122,9 @@ export class GameController {
   private playerNation: PlayableNation;
   private replayLog: ReplayLog;
   private playbackReplay: ReplayLog | null = null;
+  private minimapRgba: Uint8ClampedArray | null = null;
+  private lastMinimapTick = -100;
+  private workAreaFlag: TransformNode | null = null;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
   private onFirstGesture: () => void;
@@ -130,6 +137,8 @@ export class GameController {
     mapSize: MapSizeOption = 80,
     theme: ThemeId = 'spring',
     playbackReplay?: ReplayLog,
+    scenario: ScenarioId = 'standard',
+    customMap?: CustomMapPayload,
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
@@ -157,7 +166,13 @@ export class GameController {
 
     // Create or restore match
     const size = mode === 'tutorial' ? 80 : mapSize;
-    this.gameLoop = createRomanSkirmish({ width: size, height: size, nation: this.playerNation });
+    this.gameLoop = createRomanSkirmish({
+      width: size,
+      height: size,
+      nation: this.playerNation,
+      scenario: mode === 'tutorial' ? 'standard' : scenario,
+      customMap,
+    });
     if (mode === 'load') {
       if (this.gameLoop.load()) {
         this.gameLoop.state.isPaused = false;
@@ -1147,8 +1162,17 @@ export class GameController {
             : rawB.kind === BuildingType.Castle || rawB.kind === BuildingType.Fortress || rawB.kind === BuildingType.DarkFortress
               ? 8
               : 0,
+        outputPileCount: eco.logistics.getStackCountAt(rawB.x, rawB.y),
+        outputLimit: 8,
       };
     }
+
+    // Show 3D Work-Area Flag whenever a gatherer building with a work-area is selected
+    this.updateWorkAreaFlag(
+      rawB && rawB.constructionProgress >= 1.0 && (rawB.workCenterX !== undefined || rawB.kind === BuildingType.Woodcutter || rawB.kind === BuildingType.Stonecutter || rawB.kind === BuildingType.Farm || rawB.kind === BuildingType.Fisherman)
+        ? { x: rawB.workCenterX ?? rawB.x, z: rawB.workCenterY ?? rawB.y }
+        : null,
+    );
 
     const cam = this.cameraController.getTargetXZ();
     const resCopy: Record<number, number> = {};
@@ -1193,6 +1217,7 @@ export class GameController {
       resources: resCopy,
       storageCapacity: eco.storageCapacity,
       population: playerUnits.length,
+      housingCap: this.gameLoop.getHousingCap(PLAYER_ID),
       militaryCount: playerUnits.filter(u => u.canFight()).length,
       selectedBuilding,
       selectedUnits,
@@ -1201,6 +1226,7 @@ export class GameController {
       minimap: {
         width: this.gameLoop.map.width,
         height: this.gameLoop.map.height,
+        terrainRgba: this.getMinimapTerrainRgba(),
         playerBuildings: eco.buildings.filter(b => b.ownerId === PLAYER_ID && b.hp > 0).map(b => ({ x: b.x, y: b.y })),
         enemyBuildings: eco.buildings
           .filter(
@@ -1221,8 +1247,80 @@ export class GameController {
     });
   }
 
+  private getMinimapTerrainRgba(): Uint8ClampedArray {
+    const map = this.gameLoop.map;
+    const w = map.width;
+    const h = map.height;
+    if (!this.minimapRgba || this.minimapRgba.length !== w * h * 4) {
+      this.minimapRgba = new Uint8ClampedArray(w * h * 4);
+    }
+    if (this.gameLoop.state.ticks - this.lastMinimapTick < 10 && this.lastMinimapTick >= 0) {
+      return this.minimapRgba;
+    }
+    this.lastMinimapTick = this.gameLoop.state.ticks;
+    const buf = this.minimapRgba;
+    const roads = this.gameLoop.roadNetwork;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const vis = this.debugState.fogEnabled ? map.getVisibility(x, y) : 1.0;
+        if (vis <= 0.05) {
+          buf[idx] = 16;
+          buf[idx + 1] = 20;
+          buf[idx + 2] = 24;
+          buf[idx + 3] = 255;
+          continue;
+        }
+        const t = map.get(x, y)?.terrain ?? Terrain.Grass;
+        let r = 82, g = 132, b = 56;
+        if (t === Terrain.Forest) { r = 42; g = 88; b = 38; }
+        else if (t === Terrain.Water || t === Terrain.DeepWater) { r = 36; g = 98; b = 152; }
+        else if (t === Terrain.Mountain) { r = 122; g = 118; b = 112; }
+        else if (t === Terrain.Desert) { r = 204; g = 176; b = 112; }
+        else if (t === Terrain.Snow) { r = 224; g = 234; b = 244; }
+        else if (t === Terrain.Swamp) { r = 68; g = 78; b = 48; }
+        if (roads.getSpeedMultiplier(x, y) > 1.15) {
+          r = 178; g = 170; b = 152;
+        }
+        const dim = vis < 0.55 ? 0.55 : 1.0;
+        buf[idx] = Math.round(r * dim);
+        buf[idx + 1] = Math.round(g * dim);
+        buf[idx + 2] = Math.round(b * dim);
+        buf[idx + 3] = 255;
+      }
+    }
+    return buf;
+  }
+
+  private updateWorkAreaFlag(pos: { x: number; z: number } | null): void {
+    if (!pos) {
+      if (this.workAreaFlag) this.workAreaFlag.setEnabled(false);
+      return;
+    }
+    if (!this.workAreaFlag) {
+      const root = new TransformNode('work-area-flag', this.scene);
+      const pole = MeshBuilder.CreateCylinder('waf-pole', { diameter: 0.08, height: 1.7, tessellation: 6 }, this.scene);
+      pole.position.y = 0.85;
+      pole.isPickable = false;
+      pole.parent = root;
+      const banner = MeshBuilder.CreateBox('waf-banner', { width: 0.72, height: 0.42, depth: 0.05 }, this.scene);
+      banner.position.set(0.36, 1.45, 0);
+      banner.isPickable = false;
+      banner.parent = root;
+      const mat = new StandardMaterial('waf-mat', this.scene);
+      mat.diffuseColor = new Color3(0.96, 0.78, 0.22);
+      mat.emissiveColor = new Color3(0.45, 0.32, 0.04);
+      banner.material = mat;
+      this.workAreaFlag = root;
+    }
+    const wy = this.gameLoop.map.getHeightAt(pos.x, pos.z);
+    this.workAreaFlag.position.set(pos.x, wy, pos.z);
+    this.workAreaFlag.setEnabled(true);
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.workAreaFlag?.dispose();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('pointerdown', this.onFirstGesture);

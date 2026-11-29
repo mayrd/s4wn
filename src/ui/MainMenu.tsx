@@ -2,6 +2,9 @@ import { useState } from 'preact/hooks';
 import { GameCommands, MapSizeOption } from '../app/GameStore';
 import { REQUIRED_ASSETS, HUMAN_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
+import { SCENARIO_PRESETS, ScenarioId } from '../game/ScenarioPresets';
+import { LOCALE_OPTIONS } from '../i18n/types';
+import { useTranslation } from '../i18n/i18n';
 
 interface MainMenuProps {
   hasSave: boolean;
@@ -9,22 +12,39 @@ interface MainMenuProps {
 }
 
 const MAP_SIZES: Array<[MapSizeOption, string]> = [
-  [64, 'Small (64×64)'],
-  [80, 'Medium (80×80)'],
-  [100, 'Large (100×100)'],
+  [64, '64×64'],
+  [80, '80×80'],
+  [100, '100×100'],
 ];
 
 export function MainMenu({ hasSave, commands }: MainMenuProps) {
+  const { locale, setLocale, t } = useTranslation();
   const [nation, setNation] = useState<PlayableNation>('romans');
   const [mapSize, setMapSize] = useState<MapSizeOption>(80);
   const [theme, setTheme] = useState<ThemeId>('spring');
+  const [scenario, setScenario] = useState<ScenarioId>('standard');
   const meta = NATION_META[nation];
 
   return (
     <div class="menu-backdrop" data-testid="main-menu">
-      <div class="menu-card" style={{ width: '390px' }}>
+      <div class="menu-card" style={{ width: '410px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '4px', marginBottom: '2px' }}>
+          {LOCALE_OPTIONS.map((opt) => (
+            <button
+              key={opt.code}
+              class={`btn btn-sm ${locale === opt.code ? 'btn-active' : ''}`}
+              data-testid={`lang-${opt.code}`}
+              style={{ padding: '2px 6px', fontSize: '0.68rem' }}
+              title={opt.label}
+              onClick={() => setLocale(opt.code)}
+            >
+              {opt.flag} {opt.code.toUpperCase()}
+            </button>
+          ))}
+        </div>
+
         <img class="menu-logo" src={REQUIRED_ASSETS.ui.logo} alt="S4WN" />
-        <p class="menu-subtitle">Settlers IV · Web-Native v2</p>
+        <p class="menu-subtitle">{t('menu.subtitle')}</p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
           {HUMAN_NATIONS.map((id) => {
@@ -44,6 +64,35 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           })}
         </div>
 
+        <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.72rem', color: '#c2b294', minWidth: '58px' }}>{t('menu.scenario')}:</span>
+          <select
+            data-testid="select-scenario"
+            value={scenario}
+            onChange={(e) => {
+              const id = (e.target as HTMLSelectElement).value as ScenarioId;
+              setScenario(id);
+              const preset = SCENARIO_PRESETS.find((s) => s.id === id);
+              if (preset) setTheme(preset.recommendedTheme);
+            }}
+            style={{
+              flex: 1,
+              background: 'rgba(20, 16, 12, 0.85)',
+              color: '#f2e6cf',
+              border: '1px solid rgba(212, 169, 92, 0.45)',
+              borderRadius: '4px',
+              padding: '4px 6px',
+              fontSize: '0.75rem',
+            }}
+          >
+            {SCENARIO_PRESETS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label} — {s.tagline}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
           {MAP_SIZES.map(([size, label]) => (
             <button
@@ -52,7 +101,7 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
               data-testid={`mapsize-${size}`}
               onClick={() => setMapSize(size)}
             >
-              {label.split(' ')[0]}
+              {label}
             </button>
           ))}
         </div>
@@ -73,9 +122,9 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
         <button
           class="btn btn-primary"
           data-testid="btn-new-skirmish"
-          onClick={() => commands.startNewSkirmish(nation, mapSize, theme)}
+          onClick={() => commands.startNewSkirmish(nation, mapSize, theme, scenario)}
         >
-          Start {meta.label} Skirmish
+          {t('menu.startSkirmish', { nation: meta.label })}
         </button>
 
         <button
@@ -83,7 +132,7 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           data-testid="btn-tutorial"
           onClick={() => commands.startTutorial()}
         >
-          Guided Roman Tutorial (7 Steps)
+          {t('menu.tutorial')}
         </button>
 
         {hasSave && (
@@ -92,7 +141,7 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
             data-testid="btn-continue"
             onClick={() => commands.loadSavedGame()}
           >
-            Continue Saved Game
+            {t('menu.continue')}
           </button>
         )}
 
@@ -102,11 +151,11 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
             data-testid="btn-open-editor"
             onClick={() => commands.openMapEditor(mapSize, theme)}
           >
-            🗺️ Map Editor
+            {t('menu.mapEditor')}
           </button>
 
-          <label class="btn" style={{ textAlign: 'center', cursor: 'pointer' }} data-testid="btn-watch-replay">
-            📽️ Watch Replay
+          <label class="btn" style={{ textAlign: 'center', cursor: 'pointer' }} data-testid="btn-play-custom-map">
+            {t('menu.playCustomMap')}
             <input
               type="file"
               accept=".json,application/json"
@@ -114,17 +163,31 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
               onChange={(e) => {
                 const file = (e.target as HTMLInputElement).files?.[0];
                 if (!file) return;
-                void file.text().then((text) => commands.watchReplay(text));
+                void file.text().then((text) => commands.startCustomMap(text, nation));
               }}
             />
           </label>
         </div>
 
+        <label class="btn" style={{ textAlign: 'center', cursor: 'pointer' }} data-testid="btn-watch-replay">
+          {t('menu.watchReplay')}
+          <input
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = (e.target as HTMLInputElement).files?.[0];
+              if (!file) return;
+              void file.text().then((text) => commands.watchReplay(text));
+            }}
+          />
+        </label>
+
         <div class="menu-hints">
-          <strong>Controls</strong>
+          <strong>{t('menu.controlsTitle')}</strong>
           <br />• WASD / Arrows: Pan · Wheel: Zoom close into meadows · Q/E: Rotate
           <br />• Left-click / Drag: Select · Right-click: Move or attack
-          <br />• Space: Pause · F3: Debug · <a href="/?explorer=1" style={{ color: '#e6b85c' }}>Asset Explorer</a> · <a href="/?editor=1" style={{ color: '#e6b85c' }}>Map Editor</a>
+          <br />• Space: Pause · F3: Debug · <a href="/?explorer=1" style={{ color: '#e6b85c' }}>{t('menu.assetExplorer')}</a> · <a href="/?editor=1" style={{ color: '#e6b85c' }}>{t('menu.mapEditor')}</a>
         </div>
       </div>
     </div>

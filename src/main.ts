@@ -22,6 +22,7 @@ const isEditorRoute = params.get('editor') === '1';
 function mountStandaloneEditor(
   size: import('./app/GameStore').MapSizeOption = 80,
   theme: import('./game/VisualThemes').ThemeId = 'spring',
+  onPlayMap?: (mapJson: string) => void,
 ): void {
   if (!uiRoot) return;
   void import('./ui/MapEditorApp').then(({ MapEditorApp }) => {
@@ -29,6 +30,7 @@ function mountStandaloneEditor(
       h(MapEditorApp, {
         initialSize: size,
         initialTheme: theme,
+        onPlayMap,
         onExit: () => {
           if (isEditorRoute) {
             window.location.href = '/';
@@ -64,6 +66,8 @@ async function startMatch(
   mapSize: import('./app/GameStore').MapSizeOption = 80,
   theme: import('./game/VisualThemes').ThemeId = 'spring',
   playbackReplay?: import('./core/ReplayLog').ReplayLog,
+  scenario: import('./game/ScenarioPresets').ScenarioId = 'standard',
+  customMap?: import('./game/ScenarioPresets').CustomMapPayload,
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -74,13 +78,23 @@ async function startMatch(
     throw new Error('Missing #renderCanvas element');
   }
   const { GameController } = await import('./app/GameController');
-  controller = new GameController(canvas, store, mode, nation, mapSize, theme, playbackReplay);
+  controller = new GameController(canvas, store, mode, nation, mapSize, theme, playbackReplay, scenario, customMap);
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
-  startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring') => {
-    void startMatch('new', nation, mapSize, theme).catch((err) => errorHandler.handleError('StartMatch', err));
+  startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring', scenario = 'standard') => {
+    void startMatch('new', nation, mapSize, theme, undefined, scenario).catch((err) => errorHandler.handleError('StartMatch', err));
+  },
+  startCustomMap: (mapJson: string, nation = 'romans') => {
+    void (async () => {
+      const { parseCustomMapJson } = await import('./game/ScenarioPresets');
+      const custom = parseCustomMapJson(mapJson);
+      const mapSize = ([64, 80, 100].includes(custom.width) ? custom.width : 80) as import('./app/GameStore').MapSizeOption;
+      const theme = custom.theme ?? 'spring';
+      if (uiRoot) render(h(App, { store }), uiRoot);
+      await startMatch('new', nation, mapSize, theme, undefined, 'standard', custom);
+    })().catch((err) => errorHandler.handleError('StartCustomMap', err));
   },
   startTutorial: () => {
     void startMatch('tutorial', 'romans', 80, 'spring').catch((err) => errorHandler.handleError('StartTutorial', err));
@@ -103,7 +117,9 @@ store.commands = {
       controller.dispose();
       controller = null;
     }
-    mountStandaloneEditor(mapSize, theme);
+    mountStandaloneEditor(mapSize, theme, (mapJson) => {
+      store.commands?.startCustomMap(mapJson, 'romans');
+    });
   },
   exitToMenu: () => {
     if (controller) {

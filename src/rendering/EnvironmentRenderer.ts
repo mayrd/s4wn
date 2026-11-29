@@ -56,6 +56,7 @@ export class EnvironmentRenderer {
   private namedWindMats = new Map<string, ShaderMaterial>();
   private textures: Texture[] = [];
   private clouds: CloudEntry[] = [];
+  private glbCanopyMeshes: Mesh[] = [];
   private elapsed = 0;
   private useGlbMeshes = true;
 
@@ -244,6 +245,16 @@ export class EnvironmentRenderer {
     // ── Build ThinInstance Batches (Sculpted Blender nature GLBs when loaded, procedural fallback on frame 0) ──
     const glb = this.useGlbMeshes ? this.glbCache : undefined;
 
+    const registerCanopySway = (meshes: Mesh[]) => {
+      for (const m of meshes) {
+        const lower = m.name.toLowerCase();
+        if (lower.includes('canopy') || lower.includes('foliage') || lower.includes('leaf') || lower.includes('needle')) {
+          m.unfreezeWorldMatrix();
+          this.glbCanopyMeshes.push(m);
+        }
+      }
+    };
+
     const pineGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.pine_tree,
       new Float32Array(pineGlbMats),
@@ -251,6 +262,7 @@ export class EnvironmentRenderer {
     );
     if (pineGlb) {
       this.meshes.push(...pineGlb);
+      registerCanopySway(pineGlb);
     } else {
       this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
       this.createWindBatch('pine-canopy', () => {
@@ -271,6 +283,7 @@ export class EnvironmentRenderer {
     );
     if (oakGlb) {
       this.meshes.push(...oakGlb);
+      registerCanopySway(oakGlb);
     } else {
       this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
       this.createWindBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns, { swayAmp: 0.055, swayFreq: 1.25, baseY: -0.6, fogDensity: 0.0042 });
@@ -283,6 +296,7 @@ export class EnvironmentRenderer {
     );
     if (bushGlb) {
       this.meshes.push(...bushGlb);
+      registerCanopySway(bushGlb);
     } else {
       this.createWindBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes, { swayAmp: 0.06, swayFreq: 1.9, baseY: -0.3 });
     }
@@ -390,6 +404,14 @@ export class EnvironmentRenderer {
       if (c.mesh.position.x > w + 16) {
         c.mesh.position.x = -16;
       }
+    }
+
+    // Gentle living breeze sway on Anno-1800 GLB leaf & needle canopies
+    for (let i = 0; i < this.glbCanopyMeshes.length; i++) {
+      const m = this.glbCanopyMeshes[i];
+      const phase = this.elapsed * (1.2 + i * 0.17) + i * 1.3;
+      m.position.x = Math.sin(phase) * 0.028;
+      m.position.z = Math.cos(phase * 0.85) * 0.022;
     }
   }
 
@@ -509,5 +531,6 @@ export class EnvironmentRenderer {
     this.namedWindMats.clear();
     this.textures = [];
     this.clouds = [];
+    this.glbCanopyMeshes = [];
   }
 }

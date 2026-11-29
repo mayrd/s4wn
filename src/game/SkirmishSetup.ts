@@ -11,6 +11,12 @@ import { Economy, BuildingData } from './Economy';
 import { BuildingType, ResourceType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { carveScenicRiver } from './ScenicFeatures';
+import {
+  ScenarioId,
+  CustomMapPayload,
+  applyScenarioGeography,
+  applyCustomMapToGameMap,
+} from './ScenarioPresets';
 
 export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
@@ -22,6 +28,8 @@ export interface SkirmishConfig {
   width: number;
   height: number;
   nation?: SkirmishNation;
+  scenario?: ScenarioId;
+  customMap?: CustomMapPayload;
 }
 
 const DEFAULT_CONFIG: SkirmishConfig = {
@@ -69,8 +77,17 @@ function addCompletedBuilding(
  */
 export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): GameLoop {
   const nation = config.nation ?? 'romans';
-  const map = new GameMap(config.width, config.height, 'demo');
-  carveSkirmishGeography(map);
+  const w = config.customMap?.width ?? config.width;
+  const h = config.customMap?.height ?? config.height;
+  const map = new GameMap(w, h, 'demo');
+  if (config.customMap) {
+    applyCustomMapToGameMap(map, config.customMap);
+  } else {
+    carveSkirmishGeography(map);
+    if (config.scenario) {
+      applyScenarioGeography(map, config.scenario);
+    }
+  }
 
   const loop = new GameLoop(map);
   loop.territoryManager.currentNationId = PLAYER_ID;

@@ -265,7 +265,66 @@ export class GameLoop {
           this.unitManager.moveUnitTo(u.id, nextMtn.x, nextMtn.y, this.map);
         }
       }
+
+      // 3. Gardener wasteland/swamp reclamation (converts Swamp back into green Grass)
+      if (u.kind === UnitKind.Gardener && !(u.state === UnitState.Moving && u.path && !u.path.isEmpty())) {
+        const cx = Math.round(u.x);
+        const cy = Math.round(u.y);
+        u.expandTimer++;
+        if (u.expandTimer >= 40) {
+          u.expandTimer = 0;
+          let reclaimed = false;
+          for (let dy = -2; dy <= 2 && !reclaimed; dy++) {
+            for (let dx = -2; dx <= 2 && !reclaimed; dx++) {
+              const t = this.map.get(cx + dx, cy + dy);
+              if (t && t.terrain === Terrain.Swamp) {
+                t.terrain = Terrain.Grass;
+                t.elevation = Math.max(1, t.elevation);
+                u.state = UnitState.Working;
+                reclaimed = true;
+              }
+            }
+          }
+        }
+      }
+
+      // 4. Thief scouting & stealing from nearby enemy buildings
+      if (u.kind === UnitKind.Thief && !(u.state === UnitState.Moving && u.path && !u.path.isEmpty())) {
+        u.expandTimer++;
+        if (u.expandTimer >= 60) {
+          u.expandTimer = 0;
+          const nearEnemy = this.economy?.buildings?.find(
+            (b) => b.ownerId !== (u.ownerId || 1) && Math.hypot(b.x - u.x, b.y - u.y) <= 4.5,
+          );
+          if (nearEnemy) {
+            this.economy.addResource(0 /* Wood */, 1);
+            this.economy.addResource(6 /* Gold */, 1);
+          }
+        }
+      }
     }
+  }
+
+  /** Total settlement housing capacity (base 14 + completed Residences). */
+  getHousingCap(ownerId = 1): number {
+    if (!this.economy?.buildings) return 14;
+    const residences = this.economy.buildings.filter(
+      (b) =>
+        b.constructionProgress >= 1.0 &&
+        b.ownerId === ownerId &&
+        (b.kind === BuildingType.SmallResidence ||
+          b.kind === BuildingType.MediumResidence ||
+          b.kind === BuildingType.LargeResidence),
+    );
+    return (
+      14 +
+      residences.reduce(
+        (sum, b) =>
+          sum +
+          (b.kind === BuildingType.LargeResidence ? 24 : b.kind === BuildingType.MediumResidence ? 14 : 8),
+        0,
+      )
+    );
   }
 
   /** Completed Residences generate new free Settlers up to settlement housing capacity. */
@@ -283,14 +342,7 @@ export class GameLoop {
     );
     if (residences.length === 0) return;
 
-    const housingCap =
-      14 +
-      residences.reduce(
-        (sum, b) =>
-          sum +
-          (b.kind === BuildingType.LargeResidence ? 24 : b.kind === BuildingType.MediumResidence ? 14 : 8),
-        0,
-      );
+    const housingCap = this.getHousingCap(1);
     const currentPop = this.unitManager
       .getAliveUnits()
       .filter((u) => u.ownerId === 1).length;
