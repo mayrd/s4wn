@@ -142,6 +142,22 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               <span class="build-name">Geologist (Find Mountain Ores)</span>
               <span class="build-cost">Cost: 1 Tool</span>
             </button>
+            <button
+              class="build-item"
+              data-testid="recruit-thief"
+              onClick={() => commands.recruitUnit(UnitKind.Thief)}
+            >
+              <span class="build-name">Thief (Scout &amp; Steal)</span>
+              <span class="build-cost">Free</span>
+            </button>
+            <button
+              class="build-item"
+              data-testid="recruit-gardener"
+              onClick={() => commands.recruitUnit(UnitKind.Gardener)}
+            >
+              <span class="build-name">Gardener (Reclaim Wasteland)</span>
+              <span class="build-cost">Free</span>
+            </button>
           </>
         ) : tab === 'divine' ? (
           <>

@@ -74,6 +74,24 @@ const UNIT_STATS: Record<UnitKind, UnitStats> = {
     canWork: true,
     canFight: false,
   },
+  [UnitKind.Thief]: {
+    maxHp: 85,
+    speed: 1.35,
+    attackDamage: 0,
+    attackRange: 0,
+    attackInterval: 0,
+    canWork: true,
+    canFight: false,
+  },
+  [UnitKind.Gardener]: {
+    maxHp: 90,
+    speed: 1.05,
+    attackDamage: 0,
+    attackRange: 0,
+    attackInterval: 0,
+    canWork: true,
+    canFight: false,
+  },
 };
 
 export class Unit {

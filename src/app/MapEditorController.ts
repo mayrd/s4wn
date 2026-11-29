@@ -230,7 +230,7 @@ export class MapEditorController {
     this.callbacks.onStatus('Rebuilt forests, foliage, and scenic props');
   }
 
-  exportMapJson(): void {
+  serializeMapJson(): string {
     const tiles: Array<{ t: Terrain; e: number }> = [];
     for (let y = 0; y < this.map.height; y++) {
       for (let x = 0; x < this.map.width; x++) {
@@ -238,13 +238,17 @@ export class MapEditorController {
         tiles.push({ t: tile?.terrain ?? Terrain.Grass, e: tile?.elevation ?? 1 });
       }
     }
-    const payload = JSON.stringify({
+    return JSON.stringify({
       version: 2,
       width: this.map.width,
       height: this.map.height,
       theme: this.themeId,
       tiles,
     });
+  }
+
+  exportMapJson(): void {
+    const payload = this.serializeMapJson();
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

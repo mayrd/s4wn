@@ -9,10 +9,12 @@ import { EDITOR_TOOLS, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
 import { MapSizeOption } from '../app/GameStore';
 import type { MapEditorController } from '../app/MapEditorController';
+import { useTranslation } from '../i18n/i18n';
 
 interface MapEditorAppProps {
   initialSize?: MapSizeOption;
   initialTheme?: ThemeId;
+  onPlayMap?: (mapJson: string) => void;
   onExit: () => void;
 }
 
@@ -22,14 +24,16 @@ const SIZES: readonly MapSizeOption[] = [64, 80, 100];
 export function MapEditorApp({
   initialSize = 80,
   initialTheme = 'spring',
+  onPlayMap,
   onExit,
 }: MapEditorAppProps) {
+  const { t } = useTranslation();
   const controllerRef = useRef<MapEditorController | null>(null);
   const [tool, setTool] = useState<EditorTool>('forest');
   const [radius, setRadius] = useState<BrushRadius>(2);
   const [size, setSize] = useState<MapSizeOption>(initialSize);
   const [theme, setTheme] = useState<ThemeId>(initialTheme);
-  const [status, setStatus] = useState<string>('Left-click & drag to paint terrain · Right-drag or WASD to pan');
+  const [status, setStatus] = useState<string>(t('editor.hint'));
 
   useEffect(() => {
     let cancelled = false;
@@ -51,9 +55,9 @@ export function MapEditorApp({
     };
   }, [initialSize, initialTheme]);
 
-  const handleTool = (t: EditorTool) => {
-    setTool(t);
-    controllerRef.current?.setTool(t);
+  const handleTool = (tTool: EditorTool) => {
+    setTool(tTool);
+    controllerRef.current?.setTool(tTool);
   };
 
   const handleRadius = (r: BrushRadius) => {
@@ -61,9 +65,9 @@ export function MapEditorApp({
     controllerRef.current?.setRadius(r);
   };
 
-  const handleTheme = (t: ThemeId) => {
-    setTheme(t);
-    controllerRef.current?.applyTheme(t);
+  const handleTheme = (th: ThemeId) => {
+    setTheme(th);
+    controllerRef.current?.applyTheme(th);
   };
 
   const handleSize = (s: MapSizeOption) => {
@@ -76,10 +80,10 @@ export function MapEditorApp({
       <header class="top-bar">
         <div class="res-strip">
           <span class="res-item">
-            <span class="res-val" style={{ color: '#f2d394' }}>🗺️ S4WN Map Editor</span>
+            <span class="res-val" style={{ color: '#f2d394' }}>{t('editor.title')}</span>
           </span>
           <span class="res-item">
-            <span class="res-label">Size:</span>
+            <span class="res-label">{t('editor.size')}:</span>
             {SIZES.map((s) => (
               <button
                 key={s}
@@ -92,15 +96,15 @@ export function MapEditorApp({
             ))}
           </span>
           <span class="res-item">
-            <span class="res-label">Theme:</span>
-            {THEME_ORDER.map((t) => (
+            <span class="res-label">{t('editor.theme')}:</span>
+            {THEME_ORDER.map((th) => (
               <button
-                key={t}
-                class={`btn btn-sm ${theme === t ? 'btn-active' : ''}`}
+                key={th}
+                class={`btn btn-sm ${theme === th ? 'btn-active' : ''}`}
                 style={{ marginLeft: '4px' }}
-                onClick={() => handleTheme(t)}
+                onClick={() => handleTheme(th)}
               >
-                {VISUAL_THEMES[t].badge}
+                {VISUAL_THEMES[th].badge}
               </button>
             ))}
           </span>
@@ -108,13 +112,25 @@ export function MapEditorApp({
 
         <div class="top-controls">
           <button class="btn btn-sm" onClick={() => controllerRef.current?.regenerateMap(size)}>
-            🎲 New Random
+            {t('editor.newRandom')}
           </button>
-          <button class="btn btn-sm btn-primary" onClick={() => controllerRef.current?.rebuildNature()}>
-            🌲 Rebuild Nature
+          <button class="btn btn-sm" onClick={() => controllerRef.current?.rebuildNature()}>
+            {t('editor.rebuildNature')}
           </button>
+          {onPlayMap && (
+            <button
+              class="btn btn-sm btn-primary"
+              data-testid="btn-editor-play"
+              onClick={() => {
+                const json = controllerRef.current?.serializeMapJson();
+                if (json) onPlayMap(json);
+              }}
+            >
+              {t('editor.playMap')}
+            </button>
+          )}
           <label class="btn btn-sm" style={{ cursor: 'pointer' }}>
-            📂 Import
+            {t('editor.import')}
             <input
               type="file"
               accept=".json,application/json"
@@ -127,10 +143,10 @@ export function MapEditorApp({
             />
           </label>
           <button class="btn btn-sm" onClick={() => controllerRef.current?.exportMapJson()}>
-            💾 Export
+            {t('editor.export')}
           </button>
           <button class="btn btn-sm" data-testid="btn-editor-exit" onClick={onExit}>
-            ← Main Menu
+            {t('editor.backMenu')}
           </button>
         </div>
       </header>

@@ -124,6 +124,12 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 {selectedBuilding.assignedSettlers === 0 ? ' — waiting for free settler' : ' — working'}
               </div>
             )}
+            {selectedBuilding.outputs.length > 0 &&
+              (selectedBuilding.outputPileCount ?? 0) >= (selectedBuilding.outputLimit ?? 8) && (
+              <div class="selection-subnote" style={{ color: '#ffb74d', fontWeight: 600 }} data-testid="output-full-badge">
+                Output Full ({selectedBuilding.outputPileCount}/{selectedBuilding.outputLimit ?? 8}) — waiting for carriers
+              </div>
+            )}
           </div>
         )}
 

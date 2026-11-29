@@ -19,6 +19,7 @@ import {
   MeshBuilder,
   StandardMaterial,
   PBRMaterial,
+  TransformNode,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import {
@@ -34,6 +35,33 @@ import {
   versionedAssetUrl,
 } from '../app/AssetManifest';
 import { PROCEDURAL_MODEL_CATALOG, ProceduralModelEntry } from './ProceduralPropsCatalog';
+import { BuildingType } from '../economy/types';
+import {
+  BuildingAnimRig,
+  attachBuildingAnimation,
+  updateBuildingAnimation,
+} from '../rendering/BuildingAnimations';
+import { useTranslation } from '../i18n/i18n';
+
+function resolveExplorerBuildingType(id: string): BuildingType | null {
+  const key = id.toLowerCase();
+  if (key.includes('castle')) return BuildingType.Castle;
+  if (key.includes('guard_tower')) return BuildingType.GuardTower;
+  if (key.includes('barracks')) return BuildingType.Barracks;
+  if (key.includes('woodcutter')) return BuildingType.Woodcutter;
+  if (key.includes('sawmill')) return BuildingType.Sawmill;
+  if (key.includes('farm')) return BuildingType.Farm;
+  if (key.includes('mill') && !key.includes('sawmill')) return BuildingType.Mill;
+  if (key.includes('bakery')) return BuildingType.Bakery;
+  if (key.includes('mine')) return BuildingType.CoalMine;
+  if (key.includes('smelter')) return BuildingType.IronSmelter;
+  if (key.includes('weaponsmith')) return BuildingType.Weaponsmith;
+  if (key.includes('apiary')) return BuildingType.Apiary;
+  if (key.includes('mead_maker') || key.includes('distillery') || key.includes('oil_press')) return BuildingType.MeadMaker;
+  if (key.includes('storage')) return BuildingType.StorageYard;
+  if (key.includes('residence')) return BuildingType.SmallResidence;
+  return null;
+}
 
 interface ModelStats {
   meshes: number;
@@ -86,11 +114,13 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
 ];
 
 export function AssetExplorerApp() {
+  const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [filter, setFilter] = useState<ExplorerFilter>('all');
   const [selected, setSelected] = useState<ExplorerItem>(ALL_EXPLORER_ITEMS[0]);
   const [wireframe, setWireframe] = useState(false);
   const [enemyTint, setEnemyTint] = useState(false);
+  const [animated, setAnimated] = useState(true);
   const [stats, setStats] = useState<ModelStats>({ meshes: 0, vertices: 0, status: 'Loading...' });
 
   const filteredModels = filter === 'all'
@@ -98,7 +128,11 @@ export function AssetExplorerApp() {
     : ALL_EXPLORER_ITEMS.filter((m) => m.filterGroup === filter);
 
   const sceneRef = useRef<Scene | null>(null);
+  const animatedRef = useRef(true);
+  animatedRef.current = animated;
   const loadedDisposablesRef = useRef<Array<{ dispose(): void }>>([]);
+  const buildingRigRef = useRef<BuildingAnimRig | null>(null);
+  const unitJointsRef = useRef<Record<string, TransformNode>>({});
 
   // Boot standalone Babylon.js turntable scene once
   useEffect(() => {
@@ -131,8 +165,25 @@ export function AssetExplorerApp() {
     const onResize = () => engine.resize();
     window.addEventListener('resize', onResize);
 
+    let elapsed = 0;
     engine.runRenderLoop(() => {
-      cam.alpha += 0.004;
+      const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+      if (animatedRef.current) {
+        elapsed += dt;
+        cam.alpha += 0.004;
+        if (buildingRigRef.current) {
+          updateBuildingAnimation(buildingRigRef.current, dt, elapsed, true, true, 0);
+        }
+        const joints = unitJointsRef.current;
+        if (joints.leg_l && joints.leg_r) {
+          const swing = Math.sin(elapsed * 5.2) * 0.55;
+          joints.leg_l.rotation.x = swing;
+          joints.leg_r.rotation.x = -swing;
+          if (joints.arm_l) joints.arm_l.rotation.x = -swing * 0.85;
+          if (joints.arm_r) joints.arm_r.rotation.x = swing * 0.85;
+          if (joints.torso) joints.torso.position.y = Math.abs(Math.sin(elapsed * 5.2)) * 0.04;
+        }
+      }
       scene.render();
     });
 
@@ -152,6 +203,8 @@ export function AssetExplorerApp() {
 
     for (const d of loadedDisposablesRef.current) d.dispose();
     loadedDisposablesRef.current = [];
+    buildingRigRef.current = null;
+    unitJointsRef.current = {};
     setStats({ meshes: 0, vertices: 0, status: 'Loading...' });
 
     if (selected.kind === 'procedural') {
@@ -181,7 +234,30 @@ export function AssetExplorerApp() {
           return;
         }
         container.addAllToScene();
-        loadedDisposablesRef.current = [...container.meshes];
+        const disposables: Array<{ dispose(): void }> = [...container.meshes];
+
+        // Attach live production animation rig for buildings when animated mode is active
+        const bType = resolveExplorerBuildingType(selected.id);
+        if (bType !== null) {
+          const animRoot = new TransformNode('explorer-anim-root', scene);
+          const rig = attachBuildingAnimation(bType, 1, animRoot, 'exp-anim', scene);
+          buildingRigRef.current = rig;
+          disposables.push(animRoot);
+        }
+
+        // Collect articulated unit joints for walk/work animation preview
+        const joints: Record<string, TransformNode> = {};
+        for (const n of [...container.transformNodes, ...container.meshes]) {
+          const lower = n.name.toLowerCase();
+          if (lower.includes('leg_l')) joints.leg_l = n;
+          else if (lower.includes('leg_r')) joints.leg_r = n;
+          else if (lower.includes('arm_l')) joints.arm_l = n;
+          else if (lower.includes('arm_r')) joints.arm_r = n;
+          else if (lower.includes('torso')) joints.torso = n;
+        }
+        unitJointsRef.current = joints;
+
+        loadedDisposablesRef.current = disposables;
 
         let totalVerts = 0;
         for (const m of container.meshes) {
@@ -234,7 +310,14 @@ export function AssetExplorerApp() {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: '6px' }}>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <button
+            class={`btn btn-sm ${animated ? 'btn-active' : ''}`}
+            data-testid="btn-toggle-anim"
+            onClick={() => setAnimated(!animated)}
+          >
+            {animated ? t('explorer.animOn') : t('explorer.animOff')}
+          </button>
           <button class={`btn btn-sm ${wireframe ? 'btn-active' : ''}`} onClick={() => setWireframe(!wireframe)}>
             Wireframe
           </button>

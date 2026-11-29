@@ -73,6 +73,8 @@ export interface SelectedBuildingSnapshot {
   requiresSettler: boolean;
   garrisonCount?: number;
   maxGarrison?: number;
+  outputPileCount?: number;
+  outputLimit?: number;
 }
 
 export interface SelectedUnitSnapshot {
@@ -94,6 +96,7 @@ export interface SelectedUnitSnapshot {
 export interface MinimapSnapshot {
   width: number;
   height: number;
+  terrainRgba?: Uint8ClampedArray;
   playerBuildings: Array<{ x: number; y: number }>;
   enemyBuildings: Array<{ x: number; y: number }>;
   playerUnits: Array<{ x: number; y: number }>;
@@ -137,6 +140,7 @@ export interface GameSnapshot {
   resources: Record<number, number>;
   storageCapacity: number;
   population: number;
+  housingCap: number;
   militaryCount: number;
   placingBuilding: BuildingType | null;
   selectedBuilding: SelectedBuildingSnapshot | null;
@@ -149,7 +153,13 @@ export interface GameSnapshot {
 }
 
 export interface GameCommands {
-  startNewSkirmish: (nation?: PlayableNation, mapSize?: MapSizeOption, theme?: ThemeId) => void;
+  startNewSkirmish: (
+    nation?: PlayableNation,
+    mapSize?: MapSizeOption,
+    theme?: ThemeId,
+    scenario?: import('../game/ScenarioPresets').ScenarioId,
+  ) => void;
+  startCustomMap: (mapJson: string, nation?: PlayableNation) => void;
   startTutorial: () => void;
   loadSavedGame: () => void;
   watchReplay: (replayJson: string) => void;
@@ -241,6 +251,7 @@ export class GameStore {
       },
       storageCapacity: 50,
       population: 0,
+      housingCap: 14,
       militaryCount: 0,
       placingBuilding: null,
       selectedBuilding: null,

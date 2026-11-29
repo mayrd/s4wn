@@ -2,6 +2,7 @@ import { GameSnapshot, GameCommands } from '../app/GameStore';
 import { NATION_META } from '../app/AssetManifest';
 import { VISUAL_THEMES } from '../game/VisualThemes';
 import { ResourceType } from '../economy/types';
+import { useTranslation } from '../i18n/i18n';
 
 interface TopBarProps {
   snapshot: GameSnapshot;
@@ -21,6 +22,7 @@ const DISPLAY_RESOURCES: Array<[ResourceType, string]> = [
 ];
 
 export function TopBar({ snapshot, commands }: TopBarProps) {
+  const { t } = useTranslation();
   const mins = Math.floor(snapshot.gameTime / 60);
   const secs = Math.floor(snapshot.gameTime % 60).toString().padStart(2, '0');
   const nationMeta = NATION_META[snapshot.nation];
@@ -46,19 +48,21 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {Math.floor(snapshot.mana)}/{snapshot.maxMana}
           </span>
         </span>
-        <span class="res-item">
-          <span class="res-label">Pop:</span>
-          <span class="res-val">{snapshot.population} ({snapshot.militaryCount} mil)</span>
+        <span class="res-item" data-testid="pop-display">
+          <span class="res-label">{t('top.pop')}:</span>
+          <span class="res-val">
+            {snapshot.population}/{snapshot.housingCap} ({snapshot.militaryCount} mil)
+          </span>
         </span>
         <span class="res-item">
-          <span class="res-label">Time:</span>
+          <span class="res-label">{t('top.time')}:</span>
           <span class="res-val">{mins}:{secs}</span>
         </span>
       </div>
 
       <div class="top-controls">
         <button class="btn btn-sm" data-testid="btn-pause" onClick={() => commands.togglePause()}>
-          {snapshot.isPaused ? 'Resume' : 'Pause'}
+          {snapshot.isPaused ? t('top.resume') : t('top.pause')}
         </button>
         {[1, 2, 4].map((spd) => (
           <button
@@ -73,30 +77,30 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
           {themeBadge}
         </button>
         <button class="btn btn-sm" data-testid="btn-mute" onClick={() => commands.toggleMute()}>
-          {snapshot.muted ? 'Muted' : 'SFX'}
+          {snapshot.muted ? t('top.muted') : t('top.sfx')}
         </button>
         <button
           class={`btn btn-sm ${snapshot.economyPanelOpen ? 'btn-active' : ''}`}
           data-testid="btn-economy"
           onClick={() => commands.toggleEconomyPanel()}
         >
-          📊 Eco
+          {t('top.eco')}
         </button>
         <button
           class={`btn btn-sm ${snapshot.roadMode ? 'btn-active' : ''}`}
           data-testid="btn-road"
           onClick={() => commands.toggleRoadMode()}
         >
-          🛤️ Road
+          {t('top.road')}
         </button>
         <button class="btn btn-sm" onClick={() => commands.saveGame()}>
-          Save
+          {t('top.save')}
         </button>
         <button class="btn btn-sm" onClick={() => commands.toggleDebug()}>
           F3
         </button>
         <button class="btn btn-sm" data-testid="btn-menu" onClick={() => commands.togglePauseMenu()}>
-          Menu
+          {t('top.menu')}
         </button>
       </div>
     </header>

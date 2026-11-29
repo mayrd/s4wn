@@ -44,6 +44,8 @@ export enum UnitKind {
   Worker,
   Pioneer,
   Geologist,
+  Thief,
+  Gardener,
 }
 
 export enum UnitState {
