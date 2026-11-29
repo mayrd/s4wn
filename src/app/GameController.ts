@@ -47,6 +47,8 @@ import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
 import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
+import { computeCameraBiomeWeights } from '../game/AudioEcology';
+import { findWaterfallSites } from '../game/ScenicFeatures';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
@@ -96,6 +98,9 @@ export class GameController {
   private statusTimer = 0;
   private statusMessage: string | null = null;
   private uiSyncAccum = 0;
+  private audioEcologyAccum = 0;
+  private workshopAudioAccum = 0;
+  private waterfallSites: Array<{ x: number; z: number }> = [];
   private elapsedSec = 0;
   private disposed = false;
   private outcomeAnnounced = false;
@@ -104,6 +109,7 @@ export class GameController {
   private playerNation: PlayableNation;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
+  private onFirstGesture: () => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -274,7 +280,17 @@ export class GameController {
     };
     window.addEventListener('keydown', this.onKeyDown);
 
-    // Initialize audio safely on first click
+    // Cache waterfall locations for spatial waterfall ambience & unlock audio on first gesture
+    this.waterfallSites = findWaterfallSites(map, 3);
+    this.onFirstGesture = () => {
+      soundManager.unlock();
+      window.removeEventListener('pointerdown', this.onFirstGesture);
+      window.removeEventListener('keydown', this.onFirstGesture);
+    };
+    window.addEventListener('pointerdown', this.onFirstGesture, { passive: true });
+    window.addEventListener('keydown', this.onFirstGesture, { passive: true });
+
+    // Initialize audio safely
     soundManager.generateDefaults();
 
     // Sync initial meshes & UI snapshot
@@ -341,15 +357,86 @@ export class GameController {
     this.envRenderer.update(dt);
     this.wildlifeRenderer.update(dt);
     this.scenicRenderer.update(dt, this.gameLoop.economy.buildings);
+    const camRadius = this.cameraController.getRadius();
     for (const ev of this.gameLoop.workerAI.drainVisualEvents()) {
       if (ev.type === 'tree_fall') {
         this.effectsRenderer.spawnFallingTree(ev.x, ev.y);
+        soundManager.playSpatial('tree_fall', ev.x, ev.y, camPos.x, camPos.z, camRadius, 0.85);
       } else if (ev.type === 'tree_plant') {
         this.effectsRenderer.spawnPlantedSapling(ev.x, ev.y);
+        soundManager.playSpatial('sapling_plant', ev.x, ev.y, camPos.x, camPos.z, camRadius, 0.55);
       } else if (ev.type === 'work_chips') {
         this.effectsRenderer.spawnWorkChips(ev.x, ev.y, ev.kind);
+        const foley = ev.kind === 'stone' ? 'pickaxe_clink' : ev.kind === 'grain' ? 'scythe_swish' : 'axe_chop';
+        soundManager.playSpatial(foley, ev.x, ev.y, camPos.x, camPos.z, camRadius, 0.65);
       }
     }
+
+    // Periodic ambient workshop Foley (doors, mill, sawmill, smithy anvil, furnace, mines, waterwheel, bees, construction)
+    this.workshopAudioAccum += dt;
+    if (this.workshopAudioAccum >= 0.45 && !this.gameLoop.state.isPaused) {
+      this.workshopAudioAccum = 0;
+      for (const b of this.gameLoop.economy.buildings) {
+        if (b.hp <= 0) continue;
+        if (b.constructionProgress < 1.0) {
+          soundManager.playSpatial('hammer_build', b.x, b.y, camPos.x, camPos.z, camRadius, 0.42);
+          continue;
+        }
+        if (b.doorOpenTimer && b.doorOpenTimer >= 8) {
+          soundManager.playSpatial('door_creak', b.x, b.y, camPos.x, camPos.z, camRadius, 0.45);
+        }
+        if (!b.isActive) continue;
+        switch (b.kind) {
+          case BuildingType.Sawmill:
+            soundManager.playSpatial('saw_stroke', b.x, b.y, camPos.x, camPos.z, camRadius, 0.42);
+            break;
+          case BuildingType.Mill:
+            soundManager.playSpatial('mill_turn', b.x, b.y, camPos.x, camPos.z, camRadius, 0.38);
+            break;
+          case BuildingType.Weaponsmith:
+          case BuildingType.Toolsmith:
+          case BuildingType.WeaponFoundry:
+            soundManager.playSpatial('anvil_clang', b.x, b.y, camPos.x, camPos.z, camRadius, 0.46);
+            break;
+          case BuildingType.Smelter:
+          case BuildingType.IronSmelter:
+          case BuildingType.GoldSmelter:
+          case BuildingType.Bakery:
+            soundManager.playSpatial('furnace_crackle', b.x, b.y, camPos.x, camPos.z, camRadius, 0.36);
+            break;
+          case BuildingType.Mine:
+          case BuildingType.CoalMine:
+          case BuildingType.IronOreMine:
+          case BuildingType.GoldMine:
+          case BuildingType.SulfurMine:
+            soundManager.playSpatial('mine_hoist', b.x, b.y, camPos.x, camPos.z, camRadius, 0.36);
+            break;
+          case BuildingType.Waterworks:
+            soundManager.playSpatial('water_splash', b.x, b.y, camPos.x, camPos.z, camRadius, 0.35);
+            break;
+          case BuildingType.Apiary:
+            soundManager.playSpatial('bee_buzz', b.x, b.y, camPos.x, camPos.z, camRadius, 0.30);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
+    // Dynamic living nature soundscape cross-faded by camera biome weights + theme
+    this.audioEcologyAccum += dt;
+    if (this.audioEcologyAccum >= 0.25) {
+      this.audioEcologyAccum = 0;
+      const weights = computeCameraBiomeWeights(
+        this.gameLoop.map,
+        camPos.x,
+        camPos.z,
+        this.waterfallSites,
+      );
+      soundManager.updateNatureEcology(weights, this.themeId);
+    }
+    soundManager.updateAmbience(dt);
+
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
@@ -431,6 +518,16 @@ export class GameController {
 
   toggleMute(): void {
     soundManager.toggleMute();
+    this.pushSnapshot();
+  }
+
+  setSfxVolume(volume: number): void {
+    soundManager.setSfxVolume(volume);
+    this.pushSnapshot();
+  }
+
+  setAmbienceVolume(volume: number): void {
+    soundManager.setAmbienceVolume(volume);
     this.pushSnapshot();
   }
 
@@ -859,6 +956,8 @@ export class GameController {
       theme: this.themeId,
       quality: this.postFx.getTier(),
       muted: soundManager.muted,
+      sfxVolume: soundManager.sfxVolume,
+      ambienceVolume: soundManager.ambienceVolume,
       hasSave: SaveManager.hasSave(),
       pauseMenuOpen: this.pauseMenuOpen,
       saveSlots: SaveManager.listSlots(),
@@ -904,6 +1003,8 @@ export class GameController {
     this.disposed = true;
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerdown', this.onFirstGesture);
+    window.removeEventListener('keydown', this.onFirstGesture);
     this.inputController.dispose();
     this.cameraController.dispose();
     this.postFx.dispose();

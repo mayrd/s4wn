@@ -172,6 +172,10 @@ export class CameraController {
     return { x: this.camera.target.x, z: this.camera.target.z };
   }
 
+  getRadius(): number {
+    return this.camera.radius;
+  }
+
   dispose(): void {
     this.endRightDrag();
     window.removeEventListener('keydown', this.onKeyDown);

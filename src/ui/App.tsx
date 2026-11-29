@@ -35,7 +35,15 @@ export function App({ store }: AppProps) {
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
       {snap.editor.open && <EditorPanel editor={snap.editor} commands={commands} />}
-      {snap.pauseMenuOpen && <PauseModal slots={snap.saveSlots} quality={snap.quality} commands={commands} />}
+      {snap.pauseMenuOpen && (
+        <PauseModal
+          slots={snap.saveSlots}
+          quality={snap.quality}
+          sfxVolume={snap.sfxVolume}
+          ambienceVolume={snap.ambienceVolume}
+          commands={commands}
+        />
+      )}
 
       {snap.statusMessage && (
         <div class="status-toast" data-testid="status-toast">
