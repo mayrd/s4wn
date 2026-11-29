@@ -25,6 +25,7 @@ export class TerritoryManager {
   private economy: Economy;
   public borderPosts: BorderPostManager;
   public currentNationId: number = 1;
+  private claimedAnchors: InfluenceSource[] = [];
 
   // Influence radii
   private static readonly PIONEER_RADIUS = 5;
@@ -39,11 +40,45 @@ export class TerritoryManager {
   }
 
   /**
+   * Permanently expand territory around a Pioneer's current position and place border posts.
+   * Returns the number of newly claimed tiles.
+   */
+  claimTerritoryAt(x: number, y: number, nationId: number, radius = TerritoryManager.PIONEER_RADIUS): number {
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    let beforeOwned = 0;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const t = this.map.get(cx + dx, cy + dy);
+        if (t && t.territory === nationId) beforeOwned++;
+      }
+    }
+
+    const alreadyAnchored = this.claimedAnchors.some(
+      a => a.nationId === nationId && Math.hypot(a.x - cx, a.y - cy) < 2,
+    );
+    if (!alreadyAnchored) {
+      this.claimedAnchors.push({ x: cx, y: cy, radius, nationId });
+    }
+
+    this.updateTerritory();
+
+    let afterOwned = 0;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const t = this.map.get(cx + dx, cy + dy);
+        if (t && t.territory === nationId) afterOwned++;
+      }
+    }
+    return Math.max(0, afterOwned - beforeOwned);
+  }
+
+  /**
    * Update the map territory based on current influence sources.
    * Also places border posts at territorial boundaries from Pioneers.
    */
   updateTerritory(): void {
-    const influencePoints: InfluenceSource[] = [];
+    const influencePoints: InfluenceSource[] = [...this.claimedAnchors];
     const currentNationId = this.currentNationId;
 
     // 1. Collect influence from Pioneers
@@ -71,9 +106,10 @@ export class TerritoryManager {
     // Update the map for all nations
     this.map.updateMultiTerritory(influencePoints);
 
-    // 3. Place border posts where player Pioneers are expanding territory
+    // 3. Place border posts where player Pioneers (or claimed anchors) are expanding territory
     const playerPioneers = pioneers.filter(p => (p.ownerId > 0 ? p.ownerId : currentNationId) === currentNationId);
-    this.placeBorderPosts(currentNationId, playerPioneers);
+    const playerAnchors = this.claimedAnchors.filter(a => a.nationId === currentNationId);
+    this.placeBorderPosts(currentNationId, [...playerPioneers, ...playerAnchors]);
   }
 
   /**

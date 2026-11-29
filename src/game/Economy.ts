@@ -285,12 +285,14 @@ export class Economy {
     }
   }
 
-  /** Register demand for all resource types at StorageYards (accept items) */
+  /** Register demand for all resource types at StorageYards and Castles (accept loose outputs) */
   registerStorageYardDemands(): void {
+    const looseItems = this.logistics.getItems();
     for (const building of this.buildings) {
-      if (building.kind === BuildingType.StorageYard && building.constructionProgress >= 1.0) {
+      if (building.constructionProgress < 1.0) continue;
+
+      if (building.kind === BuildingType.StorageYard) {
         // StorageYards accept any resource type (for centralized storage)
-        // We register a demand for each resource type with amount 1 to signal "accept items"
         for (let r = 0; r < RESOURCE_COUNT; r++) {
           this.logistics.registerDemand(
             building.index,
@@ -299,6 +301,27 @@ export class Economy {
             building.x,
             building.y,
             true // isStorageYard = true (priority)
+          );
+        }
+      } else if (building.kind === BuildingType.Castle) {
+        // Castles act as fallback storage hubs for loose outputs sitting >2.5 tiles away
+        const distantTypes = new Set<ResourceType>();
+        for (const item of looseItems) {
+          if (item.isReserved) continue;
+          const distSq = (item.x - building.x) ** 2 + (item.y - building.y) ** 2;
+          if (distSq > 6.25) {
+            distantTypes.add(item.type);
+          }
+        }
+        for (const r of distantTypes) {
+          this.logistics.registerDemand(
+            building.index,
+            r,
+            1,
+            building.x,
+            building.y,
+            false,
+            6.25
           );
         }
       }
@@ -384,39 +407,40 @@ export class Economy {
       }
 
       // Production
+      if (!building.isActive) continue;
       // Get productionInterval from nation.json or fallback to hardcoded
       const interval = this.getProductionInterval(building.kind);
       if (interval <= 0) continue;
       // Get requiresSettler from nation.json or fallback to hardcoded
       if (this.getRequiresSettler(building.kind) && building.assignedSettlers.length === 0) continue;
 
+      // Register missing input demands on EVERY tick so carriers immediately pick up outputs
+      // from upstream producers (e.g., Woodcutter -> Sawmill, Farm -> Mill)
+      const inputs = this.getBuildingInputs(building.kind);
+      const canProduce = inputs.every(inp => {
+        const disc = inp.resource as number;
+        return building.inputBuffer[disc] >= inp.amount;
+      });
+
+      if (!canProduce) {
+        for (const inp of inputs) {
+          const disc = inp.resource as number;
+          const needed = inp.amount - building.inputBuffer[disc];
+          if (needed > 0) {
+            this.logistics.registerDemand(
+              building.index,
+              disc as ResourceType,
+              needed,
+              building.x,
+              building.y,
+            );
+          }
+        }
+      }
+
       building.productionCounter++;
       if (building.productionCounter >= interval) {
         building.productionCounter = 0;
-
-        // Check inputs (from nation.json or hardcoded fallback)
-        const inputs = this.getBuildingInputs(building.kind);
-        const canProduce = inputs.every(inp => {
-          const disc = inp.resource as number;
-          return building.inputBuffer[disc] >= inp.amount;
-        });
-
-        // Register demands for missing inputs
-        if (!canProduce) {
-          for (const inp of inputs) {
-            const disc = inp.resource as number;
-            const needed = inp.amount - building.inputBuffer[disc];
-            if (needed > 0) {
-              this.logistics.registerDemand(
-                building.index,
-                disc as ResourceType,
-                needed,
-                building.x,
-                building.y,
-              );
-            }
-          }
-        }
 
         if (canProduce) {
           // Consume inputs
