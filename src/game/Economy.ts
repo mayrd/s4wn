@@ -373,7 +373,11 @@ export class Economy {
 
   // ── Production Tick ──────────────────────────────────────────────
 
-  tick(speedMult: number, skipConstructionIndices?: Set<number>): void {
+  tick(
+    speedMult: number,
+    skipConstructionIndices?: Set<number>,
+    priorityResolver?: (resource: ResourceType, building: BuildingType) => number,
+  ): void {
     this.constructionCompletions = 0;
     this.resourcePickups = 0;
 
@@ -434,12 +438,16 @@ export class Economy {
           const disc = inp.resource as number;
           const needed = inp.amount - building.inputBuffer[disc];
           if (needed > 0) {
+            const prio = priorityResolver ? priorityResolver(disc as ResourceType, building.kind) : 3;
             this.logistics.registerDemand(
               building.index,
               disc as ResourceType,
               needed,
               building.x,
               building.y,
+              false,
+              0,
+              prio,
             );
           }
         }

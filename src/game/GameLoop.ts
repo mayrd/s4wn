@@ -105,7 +105,7 @@ export class GameLoop {
     // Pass construction site indices so Economy skips auto-advancing progress
     // for buildings managed by ConstructionManager
     const skipIndices = new Set(this.constructionManager.sites.keys());
-    this.economy.tick(1.0, skipIndices);
+    this.economy.tick(1.0, skipIndices, (r, b) => this.distribution.getPriority(r, b));
 
     // Keep building footprints blocked so settlers walk around buildings, never through them
     if (typeof this.map.syncBuildingBlockers === 'function' && Array.isArray(this.economy.buildings)) {

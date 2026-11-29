@@ -30,6 +30,7 @@ import {
 } from '../economy/types';
 import { UnitKind, UnitStance } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
+import { ReplayLog } from '../core/ReplayLog';
 import { soundManager } from '../audio/SoundManager';
 import { SplatTerrainRenderer } from '../rendering/SplatTerrainRenderer';
 import { WaterRenderer } from '../rendering/WaterRenderer';
@@ -115,6 +116,7 @@ export class GameController {
   private relocatingBuildingIndex: number | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
+  private replayLog: ReplayLog;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
   private onFirstGesture: () => void;
@@ -129,6 +131,7 @@ export class GameController {
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
+    this.replayLog = new ReplayLog(this.playerNation, mapSize, theme);
     this.tutorial = new TutorialTracker(mode === 'tutorial');
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true });
     this.scene = new Scene(this.engine);
@@ -560,6 +563,80 @@ export class GameController {
 
   setDistributionPriority(resource: ResourceType, building: BuildingType, priority: number): void {
     this.gameLoop.distribution.setPriority(resource, building, priority);
+    this.replayLog.record(this.gameLoop.state.ticks, 'set_distribution', { resource, building, priority });
+    this.pushSnapshot();
+  }
+
+  exportReplay(): void {
+    const json = this.replayLog.toJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `s4wn-replay-${this.playerNation}-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.setStatus(`Exported replay (${this.replayLog.getCommands().length} commands)`);
+    this.pushSnapshot();
+  }
+
+  garrisonBuilding(buildingIndex: number): void {
+    const b = this.gameLoop.economy.getBuilding(buildingIndex);
+    if (!b || b.ownerId !== PLAYER_ID) return;
+    const maxCap =
+      b.kind === BuildingType.GuardTower
+        ? 4
+        : b.kind === BuildingType.Castle || b.kind === BuildingType.Fortress || b.kind === BuildingType.DarkFortress
+          ? 8
+          : 0;
+    if (maxCap === 0) return;
+    const current = this.gameLoop.economy.getGarrisonUnits(buildingIndex);
+    if (current.length >= maxCap) {
+      this.setStatus('Tower garrison is full');
+      this.pushSnapshot();
+      return;
+    }
+
+    // Find nearest free player soldier
+    let bestSoldier = null;
+    let bestDist = Infinity;
+    for (const u of this.gameLoop.unitManager.getAliveUnits()) {
+      if (u.ownerId !== PLAYER_ID || !u.canFight() || u.isGarrisoned()) continue;
+      const d = Math.hypot(u.x - b.x, u.y - b.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestSoldier = u;
+      }
+    }
+
+    if (!bestSoldier) {
+      this.setStatus('No free soldiers available to garrison');
+      this.pushSnapshot();
+      return;
+    }
+
+    this.gameLoop.unitManager.garrisonUnit(bestSoldier.id, buildingIndex);
+    this.gameLoop.economy.garrisonUnit(buildingIndex, bestSoldier.id);
+    this.replayLog.record(this.gameLoop.state.ticks, 'garrison_add', { buildingIndex, unitId: bestSoldier.id });
+    this.setStatus(`Garrisoned soldier (${current.length + 1}/${maxCap})`);
+    this.pushSnapshot();
+  }
+
+  releaseGarrison(buildingIndex: number): void {
+    const b = this.gameLoop.economy.getBuilding(buildingIndex);
+    if (!b || b.ownerId !== PLAYER_ID) return;
+    const ids = this.gameLoop.economy.getGarrisonUnits(buildingIndex);
+    for (const uid of ids) {
+      this.gameLoop.unitManager.ungarrisonUnit(uid);
+      this.gameLoop.economy.ungarrisonUnit(buildingIndex, uid);
+      const u = this.gameLoop.unitManager.getUnit(uid);
+      if (u) {
+        u.x = b.x;
+        u.y = b.y + 1.4;
+      }
+    }
+    this.replayLog.record(this.gameLoop.state.ticks, 'garrison_release', { buildingIndex });
+    this.setStatus(`Released ${ids.length} garrisoned soldier(s)`);
     this.pushSnapshot();
   }
 
@@ -1020,6 +1097,13 @@ export class GameController {
         assignedSettlers: rawB.assignedSettlers.length,
         maxSettlers: rawB.maxSettlers,
         requiresSettler: requiresSettler(rawB.kind),
+        garrisonCount: eco.getGarrisonUnits(rawB.index).length,
+        maxGarrison:
+          rawB.kind === BuildingType.GuardTower
+            ? 4
+            : rawB.kind === BuildingType.Castle || rawB.kind === BuildingType.Fortress || rawB.kind === BuildingType.DarkFortress
+              ? 8
+              : 0,
       };
     }
 

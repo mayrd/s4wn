@@ -18,6 +18,8 @@ export interface ResourceDemand {
   isStorageYard?: boolean;
   /** Optional minimum squared distance from demand to item (prevents Castle pickup loops) */
   minItemDistSq?: number;
+  /** Optional Goods Distribution priority (1=low..5=urgent, default 3) */
+  priority?: number;
 }
 
 /** Maximum items per tile at StorageYards (8-stack logistics pattern) */
@@ -138,8 +140,9 @@ export class LogisticsManager {
     y: number,
     isStorageYard = false,
     minItemDistSq = 0,
+    priority = 3,
   ): void {
-    this.demands.push({ buildingIndex, type, amount, x, y, isStorageYard, minItemDistSq });
+    this.demands.push({ buildingIndex, type, amount, x, y, isStorageYard, minItemDistSq, priority });
   }
 
   clearDemands(): void {
@@ -183,10 +186,11 @@ export class LogisticsManager {
       }
     }
 
-    // Priority 2: Non-StorageYard demands (construction sites, production consumers, castles)
-    for (const demand of this.demands) {
-      if (demand.isStorageYard) continue;
-      if (predicate && !predicate(demand)) continue;
+    // Priority 2: Non-StorageYard demands sorted by Goods Distribution priority (highest first)
+    const consumerDemands = this.demands
+      .filter(d => !d.isStorageYard && (!predicate || predicate(d)))
+      .sort((a, b) => (b.priority ?? 3) - (a.priority ?? 3));
+    for (const demand of consumerDemands) {
       const item = findItemFor(demand);
       if (item) {
         return { demand, item };
