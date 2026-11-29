@@ -60,6 +60,22 @@ export function computeShoreProximity(map: GameMap, wx: number, wz: number): num
     return 1.0;
   }
 
+  // Fast-path: deep open ocean tiles surrounded by water have zero shore proximity
+  const centerTile = map.get(tx, tz);
+  if (centerTile?.terrain === Terrain.DeepWater && seabedY <= -1.1) {
+    let nearNonDeep = false;
+    for (let dz = -2; dz <= 2 && !nearNonDeep; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nt = map.get(tx + dx, tz + dz)?.terrain;
+        if (nt !== undefined && nt !== Terrain.DeepWater && nt !== Terrain.Water) {
+          nearNonDeep = true;
+          break;
+        }
+      }
+    }
+    if (!nearNonDeep) return 0.0;
+  }
+
   let minDist = 4.0;
   for (let dz = -3; dz <= 3; dz++) {
     for (let dx = -3; dx <= 3; dx++) {

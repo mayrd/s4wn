@@ -78,20 +78,21 @@ void addGerstner(
 void main() {
   vec4 wp = world * vec4(position, 1.0);
 
-  // Sample baked sub-tile wave exposure (B channel); outside map bounds = open deep sea (1.0)
-  vec2 rawUV = wp.xz / uMapSpan;
-  float inMap = step(0.0, rawUV.x) * step(rawUV.x, 1.0) * step(0.0, rawUV.y) * step(rawUV.y, 1.0);
-  float mapExp = texture2D(uWaterData, clamp(rawUV, 0.0, 1.0)).b;
-  float exposure = mix(1.0, mapExp, inMap);
-
   vec3 disp = vec3(0.0);
   vec3 tangX = vec3(1.0, 0.0, 0.0);
   vec3 tangZ = vec3(0.0, 0.0, 1.0);
+  float exposure = 0.0;
 
-  if (exposure > 0.005) {
-    addGerstner(wp.xz, vec2(0.86, 0.51),  0.068 * exposure, 14.0, 1.15, 0.34, disp, tangX, tangZ);
-    addGerstner(wp.xz, vec2(-0.44, 0.90), 0.044 * exposure,  9.2, 1.45, 0.30, disp, tangX, tangZ);
-    if (uLowQuality < 0.5) {
+  if (uLowQuality < 0.5) {
+    // Sample baked sub-tile wave exposure (B channel); outside map bounds = open deep sea (1.0)
+    vec2 rawUV = wp.xz / uMapSpan;
+    float inMap = step(0.0, rawUV.x) * step(rawUV.x, 1.0) * step(0.0, rawUV.y) * step(rawUV.y, 1.0);
+    float mapExp = texture2D(uWaterData, clamp(rawUV, 0.0, 1.0)).b;
+    exposure = mix(1.0, mapExp, inMap);
+
+    if (exposure > 0.005) {
+      addGerstner(wp.xz, vec2(0.86, 0.51),  0.068 * exposure, 14.0, 1.15, 0.34, disp, tangX, tangZ);
+      addGerstner(wp.xz, vec2(-0.44, 0.90), 0.044 * exposure,  9.2, 1.45, 0.30, disp, tangX, tangZ);
       addGerstner(wp.xz, vec2(0.32, -0.95),  0.026 * exposure, 5.4, 1.85, 0.24, disp, tangX, tangZ);
       addGerstner(wp.xz, vec2(-0.92, -0.39), 0.015 * exposure, 3.1, 2.35, 0.18, disp, tangX, tangZ);
     }
@@ -151,20 +152,33 @@ void main() {
   float shore = mix(0.0, mapData.g, inMap);
   float exposure = mix(1.0, mapData.b, inMap);
 
+  // SwiftShader / 'low' GPU fast-path: clean see-through depth tint + shore foam + FoW in minimal CPU cost
+  if (uLowQuality > 0.5) {
+    float opticalLow = clamp(depth * 1.35, 0.0, 1.0);
+    vec3 lowCol = mix(uShallowColor, uDeepColor, opticalLow);
+    float lowFoam = smoothstep(0.70, 0.94, shore) * 0.65;
+    lowCol = mix(lowCol, vec3(0.95, 0.98, 1.0), lowFoam);
+    float lowAlpha = mix(0.22, 0.88, opticalLow) * smoothstep(0.0, 0.08, depth + lowFoam * 0.05);
+    if (uHasFow > 0.5 && inMap > 0.5) {
+      vec4 fow = texture2D(uFowTex, clamp(rawUV, 0.0, 1.0));
+      lowCol = mix(lowCol, fow.rgb, fow.a);
+      lowAlpha = max(lowAlpha, fow.a);
+    }
+    gl_FragColor = vec4(lowCol, clamp(lowAlpha, 0.0, 0.95));
+    return;
+  }
+
   // Feather completely away on dry ground above waterline to prevent hard intersection seams
   if (depth < 0.004 && shore > 0.97) discard;
 
   // ── 1. Multi-Octave Scrolling Micro-Wave Normals ────────────────────
   vec2 nUV1 = vWorldPos.xz * 0.20 + vec2(uTime * 0.036,  uTime * 0.021);
+  vec2 nUV2 = vWorldPos.xz * 0.34 + vec2(-uTime * 0.028, uTime * 0.031);
+  vec2 nUV3 = vWorldPos.xz * 0.62 + vec2(uTime * 0.018, -uTime * 0.042);
   vec3 n1 = texture2D(uDetailNormal, nUV1).xyz * 2.0 - 1.0;
-  vec3 microN = n1;
-  if (uLowQuality < 0.5) {
-    vec2 nUV2 = vWorldPos.xz * 0.34 + vec2(-uTime * 0.028, uTime * 0.031);
-    vec2 nUV3 = vWorldPos.xz * 0.62 + vec2(uTime * 0.018, -uTime * 0.042);
-    vec3 n2 = texture2D(uDetailNormal, nUV2).xyz * 2.0 - 1.0;
-    vec3 n3 = texture2D(uDetailNormal, nUV3).xyz * 2.0 - 1.0;
-    microN = normalize(n1 * 0.48 + n2 * 0.34 + n3 * 0.22);
-  }
+  vec3 n2 = texture2D(uDetailNormal, nUV2).xyz * 2.0 - 1.0;
+  vec3 n3 = texture2D(uDetailNormal, nUV3).xyz * 2.0 - 1.0;
+  vec3 microN = normalize(n1 * 0.48 + n2 * 0.34 + n3 * 0.22);
   float rippleStrength = mix(0.16, 0.32, exposure);
   vec3 N = normalize(vWaveNormal + vec3(microN.x * rippleStrength, 0.0, microN.y * rippleStrength));
 
@@ -184,7 +198,7 @@ void main() {
 
   // ── 3. Shimmering Underwater Sun Caustics in Translucent Shallows ───
   float shallowMask = (1.0 - optical) * smoothstep(0.015, 0.14, depth);
-  if (uLowQuality < 0.5 && shallowMask > 0.02) {
+  if (shallowMask > 0.02) {
     float caust = causticPattern(vWorldPos.xz + N.xz * 0.6, uTime);
     bodyColor += vec3(0.45, 0.88, 0.84) * (caust * shallowMask * 0.42);
   }
@@ -287,7 +301,7 @@ export class WaterRenderer {
     Effect.ShadersStore['s4wnWaterVertexShader'] = WATER_VERTEX;
     Effect.ShadersStore['s4wnWaterFragmentShader'] = WATER_FRAGMENT;
 
-    const subdivisions = this.lowQuality ? 24 : 140;
+    const subdivisions = this.lowQuality ? 4 : 140;
     const plane = MeshBuilder.CreateGround(
       'water-plane',
       { width: this.width + 88, height: this.height + 88, subdivisions },
@@ -385,7 +399,7 @@ export class WaterRenderer {
   }
 
   private buildWaterDataTexture(): RawTexture {
-    const grid = buildWaterDataGrid(this.map, this.width, this.height, 2);
+    const grid = buildWaterDataGrid(this.map, this.width, this.height, this.lowQuality ? 1 : 2);
     const tex = RawTexture.CreateRGBATexture(
       grid.data,
       grid.width,

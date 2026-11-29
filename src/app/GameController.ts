@@ -239,7 +239,6 @@ export class GameController {
     const fowTex = this.fogRenderer.getTexture();
 
     this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height, map, fowTex);
-    this.waterRenderer.build();
 
     this.territoryRenderer = new TerritoryRenderer(this.scene, map);
     this.territoryRenderer.build();
@@ -255,9 +254,6 @@ export class GameController {
     this.scenicRenderer = new ScenicPropsRenderer(this.scene, map, this.glbCache, fowTex);
     this.scenicRenderer.build();
 
-    // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
-    this.applyTheme(this.themeId);
-
     // Center camera on Player 1 Castle
     const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
     const startX = pCastle ? pCastle.x : Math.floor(map.width * 0.28);
@@ -272,11 +268,13 @@ export class GameController {
     this.envRenderer.setLowQuality(isLowTier);
     this.terrainRenderer.setLowQuality(isLowTier);
     this.waterRenderer.setLowQuality(isLowTier);
-    this.waterRenderer.applyTheme(getVisualTheme(this.themeId));
+    this.waterRenderer.build();
     if (!isLowTier) {
       this.terrainRenderer.setSubdivision(2);
-      this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
     }
+
+    // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
+    this.applyTheme(this.themeId);
 
     this.buildingRenderer = new BuildingRenderer(
       this.scene,
