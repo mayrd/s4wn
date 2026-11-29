@@ -19,10 +19,10 @@ import {
   MeshBuilder,
   StandardMaterial,
   PBRMaterial,
-  AbstractMesh,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import { MODEL_CATALOG, ModelCatalogEntry, ALL_NATIONS, NATION_META, PlayableNation, versionedAssetUrl } from '../app/AssetManifest';
+import { PROCEDURAL_MODEL_CATALOG, ProceduralModelEntry } from './ProceduralPropsCatalog';
 
 interface ModelStats {
   meshes: number;
@@ -30,20 +30,45 @@ interface ModelStats {
   status: string;
 }
 
+type ExplorerFilter = 'all' | PlayableNation | 'world';
+
+type ExplorerItem =
+  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation; entry: ModelCatalogEntry }
+  | { kind: 'procedural'; id: string; label: string; subtitle: string; filterGroup: 'world'; entry: ProceduralModelEntry };
+
+const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
+  ...MODEL_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'glb',
+    id: entry.id,
+    label: entry.label,
+    subtitle: `${entry.nation} · ${entry.category}`,
+    filterGroup: entry.nation,
+    entry,
+  })),
+  ...PROCEDURAL_MODEL_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'procedural',
+    id: entry.id,
+    label: entry.label,
+    subtitle: `${entry.category} · 3D prop`,
+    filterGroup: 'world',
+    entry,
+  })),
+];
+
 export function AssetExplorerApp() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [nationFilter, setNationFilter] = useState<'all' | PlayableNation>('all');
-  const [selected, setSelected] = useState<ModelCatalogEntry>(MODEL_CATALOG[0]);
+  const [filter, setFilter] = useState<ExplorerFilter>('all');
+  const [selected, setSelected] = useState<ExplorerItem>(ALL_EXPLORER_ITEMS[0]);
   const [wireframe, setWireframe] = useState(false);
   const [enemyTint, setEnemyTint] = useState(false);
   const [stats, setStats] = useState<ModelStats>({ meshes: 0, vertices: 0, status: 'Loading...' });
 
-  const filteredModels = nationFilter === 'all'
-    ? MODEL_CATALOG
-    : MODEL_CATALOG.filter((m) => m.nation === nationFilter);
+  const filteredModels = filter === 'all'
+    ? ALL_EXPLORER_ITEMS
+    : ALL_EXPLORER_ITEMS.filter((m) => m.filterGroup === filter);
 
   const sceneRef = useRef<Scene | null>(null);
-  const loadedMeshesRef = useRef<AbstractMesh[]>([]);
+  const loadedDisposablesRef = useRef<Array<{ dispose(): void }>>([]);
 
   // Boot standalone Babylon.js turntable scene once
   useEffect(() => {
@@ -89,19 +114,35 @@ export function AssetExplorerApp() {
     };
   }, []);
 
-  // Load selected .glb into turntable scene
+  // Load selected .glb or procedural 3D prop into turntable scene
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     let cancelled = false;
 
-    for (const m of loadedMeshesRef.current) m.dispose();
-    loadedMeshesRef.current = [];
+    for (const d of loadedDisposablesRef.current) d.dispose();
+    loadedDisposablesRef.current = [];
     setStats({ meshes: 0, vertices: 0, status: 'Loading...' });
 
-    const slash = selected.url.lastIndexOf('/');
-    const rootUrl = selected.url.slice(0, slash + 1);
-    const filename = versionedAssetUrl(selected.url.slice(slash + 1));
+    if (selected.kind === 'procedural') {
+      const built = selected.entry.build(scene);
+      loadedDisposablesRef.current = built.disposables;
+      let totalVerts = 0;
+      for (const m of built.meshes) {
+        totalVerts += m.getTotalVertices();
+        if (m.material) {
+          m.material.wireframe = wireframe;
+        }
+      }
+      setStats({ meshes: built.meshes.length, vertices: totalVerts, status: 'Loaded' });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const slash = selected.entry.url.lastIndexOf('/');
+    const rootUrl = selected.entry.url.slice(0, slash + 1);
+    const filename = versionedAssetUrl(selected.entry.url.slice(slash + 1));
 
     SceneLoader.LoadAssetContainerAsync(rootUrl, filename, scene, undefined, '.glb')
       .then((container) => {
@@ -110,7 +151,7 @@ export function AssetExplorerApp() {
           return;
         }
         container.addAllToScene();
-        loadedMeshesRef.current = [...container.meshes];
+        loadedDisposablesRef.current = [...container.meshes];
 
         let totalVerts = 0;
         for (const m of container.meshes) {
@@ -144,17 +185,20 @@ export function AssetExplorerApp() {
           <strong style={{ fontFamily: 'Georgia, serif', color: '#e6b85c' }}>Asset Explorer</strong>
           <a href="/" style={{ color: '#c2b294', fontSize: '0.8rem' }}>← Game</a>
         </div>
-        <div style={{ fontSize: '0.75rem', color: '#c2b294' }}>{filteredModels.length} .glb models</div>
+        <div style={{ fontSize: '0.75rem', color: '#c2b294' }}>{filteredModels.length} 3D models</div>
 
         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-          <button class={`btn btn-sm ${nationFilter === 'all' ? 'btn-active' : ''}`} onClick={() => setNationFilter('all')}>
+          <button class={`btn btn-sm ${filter === 'all' ? 'btn-active' : ''}`} onClick={() => setFilter('all')}>
             All
           </button>
           {ALL_NATIONS.map((n) => (
-            <button key={n} class={`btn btn-sm ${nationFilter === n ? 'btn-active' : ''}`} onClick={() => setNationFilter(n)}>
+            <button key={n} class={`btn btn-sm ${filter === n ? 'btn-active' : ''}`} onClick={() => setFilter(n)}>
               {NATION_META[n].label.replace(' Tribe', '')}
             </button>
           ))}
+          <button class={`btn btn-sm ${filter === 'world' ? 'btn-active' : ''}`} onClick={() => setFilter('world')}>
+            Nature &amp; Props
+          </button>
         </div>
 
         <div style={{ display: 'flex', gap: '6px' }}>
@@ -175,7 +219,7 @@ export function AssetExplorerApp() {
               onClick={() => setSelected(item)}
             >
               <span class="build-name">{item.label}</span>
-              <span class="build-cost">{item.nation} · {item.category}</span>
+              <span class="build-cost">{item.subtitle}</span>
             </button>
           ))}
         </div>
