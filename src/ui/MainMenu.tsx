@@ -3,6 +3,11 @@ import { GameCommands, MapSizeOption } from '../app/GameStore';
 import { REQUIRED_ASSETS, HUMAN_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
 import { SCENARIO_PRESETS, ScenarioId } from '../game/ScenarioPresets';
+import {
+  CAMPAIGN_MISSIONS,
+  isMissionUnlocked,
+  loadCompletedCampaignIds,
+} from '../game/CampaignMissions';
 import { LOCALE_OPTIONS } from '../i18n/types';
 import { useTranslation } from '../i18n/i18n';
 
@@ -23,6 +28,8 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [mapSize, setMapSize] = useState<MapSizeOption>(80);
   const [theme, setTheme] = useState<ThemeId>('spring');
   const [scenario, setScenario] = useState<ScenarioId>('standard');
+  const [showCampaign, setShowCampaign] = useState(false);
+  const completedMissions = loadCompletedCampaignIds();
   const meta = NATION_META[nation];
 
   return (
@@ -126,6 +133,38 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
         >
           {t('menu.startSkirmish', { nation: meta.label })}
         </button>
+
+        <button
+          class={`btn ${showCampaign ? 'btn-active' : ''}`}
+          data-testid="btn-campaign"
+          onClick={() => setShowCampaign(!showCampaign)}
+        >
+          ⚔️ Campaign ({completedMissions.length}/{CAMPAIGN_MISSIONS.length})
+        </button>
+
+        {showCampaign && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }} data-testid="campaign-list">
+            {CAMPAIGN_MISSIONS.map((m) => {
+              const unlocked = isMissionUnlocked(m.index, completedMissions);
+              const done = completedMissions.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  class="btn btn-sm"
+                  disabled={!unlocked}
+                  style={{ textAlign: 'left', padding: '5px 8px' }}
+                  onClick={() => commands.startCampaignMission(m.id)}
+                >
+                  <div style={{ fontWeight: 600, color: done ? '#81c784' : '#f2d394' }}>
+                    {done ? '✅ ' : unlocked ? '▶ ' : '🔒 '}
+                    {m.title[locale]}
+                  </div>
+                  <div style={{ fontSize: '0.67rem', color: '#c2b294' }}>{m.briefing[locale]}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <button
           class="btn"

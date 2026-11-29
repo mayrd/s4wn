@@ -1,9 +1,11 @@
 import { useState } from 'preact/hooks';
 import { GameSnapshot, GameCommands } from '../app/GameStore';
 import { NATION_META } from '../app/AssetManifest';
-import { BuildingType, buildCost, buildingName, resourceName, ResourceType } from '../economy/types';
+import { BuildingType, buildCost, buildingName, ResourceType } from '../economy/types';
 import { getSpellsForNation } from '../game/MagicSystem';
 import { UnitKind } from '../game/types';
+import { useTranslation } from '../i18n/i18n';
+import { tBuildingName, tResourceName } from '../i18n/gameNames';
 
 type TabId = 'basic' | 'food' | 'mining' | 'military' | 'divine' | 'recruit';
 
@@ -45,6 +47,7 @@ interface BuildPanelProps {
 }
 
 export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
+  const { locale, t } = useTranslation();
   const [tab, setTab] = useState<TabId>('basic');
 
   const canAfford = (kind: BuildingType): boolean => {
@@ -56,12 +59,12 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
 
   const formatCost = (kind: BuildingType): string => {
     const costs = buildCost(kind);
-    if (costs.length === 0) return 'Free';
-    return costs.map((c) => `${c.amount} ${resourceName(c.resource)}`).join(' · ');
+    if (costs.length === 0) return t('recruit.free');
+    return costs.map((c) => `${c.amount} ${tResourceName(c.resource, locale)}`).join(' · ');
   };
 
-  const buildingsForTab = (t: Exclude<TabId, 'recruit' | 'divine'>): BuildingType[] => {
-    if (t === 'food') {
+  const buildingsForTab = (tId: Exclude<TabId, 'recruit' | 'divine'>): BuildingType[] => {
+    if (tId === 'food') {
       if (snapshot.nation === 'vikings') {
         return [BuildingType.Farm, BuildingType.Apiary, BuildingType.MeadMaker, BuildingType.Fisherman];
       }
@@ -75,7 +78,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
         return [BuildingType.MushroomFarm, BuildingType.DarkGarden, BuildingType.DarkTemple];
       }
     }
-    return BUILDING_TABS[t];
+    return BUILDING_TABS[tId];
   };
 
   const divineBuildings: BuildingType[] = [
@@ -99,7 +102,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
             data-testid={`tab-${id}`}
             onClick={() => setTab(id)}
           >
-            {id.charAt(0).toUpperCase() + id.slice(1)}
+            {t(`tab.${id}`)}
           </button>
         ))}
       </div>
@@ -114,7 +117,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               onClick={() => commands.recruitUnit(UnitKind.Swordsman)}
             >
               <span class="build-name">{nationMeta.warriorName}</span>
-              <span class="build-cost">Cost: 1 Weapon</span>
+              <span class="build-cost">{t('recruit.costWeapon')}</span>
             </button>
             <button
               class="build-item"
@@ -122,16 +125,16 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               disabled={(snapshot.resources[ResourceType.Weapons] ?? 0) < 1}
               onClick={() => commands.recruitUnit(UnitKind.Bowman)}
             >
-              <span class="build-name">{shortLabel} Bowman</span>
-              <span class="build-cost">Cost: 1 Weapon</span>
+              <span class="build-name">{t('recruit.bowman', { nation: shortLabel })}</span>
+              <span class="build-cost">{t('recruit.costWeapon')}</span>
             </button>
             <button
               class="build-item"
               data-testid="recruit-pioneer"
               onClick={() => commands.recruitUnit(UnitKind.Pioneer)}
             >
-              <span class="build-name">Pioneer (Expand Border)</span>
-              <span class="build-cost">Free</span>
+              <span class="build-name">{t('recruit.pioneer')}</span>
+              <span class="build-cost">{t('recruit.free')}</span>
             </button>
             <button
               class="build-item"
@@ -139,24 +142,24 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               disabled={(snapshot.resources[ResourceType.Tools] ?? 0) < 1}
               onClick={() => commands.recruitUnit(UnitKind.Geologist)}
             >
-              <span class="build-name">Geologist (Find Mountain Ores)</span>
-              <span class="build-cost">Cost: 1 Tool</span>
+              <span class="build-name">{t('recruit.geologist')}</span>
+              <span class="build-cost">{t('recruit.costTool')}</span>
             </button>
             <button
               class="build-item"
               data-testid="recruit-thief"
               onClick={() => commands.recruitUnit(UnitKind.Thief)}
             >
-              <span class="build-name">Thief (Scout &amp; Steal)</span>
-              <span class="build-cost">Free</span>
+              <span class="build-name">{t('recruit.thief')}</span>
+              <span class="build-cost">{t('recruit.free')}</span>
             </button>
             <button
               class="build-item"
               data-testid="recruit-gardener"
               onClick={() => commands.recruitUnit(UnitKind.Gardener)}
             >
-              <span class="build-name">Gardener (Reclaim Wasteland)</span>
-              <span class="build-cost">Free</span>
+              <span class="build-name">{t('recruit.gardener')}</span>
+              <span class="build-cost">{t('recruit.free')}</span>
             </button>
           </>
         ) : tab === 'divine' ? (
@@ -167,24 +170,26 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
                 class="build-item"
                 data-testid={`spell-${sp.id}`}
                 disabled={snapshot.mana < sp.manaCost}
-                style={{ borderLeft: '3px solid #a876ff' }}
                 onClick={() => commands.castSpell(sp.id)}
               >
                 <span class="build-name">{sp.name}</span>
-                <span class="build-cost">{sp.manaCost} Mana · {sp.description}</span>
+                <span class="build-cost" style={{ color: '#d8b4ff' }}>
+                  {sp.manaCost} Mana · {sp.description}
+                </span>
               </button>
             ))}
             {divineBuildings.map((kind) => {
               const selected = snapshot.placingBuilding === kind;
+              const affordable = canAfford(kind);
               return (
                 <button
                   key={kind}
                   class={`build-item ${selected ? 'selected' : ''}`}
-                  data-testid={`build-${BuildingType[kind]}`}
-                  disabled={!canAfford(kind)}
+                  data-testid={`build-${buildingName(kind)}`}
+                  disabled={!affordable}
                   onClick={() => commands.setPlacingBuilding(selected ? null : kind)}
                 >
-                  <span class="build-name">{buildingName(kind)}</span>
+                  <span class="build-name">{tBuildingName(kind, locale)}</span>
                   <span class="build-cost">{formatCost(kind)}</span>
                 </button>
               );
@@ -193,15 +198,16 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
         ) : (
           buildingsForTab(tab).map((kind) => {
             const selected = snapshot.placingBuilding === kind;
+            const affordable = canAfford(kind);
             return (
               <button
                 key={kind}
                 class={`build-item ${selected ? 'selected' : ''}`}
-                data-testid={`build-${BuildingType[kind]}`}
-                disabled={!canAfford(kind)}
+                data-testid={`build-${buildingName(kind)}`}
+                disabled={!affordable}
                 onClick={() => commands.setPlacingBuilding(selected ? null : kind)}
               >
-                <span class="build-name">{buildingName(kind)}</span>
+                <span class="build-name">{tBuildingName(kind, locale)}</span>
                 <span class="build-cost">{formatCost(kind)}</span>
               </button>
             );

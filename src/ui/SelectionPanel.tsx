@@ -1,8 +1,10 @@
 import { GameSnapshot, GameCommands } from '../app/GameStore';
-import { BuildingType, buildingName, resourceName } from '../economy/types';
+import { BuildingType } from '../economy/types';
 import { UnitKind, UnitState, UnitStance } from '../game/types';
 import { PLAYER_ID } from '../game/SkirmishSetup';
 import { NATION_META } from '../app/AssetManifest';
+import { useTranslation } from '../i18n/i18n';
+import { tBuildingName as buildingName, tResourceName as resourceName } from '../i18n/gameNames';
 
 interface SelectionPanelProps {
   snapshot: GameSnapshot;
@@ -17,6 +19,7 @@ const PHASE_LABEL: Record<string, string> = {
 };
 
 export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
+  const { t } = useTranslation();
   const { selectedBuilding, selectedUnits } = snapshot;
 
   // ── 1. Selected Building ──────────────────────────────────────────
@@ -127,7 +130,7 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
             {selectedBuilding.outputs.length > 0 &&
               (selectedBuilding.outputPileCount ?? 0) >= (selectedBuilding.outputLimit ?? 8) && (
               <div class="selection-subnote" style={{ color: '#ffb74d', fontWeight: 600 }} data-testid="output-full-badge">
-                Output Full ({selectedBuilding.outputPileCount}/{selectedBuilding.outputLimit ?? 8}) — waiting for carriers
+                {t('sel.outputFull', { count: selectedBuilding.outputPileCount ?? 8, max: selectedBuilding.outputLimit ?? 8 })}
               </div>
             )}
           </div>
@@ -140,7 +143,7 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 class="btn btn-sm"
                 onClick={() => commands.toggleBuildingPause(selectedBuilding.index)}
               >
-                {selectedBuilding.isActive ? 'Pause Production' : 'Resume Production'}
+                {selectedBuilding.isActive ? t('sel.pauseProd') : t('sel.resumeProd')}
               </button>
             )}
             {isComplete &&
@@ -157,7 +160,7 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 class="btn btn-sm"
                 onClick={() => commands.relocateWorkArea(selectedBuilding.index)}
               >
-                ⚑ Set Work Area
+                {t('sel.setWorkArea')}
               </button>
             )}
             {isComplete && (selectedBuilding.maxGarrison ?? 0) > 0 && (
@@ -166,14 +169,14 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                   class="btn btn-sm"
                   onClick={() => commands.garrisonBuilding(selectedBuilding.index)}
                 >
-                  🛡️ Garrison ({selectedBuilding.garrisonCount ?? 0}/{selectedBuilding.maxGarrison})
+                  {t('sel.garrison', { count: selectedBuilding.garrisonCount ?? 0, max: selectedBuilding.maxGarrison ?? 0 })}
                 </button>
                 {(selectedBuilding.garrisonCount ?? 0) > 0 && (
                   <button
                     class="btn btn-sm"
                     onClick={() => commands.releaseGarrison(selectedBuilding.index)}
                   >
-                    ⚔️ Release
+                    {t('sel.release')}
                   </button>
                 )}
               </>
@@ -182,7 +185,7 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
               class="btn btn-sm"
               onClick={() => commands.demolishBuilding(selectedBuilding.index)}
             >
-              Demolish
+              {t('sel.demolish')}
             </button>
           </div>
         )}

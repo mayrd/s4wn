@@ -3,26 +3,27 @@ import { NATION_META } from '../app/AssetManifest';
 import { VISUAL_THEMES } from '../game/VisualThemes';
 import { ResourceType } from '../economy/types';
 import { useTranslation } from '../i18n/i18n';
+import { tResourceName } from '../i18n/gameNames';
 
 interface TopBarProps {
   snapshot: GameSnapshot;
   commands: GameCommands;
 }
 
-const DISPLAY_RESOURCES: Array<[ResourceType, string]> = [
-  [ResourceType.Wood, 'Wood'],
-  [ResourceType.Planks, 'Planks'],
-  [ResourceType.Stone, 'Stone'],
-  [ResourceType.Bread, 'Bread'],
-  [ResourceType.Coal, 'Coal'],
-  [ResourceType.IronIngots, 'Iron'],
-  [ResourceType.Gold, 'Gold'],
-  [ResourceType.Tools, 'Tools'],
-  [ResourceType.Weapons, 'Weapons'],
+const DISPLAY_RESOURCES: ResourceType[] = [
+  ResourceType.Wood,
+  ResourceType.Planks,
+  ResourceType.Stone,
+  ResourceType.Bread,
+  ResourceType.Coal,
+  ResourceType.IronIngots,
+  ResourceType.Gold,
+  ResourceType.Tools,
+  ResourceType.Weapons,
 ];
 
 export function TopBar({ snapshot, commands }: TopBarProps) {
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
   const mins = Math.floor(snapshot.gameTime / 60);
   const secs = Math.floor(snapshot.gameTime % 60).toString().padStart(2, '0');
   const nationMeta = NATION_META[snapshot.nation];
@@ -36,9 +37,9 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {nationMeta.label}
           </span>
         </span>
-        {DISPLAY_RESOURCES.map(([res, label]) => (
+        {DISPLAY_RESOURCES.map((res) => (
           <span class="res-item" key={res}>
-            <span class="res-label">{label}:</span>
+            <span class="res-label">{tResourceName(res, locale)}:</span>
             <span class="res-val">{snapshot.resources[res] ?? 0}</span>
           </span>
         ))}
@@ -48,6 +49,11 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {Math.floor(snapshot.mana)}/{snapshot.maxMana}
           </span>
         </span>
+        {snapshot.combatStrength > 0 && (
+          <span class="res-item" title="Combat Strength Bonus from Gold & Monuments">
+            <span class="res-val" style={{ color: '#ffd54f' }}>⚔️+{snapshot.combatStrength}%</span>
+          </span>
+        )}
         <span class="res-item" data-testid="pop-display">
           <span class="res-label">{t('top.pop')}:</span>
           <span class="res-val">
