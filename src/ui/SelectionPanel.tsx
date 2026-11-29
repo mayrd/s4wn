@@ -181,6 +181,24 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 )}
               </>
             )}
+            {isComplete && (selectedBuilding.kind === BuildingType.Shipyard || selectedBuilding.kind === BuildingType.LandingDock) && (
+              <>
+                <button
+                  class="btn btn-sm"
+                  data-testid="btn-commission-warship"
+                  onClick={() => commands.commissionVessel(selectedBuilding.index, 'warship')}
+                >
+                  ⛵ Warship (4P · 2Fe)
+                </button>
+                <button
+                  class="btn btn-sm"
+                  data-testid="btn-commission-ferry"
+                  onClick={() => commands.commissionVessel(selectedBuilding.index, 'ferry')}
+                >
+                  ⛴️ Ferry (4P · 1T)
+                </button>
+              </>
+            )}
             <button
               class="btn btn-sm"
               onClick={() => commands.demolishBuilding(selectedBuilding.index)}
@@ -197,7 +215,19 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
   if (selectedUnits.length > 0) {
     const first = selectedUnits[0];
     const hasPioneers = selectedUnits.some(u => u.kind === UnitKind.Pioneer);
-    const hasSoldiers = selectedUnits.some(u => u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman);
+    const hasSoldiers = selectedUnits.some(
+      u =>
+        u.kind === UnitKind.Swordsman ||
+        u.kind === UnitKind.Bowman ||
+        u.kind === UnitKind.SquadLeader ||
+        u.kind === UnitKind.WarMachine,
+    );
+    const hasPromotable = selectedUnits.some(
+      u =>
+        u.kind === UnitKind.Swordsman ||
+        u.kind === UnitKind.Bowman ||
+        u.kind === UnitKind.SquadLeader,
+    );
     const isSingle = selectedUnits.length === 1;
 
     const title = isSingle
@@ -244,9 +274,19 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
           </div>
         )}
 
-        {/* Military-specific combat stances */}
+        {/* Military-specific combat stances & Lv.1->3 Promotion */}
         {hasSoldiers && (
           <div class="selection-actions">
+            {hasPromotable && (
+              <button
+                class="btn btn-sm btn-primary"
+                data-testid="btn-promote-soldier"
+                onClick={() => commands.promoteSelectedUnits()}
+                title="Promote selected soldier(s) to next veteran level (uses Gold + Weapon)"
+              >
+                ⬆️ Promote (Gold + Weapon)
+              </button>
+            )}
             <button
               class={`btn btn-sm ${first.stance === UnitStance.Aggressive ? 'btn-active' : ''}`}
               onClick={() => commands.setSelectedUnitsStance(UnitStance.Aggressive)}

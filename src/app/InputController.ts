@@ -405,6 +405,11 @@ export class InputController {
   }
 
   private tryPlaceBuilding(kind: BuildingType, x: number, y: number): void {
+    if (this.gameLoop.darkBlight?.isBlighted(x, y)) {
+      soundManager.play('error', 0.45);
+      this.callbacks.onStatus('Blighted Dark Land — send a Gardener to purify this ground first');
+      return;
+    }
     if (!this.isValidPlacement(kind, x, y)) {
       soundManager.play('error', 0.45);
       this.callbacks.onStatus('Cannot place here (needs your territory, valid terrain & resources)');

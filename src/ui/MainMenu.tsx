@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { GameCommands, MapSizeOption } from '../app/GameStore';
 import { REQUIRED_ASSETS, HUMAN_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
@@ -8,6 +8,11 @@ import {
   isMissionUnlocked,
   loadCompletedCampaignIds,
 } from '../game/CampaignMissions';
+import {
+  MultiplayerClient,
+  MultiplayerMode,
+  RoomStatePayload,
+} from '../core/MultiplayerNetcode';
 import { LOCALE_OPTIONS } from '../i18n/types';
 import { useTranslation } from '../i18n/i18n';
 
@@ -29,8 +34,38 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [theme, setTheme] = useState<ThemeId>('spring');
   const [scenario, setScenario] = useState<ScenarioId>('standard');
   const [showCampaign, setShowCampaign] = useState(false);
+  const [showMp, setShowMp] = useState(false);
+  const [mpUrl, setMpUrl] = useState(
+    () => `ws://${typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1'}:8767`,
+  );
+  const [mpMode, setMpMode] = useState<MultiplayerMode>('pvp');
+  const [joinCode, setJoinCode] = useState('');
+  const [mpRoom, setMpRoom] = useState<RoomStatePayload | null>(null);
+  const [mpPlayerId, setMpPlayerId] = useState<1 | 2>(1);
+  const [mpStatus, setMpStatus] = useState<string | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
   const completedMissions = loadCompletedCampaignIds();
   const meta = NATION_META[nation];
+
+  const ensureMpClient = async (): Promise<MultiplayerClient> => {
+    if (mpClientRef.current) mpClientRef.current.disconnect();
+    const client = new MultiplayerClient({
+      onRoomState: (room, pid) => {
+        setMpRoom(room);
+        setMpPlayerId(pid);
+        setMpStatus(`Room ${room.roomCode} · ${room.peers.length}/2 players`);
+      },
+      onMatchStart: (room, pid) => {
+        commands.startMultiplayerMatch({ client, room, playerId: pid });
+      },
+      onError: (msg) => setMpStatus(msg),
+      onClose: () => setMpStatus('Disconnected from relay'),
+    });
+    mpClientRef.current = client;
+    setMpStatus('Connecting…');
+    await client.connect(mpUrl);
+    return client;
+  };
 
   return (
     <div class="menu-backdrop" data-testid="main-menu">
@@ -163,6 +198,123 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
                 </button>
               );
             })}
+          </div>
+        )}
+
+        <button
+          class="btn"
+          data-testid="btn-multiplayer"
+          onClick={() => setShowMp(!showMp)}
+        >
+          🌐 Online Multiplayer (1v1 / Co-op)
+        </button>
+
+        {showMp && (
+          <div
+            data-testid="multiplayer-lobby"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              padding: '8px',
+              borderRadius: '6px',
+              background: 'rgba(18, 14, 10, 0.85)',
+              border: '1px solid rgba(212, 169, 92, 0.35)',
+              fontSize: '0.72rem',
+            }}
+          >
+            <input
+              type="text"
+              value={mpUrl}
+              onInput={(e) => setMpUrl((e.target as HTMLInputElement).value)}
+              placeholder="ws://127.0.0.1:8767"
+              style={{
+                padding: '4px 6px',
+                background: '#16110d',
+                color: '#f4e8d1',
+                border: '1px solid rgba(212, 169, 92, 0.3)',
+                borderRadius: '4px',
+                fontSize: '0.72rem',
+              }}
+            />
+            <div style={{ display: 'flex', gap: '4px' }}>
+              <button
+                class={`btn btn-sm ${mpMode === 'pvp' ? 'btn-active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setMpMode('pvp')}
+              >
+                ⚔️ 1v1 PvP
+              </button>
+              <button
+                class={`btn btn-sm ${mpMode === 'coop' ? 'btn-active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setMpMode('coop')}
+              >
+                🤝 2P Co-op vs Dark
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              <button
+                class="btn btn-sm btn-primary"
+                data-testid="btn-mp-create"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  void ensureMpClient()
+                    .then((c) => c.createRoom(nation, mpMode, mapSize, theme))
+                    .catch((err) => setMpStatus(err instanceof Error ? err.message : 'Relay unreachable'));
+                }}
+              >
+                Create Room
+              </button>
+              <input
+                type="text"
+                value={joinCode}
+                maxLength={6}
+                onInput={(e) => setJoinCode((e.target as HTMLInputElement).value.toUpperCase())}
+                placeholder="CODE"
+                style={{
+                  width: '74px',
+                  padding: '4px 6px',
+                  background: '#16110d',
+                  color: '#ffe082',
+                  border: '1px solid rgba(212, 169, 92, 0.35)',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                  textAlign: 'center',
+                  fontSize: '0.72rem',
+                }}
+              />
+              <button
+                class="btn btn-sm"
+                data-testid="btn-mp-join"
+                onClick={() => {
+                  if (!joinCode.trim()) return;
+                  void ensureMpClient()
+                    .then((c) => c.joinRoom(joinCode, nation))
+                    .catch((err) => setMpStatus(err instanceof Error ? err.message : 'Relay unreachable'));
+                }}
+              >
+                Join
+              </button>
+            </div>
+
+            {mpRoom && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffe082' }}>
+                <span>
+                  Room <strong>{mpRoom.roomCode}</strong> · P{mpPlayerId} ({mpRoom.peers.length}/2)
+                </span>
+                {mpPlayerId === 1 && (
+                  <button
+                    class="btn btn-sm btn-primary"
+                    data-testid="btn-mp-launch"
+                    onClick={() => mpClientRef.current?.startMatch()}
+                  >
+                    ▶ Launch
+                  </button>
+                )}
+              </div>
+            )}
+            {mpStatus && <div style={{ color: '#cbb99a', fontSize: '0.67rem' }}>{mpStatus}</div>}
           </div>
         )}
 

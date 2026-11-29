@@ -93,6 +93,14 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
           {t('top.eco')}
         </button>
         <button
+          class={`btn btn-sm ${snapshot.wareFlowVisible ? 'btn-active' : ''}`}
+          data-testid="btn-ware-flow"
+          onClick={() => commands.toggleWareFlow()}
+          title="Toggle 3D Ware-Flow supply arcs"
+        >
+          ⛓️ Flow
+        </button>
+        <button
           class={`btn btn-sm ${snapshot.roadMode ? 'btn-active' : ''}`}
           data-testid="btn-road"
           onClick={() => commands.toggleRoadMode()}

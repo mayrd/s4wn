@@ -69,6 +69,11 @@ async function startMatch(
   scenario: import('./game/ScenarioPresets').ScenarioId = 'standard',
   customMap?: import('./game/ScenarioPresets').CustomMapPayload,
   campaignMissionId?: string,
+  mpSession?: {
+    client: import('./core/MultiplayerNetcode').MultiplayerClient;
+    room: import('./core/MultiplayerNetcode').RoomStatePayload;
+    playerId: 1 | 2;
+  },
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -90,6 +95,7 @@ async function startMatch(
     scenario,
     customMap,
     campaignMissionId,
+    mpSession,
   );
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
@@ -97,6 +103,16 @@ async function startMatch(
 store.commands = {
   startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring', scenario = 'standard') => {
     void startMatch('new', nation, mapSize, theme, undefined, scenario).catch((err) => errorHandler.handleError('StartMatch', err));
+  },
+  startMultiplayerMatch: (session) => {
+    const peer = session.room.peers.find((p) => p.playerId === session.playerId);
+    const nation = (peer?.nation ?? 'romans') as import('./app/AssetManifest').PlayableNation;
+    const mapSize = (session.room.mapSize === 64 || session.room.mapSize === 100 ? session.room.mapSize : 80) as import('./app/GameStore').MapSizeOption;
+    const theme = (session.room.theme || 'spring') as import('./game/VisualThemes').ThemeId;
+    const scenario = session.room.mode === 'coop' ? 'dark_invasion' : 'standard';
+    void startMatch('new', nation, mapSize, theme, undefined, scenario, undefined, undefined, session).catch((err) =>
+      errorHandler.handleError('StartMultiplayer', err),
+    );
   },
   startCampaignMission: (missionId: string) => {
     void (async () => {
@@ -161,6 +177,7 @@ store.commands = {
   toggleDayDusk: () => controller?.toggleDayDusk(),
   togglePauseMenu: () => controller?.togglePauseMenu(),
   toggleEconomyPanel: () => controller?.toggleEconomyPanel(),
+  toggleWareFlow: () => controller?.toggleWareFlow(),
   setDistributionPriority: (r, b, p) => controller?.setDistributionPriority(r, b, p),
   setTargetQuantity: (r, target) => controller?.setTargetQuantity(r, target),
   markAlertRead: (id) => controller?.markAlertRead(id),
@@ -191,6 +208,8 @@ store.commands = {
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
   recruitUnit: (kind) => controller?.recruitUnit(kind),
+  promoteSelectedUnits: () => controller?.promoteSelectedUnits(),
+  commissionVessel: (idx, kind) => controller?.commissionVessel(idx, kind),
   castSpell: (spellId) => controller?.castSpell(spellId),
   toggleBuildingPause: (idx) => controller?.toggleBuildingPause(idx),
   demolishBuilding: (idx) => controller?.demolishBuilding(idx),

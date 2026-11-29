@@ -60,6 +60,15 @@ import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { findWaterfallSites } from '../game/ScenicFeatures';
 import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
+import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
+import { VesselKind } from '../game/NavalFleet';
+import { computeWareFlowLinks } from '../game/ProductionChains';
+import {
+  computeStateChecksum,
+  LockstepCoordinator,
+  MultiplayerClient,
+  RoomStatePayload,
+} from '../core/MultiplayerNetcode';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
@@ -120,6 +129,7 @@ export class GameController {
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
   private roadMode = false;
+  private wareFlowVisible = false;
   private relocatingBuildingIndex: number | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
@@ -127,12 +137,17 @@ export class GameController {
   private playbackReplay: ReplayLog | null = null;
   private minimapRgba: Uint8ClampedArray | null = null;
   private lastMinimapTick = -100;
+  private lastBlightVersion = -1;
   private workAreaFlag: TransformNode | null = null;
   private weatherRenderer!: WeatherRenderer;
   private dayDuskCycle = false;
   private rallyPoint: { x: number; z: number } | null = null;
   private resourceHistory: Record<number, number[]> = {};
   private campaignMissionId: string | null = null;
+  private mpClient: MultiplayerClient | null = null;
+  private mpCoordinator: LockstepCoordinator | null = null;
+  private mpRoom: RoomStatePayload | null = null;
+  private mpLastDesyncCount = 0;
   private onResize: () => void;
   private onKeyDown: (e: KeyboardEvent) => void;
   private onFirstGesture: () => void;
@@ -148,10 +163,28 @@ export class GameController {
     scenario: ScenarioId = 'standard',
     customMap?: CustomMapPayload,
     campaignMissionId?: string,
+    mpSession?: { client: MultiplayerClient; room: RoomStatePayload; playerId: 1 | 2 },
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
     this.campaignMissionId = campaignMissionId ?? null;
+    if (mpSession) {
+      this.mpClient = mpSession.client;
+      this.mpRoom = mpSession.room;
+      this.mpCoordinator = new LockstepCoordinator(mpSession.playerId, 2);
+      this.mpClient.setHandlers({
+        onRemoteTurn: (tick, _playerId, commands, checksum) => {
+          this.mpCoordinator?.receiveRemoteTurn(tick, commands, checksum);
+        },
+        onChat: (from, text) => {
+          this.setStatus(`💬 P${from}: ${text}`);
+        },
+        onError: (msg) => this.setStatus(`🌐 ${msg}`),
+      });
+      this.setStatus(
+        `🌐 Room ${this.mpRoom.roomCode} (${this.mpRoom.mode === 'coop' ? '2P Co-op' : '1v1 PvP'} · P${mpSession.playerId})`,
+      );
+    }
     this.replayLog = new ReplayLog(this.playerNation, mapSize, theme);
     this.playbackReplay = playbackReplay ?? null;
     this.tutorial = new TutorialTracker(mode === 'tutorial');
@@ -234,8 +267,10 @@ export class GameController {
 
     // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
-    this.envRenderer.setUseGlbMeshes(this.postFx.getTier() !== 'low');
-    if (this.postFx.getTier() !== 'low') {
+    const isLowTier = this.postFx.getTier() === 'low';
+    this.envRenderer.setUseGlbMeshes(!isLowTier);
+    this.terrainRenderer.setLowQuality(isLowTier);
+    if (!isLowTier) {
       this.terrainRenderer.setSubdivision(2);
       this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
     }
@@ -341,6 +376,59 @@ export class GameController {
           }
         }
       }
+      if (this.gameLoop.darkBlight.version !== this.lastBlightVersion) {
+        this.lastBlightVersion = this.gameLoop.darkBlight.version;
+        this.terrainRenderer.updateBlight(this.gameLoop.darkBlight.getBlightData());
+        for (const ev of this.gameLoop.darkBlight.consumePurifications()) {
+          this.effectsRenderer.spawnPurifySparkle(ev.x, ev.y);
+          soundManager.play('build', 0.25);
+        }
+        for (const ev of this.gameLoop.darkBlight.recentSpreads) {
+          this.effectsRenderer.spawnBlightPuff(ev.x, ev.y);
+        }
+        this.gameLoop.darkBlight.recentSpreads = [];
+      }
+      if (this.mpClient && this.mpCoordinator) {
+        const tick = this.gameLoop.state.ticks;
+        const checksum =
+          tick % 50 === 0
+            ? computeStateChecksum({
+                ticks: tick,
+                resources: this.gameLoop.economy.resources,
+                buildings: this.gameLoop.economy.buildings,
+                units: this.gameLoop.unitManager.units,
+                blightedCount: this.gameLoop.darkBlight.blightedCount,
+              })
+            : undefined;
+        this.mpClient.send(this.mpCoordinator.flushLocalTurn(tick, checksum));
+        const scheduled = this.mpCoordinator.drainCommandsForTick(tick);
+        for (const cmd of scheduled) {
+          if (cmd.playerId === this.mpCoordinator.localPlayerId) continue;
+          const p = cmd.payload as Record<string, number>;
+          if (cmd.type === 'build_road') {
+            this.gameLoop.roadNetwork.buildStoneRoad(p.x, p.y, this.gameLoop.map, cmd.playerId);
+            this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
+          } else if (cmd.type === 'geologist_survey') {
+            this.gameLoop.geologist.surveyAround(p.x, p.y, 14);
+          }
+        }
+        if (this.mpCoordinator.desyncs.length > this.mpLastDesyncCount) {
+          const latest = this.mpCoordinator.desyncs[this.mpCoordinator.desyncs.length - 1];
+          this.mpLastDesyncCount = this.mpCoordinator.desyncs.length;
+          this.gameLoop.alertInbox.push(
+            {
+              category: 'warfare',
+              title: `Multiplayer desync @ tick ${latest.tick}`,
+              detail: `Local ${latest.localHash} ≠ Remote ${latest.remoteHash}`,
+              x: this.startCamX,
+              y: this.startCamZ,
+              tick,
+              dedupeKey: `mp-desync:${latest.tick}`,
+            },
+            100,
+          );
+        }
+      }
       this.territoryRenderer.refresh();
       this.fogRenderer.refresh();
     });
@@ -409,17 +497,21 @@ export class GameController {
     }
   }
 
-  /** Allow player soldiers adjacent to an enemy building to siege it. */
+  /** Allow player soldiers & War Machines adjacent to an enemy building to siege it. */
   private processBuildingSiege(): void {
     const fighters = this.gameLoop.unitManager.getAliveUnits().filter(
       u => u.ownerId === PLAYER_ID && u.canFight(),
     );
+    for (const volley of this.gameLoop.navalFleet.recentVolleys) {
+      this.effectsRenderer.spawnArrow(volley.fromX, volley.fromY, volley.toX, volley.toY);
+    }
     for (const b of this.gameLoop.economy.buildings) {
       if (b.ownerId !== ENEMY_ID || b.hp <= 0) continue;
       for (const f of fighters) {
         const dist = Math.hypot(f.x - b.x, f.y - b.y);
         if (dist <= Math.max(2.4, f.getAttackRange() + 1)) {
-          this.gameLoop.economy.damageBuilding(b.index, 4);
+          const dmg = Math.max(4, Math.round(getSiegeBuildingDamage(f, fighters) * 0.16));
+          this.gameLoop.economy.damageBuilding(b.index, dmg);
         }
       }
     }
@@ -548,11 +640,15 @@ export class GameController {
         this.buildingRenderer.hideInfluenceRing();
       }
     }
+    if (this.wareFlowVisible) {
+      this.buildingRenderer.syncWareFlow(computeWareFlowLinks(this.gameLoop.economy.buildings, PLAYER_ID));
+    }
     this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
     this.shipRenderer.sync(
       this.gameLoop.economy.buildings,
       this.gameLoop.geologist.getDiscoveredVeins(),
       this.elapsedSec,
+      this.gameLoop.navalFleet.getVessels(),
     );
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
@@ -606,15 +702,66 @@ export class GameController {
       if (
         res.unitId !== undefined &&
         this.rallyPoint &&
-        (kind === UnitKind.Swordsman || kind === UnitKind.Bowman)
+        (kind === UnitKind.Swordsman ||
+          kind === UnitKind.Bowman ||
+          kind === UnitKind.SquadLeader ||
+          kind === UnitKind.WarMachine)
       ) {
         this.gameLoop.unitManager.moveUnitTo(res.unitId, this.rallyPoint.x, this.rallyPoint.z, this.gameLoop.map);
       }
       soundManager.play('select', 0.45);
-      this.setStatus(`Recruited ${UnitKind[kind]}`);
+      const label =
+        kind === UnitKind.WarMachine ? getWarMachineLabel(this.playerNation) : UnitKind[kind];
+      this.setStatus(`Recruited ${label}`);
     } else {
       soundManager.play('error', 0.45);
       this.setStatus(res.reason ?? 'Cannot recruit unit');
+    }
+    this.pushSnapshot();
+  }
+
+  promoteSelectedUnits(): void {
+    const selectedIds = this.inputController.getSelectedUnitIds();
+    let promoted = 0;
+    let lastErr: string | undefined;
+    for (const id of selectedIds) {
+      const u = this.gameLoop.unitManager.getUnit(id);
+      if (!u || u.ownerId !== PLAYER_ID) continue;
+      const res = promoteSoldier(u, this.gameLoop.economy);
+      if (res.ok) {
+        promoted++;
+        this.effectsRenderer.spawnFloatingLabel(u.x, u.y, `★ Lv.${res.newRank + 1}`, '#ffe082');
+      } else if (res.reason) {
+        lastErr = res.reason;
+      }
+    }
+    if (promoted > 0) {
+      soundManager.play('win', 0.45);
+      this.setStatus(`Promoted ${promoted} soldier${promoted > 1 ? 's' : ''}!`);
+    } else {
+      soundManager.play('error', 0.45);
+      this.setStatus(lastErr ?? 'Cannot promote selected unit(s)');
+    }
+    this.pushSnapshot();
+  }
+
+  commissionVessel(buildingIndex: number, kind: VesselKind): void {
+    const dock = this.gameLoop.economy.getBuilding(buildingIndex);
+    if (!dock) return;
+    const res = this.gameLoop.navalFleet.commissionVessel(
+      kind,
+      dock,
+      this.gameLoop.map,
+      this.gameLoop.economy,
+      PLAYER_ID,
+    );
+    if (res.ok && res.vessel) {
+      soundManager.play('build', 0.5);
+      this.effectsRenderer.spawnConstructionBurst(res.vessel.x, res.vessel.y);
+      this.setStatus(kind === 'warship' ? '⛵ Commissioned Warship!' : '⛴️ Commissioned Ferry Ship!');
+    } else {
+      soundManager.play('error', 0.45);
+      this.setStatus(res.reason ?? 'Cannot commission vessel');
     }
     this.pushSnapshot();
   }
@@ -677,6 +824,19 @@ export class GameController {
 
   toggleEconomyPanel(): void {
     this.economyPanelOpen = !this.economyPanelOpen;
+    this.pushSnapshot();
+  }
+
+  toggleWareFlow(): void {
+    this.wareFlowVisible = !this.wareFlowVisible;
+    if (this.wareFlowVisible) {
+      const links = computeWareFlowLinks(this.gameLoop.economy.buildings, PLAYER_ID);
+      this.buildingRenderer.syncWareFlow(links);
+      this.setStatus(`⛓️ Ware-Flow overlay ON (${links.length} supply links)`);
+    } else {
+      this.buildingRenderer.hideWareFlow();
+      this.setStatus('Ware-Flow overlay OFF');
+    }
     this.pushSnapshot();
   }
 
@@ -823,6 +983,11 @@ export class GameController {
   cycleQuality(): void {
     const next = nextQualityTier(this.postFx.getTier());
     this.postFx.setTier(next);
+    const isLow = next === 'low';
+    this.terrainRenderer.setLowQuality(isLow);
+    this.terrainRenderer.setSubdivision(isLow ? 1 : 2);
+    this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
+    this.weatherRenderer.setEnabled(!isLow);
     this.setStatus(`Graphics: ${QUALITY_PRESETS[next].label}`);
     this.pushSnapshot();
   }
@@ -1324,6 +1489,7 @@ export class GameController {
       pauseMenuOpen: this.pauseMenuOpen,
       economyPanelOpen: this.economyPanelOpen,
       roadMode: this.roadMode,
+      wareFlowVisible: this.wareFlowVisible,
       distributionRules: this.gameLoop.distribution.getRules(),
       targetQuantities: this.gameLoop.distribution.getTargetQuantities(),
       alerts: this.gameLoop.alertInbox.getAlerts(),
@@ -1445,6 +1611,10 @@ export class GameController {
 
   dispose(): void {
     this.disposed = true;
+    this.mpClient?.disconnect();
+    this.mpClient = null;
+    this.mpCoordinator = null;
+    this.mpRoom = null;
     this.workAreaFlag?.dispose();
     this.weatherRenderer?.dispose();
     window.removeEventListener('resize', this.onResize);

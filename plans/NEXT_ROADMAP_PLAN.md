@@ -1,40 +1,14 @@
-# S4WN v2 — Next Roadmap Plan (Post-PR #130)
+# S4WN v2 — Roadmap & Grand Expansion Plan
 
-With all core v2 milestones, AAA visual/terrain/Anno-1800 foliage overhauls, Settlers IV gameplay rules, standalone Map Editor, curated scenarios, biome minimap, and core EN/DE/FR/ES i18n merged into `main`, this plan outlines the next 6 high-impact milestones.
+All 6 original post-PR #130 milestones (100% EN/DE/FR/ES i18n, dedicated specialist GLBs, Settlement Overview & SVG sparklines, Barracks Rally Points / Formations / Attack-Move / Combat Strength, Dynamic Weather & Day/Dusk Cycle, and 4-Mission Mini-Campaign) were completed in PR #132, followed by the Anno-inspired Visual/Terrain Pass (PR #133) and Widelands-inspired Gameplay/AI/UX Pass (PR #134).
 
 ---
 
-## Priority 1 — Complete 100% Multilingual UI Coverage (EN / DE / FR / ES)
-- Translate all remaining in-game text using authentic *Die Siedler IV* terminology from `BASE.md`:
-  - All building names (`buildingName(kind)`) and resource names (`resourceName(res)`).
-  - `BuildPanel.tsx` tabs, building items, spell descriptions, and costs.
-  - `SelectionPanel.tsx` status text, worker roles, garrison & work-area controls.
-  - `EconomyPanel.tsx` headers and priority labels.
-  - `TutorialBanner.tsx` (all 7 Roman tutorial steps).
-  - `GameController.ts` status toasts and victory/defeat modals.
-- Expand `src/i18n/__tests__/i18n.test.ts` to enforce 100% key coverage across all 4 locales.
+## Grand Expansion Tracks (✅ Complete)
 
-## Priority 2 — Dedicated Blender 3D Models for Specialists (Geologist, Thief & Gardener)
-- Sculpt 3 distinct articulated `.glb` unit models in `scripts/blender/build_detailed_units.py`:
-  - **Geologist:** Ore hammer, leather satchel, mineral-picker tunic.
-  - **Thief:** Dark hooded cloak, agile silhouette, loot pouch.
-  - **Gardener:** Verdant tunic, straw hat, spade/watering gear.
-- Register in `AssetManifest.ts`, `GlbAssetCache.ts`, and `?explorer=1` (with Animated/Still joint preview), keeping every `.glb` well within the 512 KB budget.
+1. ✅ **Polish & Hygiene:** Full EN/DE/FR/ES coverage for AlertInbox & Target Stock Caps + SwiftShader `'low'`-tier terrain shader fast-path (`uLowQuality`).
+2. ✅ **Dark Tribe Blight & Gardener Purification:** Spreading Dark Land blight (`splatB.a`), Mushroom Farms & Dark Shaman corruption, Gardener autonomous land restoration, build blocking & effects.
+3. ✅ **Late-Game Military, Siege & Naval Warfare + Donkey Carts:** Level 1–3 soldier promotion + Squad Leaders (+20% aura), Faction War Machines (2.2× building siege), commissioned 3D Warships & Ferry Ships, and bulk Donkey Cart road logistics.
+4. ✅ **Living Construction, Ware-Flow Overlay & Production Chain Encyclopedia:** 4-stage progressive medieval construction scaffolding, toggleable 3D Ware-Flow arcs (`TopBar` toggle), and interactive Production Chain Encyclopedia (`EconomyPanel` Tab 3).
+5. ✅ **2-Player Online Multiplayer / Co-op Skirmish:** Deterministic lockstep command sync, FNV-1a checksum desync detector, zero-dependency RFC 6455 room-code WebSocket relay (`scripts/mp-relay.mjs`), and Multiplayer Lobby UI.
 
-## Priority 3 — Settlement Overview & Production Charts (`EconomyPanel` Tab 2)
-- **Buildings Overview tab:** Live list of all player buildings showing status badges (*Working*, *Output Full 8/8*, *Missing Input*, *No Worker*, *Paused*); clicking any row focuses the camera directly on that building.
-- **Production History Sparklines:** Track rolling 5-minute production/stockpile history for Wood, Planks, Stone, Bread, Iron, Gold, and Weapons with lightweight SVG sparklines.
-
-## Priority 4 — Military & RTS Quality-of-Life (Rally Points, Formations & Combat Strength)
-- **Barracks Rally Point:** Right-click while a Barracks is selected to place a 3D rally flag; newly recruited soldiers automatically march to the rally point.
-- **Formation Spread:** Multi-selected military squads fan out into clean rows/ranks around the move destination instead of stacking on a single tile.
-- **Attack-Move (`A` + click):** Soldiers march toward target coordinates and automatically engage enemies encountered along the way.
-- **Combat Strength Bonus:** Wire `Economy.combatStrength` (from Gold bars & monuments) into combat damage scaling and display a Combat Strength badge (`⚔️ +X%`) in `TopBar`.
-
-## Priority 5 — Dynamic Weather & Optional Day/Dusk Cycle
-- **Biome/Theme Weather Particles:** Gentle falling snowflakes in Winter / *Nordic Fjords* and subtle rain/mist in *Dark Invasion* (gated for SwiftShader CI safety).
-- **Optional Day/Dusk Cycle Toggle:** Smooth lighting transition from bright noon to golden dusk where glowing building windows, lantern spills, and forge fires stand out dramatically.
-
-## Priority 6 — 4-Mission Mini-Campaign (or 2-Player Online Skirmish)
-- **4-Mission Mini-Campaign:** Linked missions across Romans → Vikings → Mayans → Trojans culminating against the Dark Tribe, with persisted completion progress (`localStorage`) and localized mission briefings.
-- *(Optional Future Track)* **2-Player WebSocket Skirmish / Co-op:** Built on top of our deterministic `ReplayLog` command stream.

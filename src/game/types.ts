@@ -46,6 +46,10 @@ export enum UnitKind {
   Geologist,
   Thief,
   Gardener,
+  Shaman,
+  SquadLeader,
+  WarMachine,
+  DonkeyCart,
 }
 
 export enum UnitState {

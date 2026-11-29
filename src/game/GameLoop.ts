@@ -21,6 +21,9 @@ import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem } from './GeologistSystem';
 import { AlertInbox } from './AlertInbox';
+import { DarkBlightSystem, isDarkBlightBuilding } from './DarkBlightSystem';
+import { NavalFleet } from './NavalFleet';
+import { tickDonkeyCarts } from './MilitaryWarfare';
 import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
@@ -46,9 +49,12 @@ export class GameLoop {
   distribution: EconomyDistribution;
   geologist: GeologistSystem;
   alertInbox: AlertInbox;
+  darkBlight: DarkBlightSystem;
+  navalFleet: NavalFleet;
 
   private prevBuildingHp = new Map<number, number>();
   private completedBuildingIds = new Set<number>();
+  private blightSeeded = false;
 
   state: GameState = {
     gameTime: 0,
@@ -87,6 +93,8 @@ export class GameLoop {
     this.distribution = new EconomyDistribution();
     this.geologist = new GeologistSystem(map);
     this.alertInbox = new AlertInbox();
+    this.darkBlight = new DarkBlightSystem(map.width, map.height);
+    this.navalFleet = new NavalFleet();
   }
 
   update(dt: number): void {
@@ -184,8 +192,13 @@ export class GameLoop {
     this.combatAI.tick();
     this.enemyAI.tick();
 
-    // Autonomous Pioneer border expansion, Geologist mountain ore surveying & Residence settler spawning
+    // Autonomous Pioneer border expansion, Geologist surveying, Dark Blight, Donkey Carts & Naval Fleet
+    this.tickDarkBlight();
     this.tickAutonomousSpecialists();
+    if (this.state.ticks % 10 === 0) {
+      tickDonkeyCarts(this.unitManager.getAliveUnits(), this.economy, this.map, this.unitManager);
+    }
+    this.navalFleet.tick(this.map, this.economy, this.unitManager.getAliveUnits());
     this.tickResidences();
     this.tickSettlementAlerts();
 
@@ -363,23 +376,25 @@ export class GameLoop {
         }
       }
 
-      // 3. Gardener wasteland/swamp reclamation (converts Swamp back into green Grass)
+      // 3. Gardener Dark Land & Swamp purification (Settlers IV signature counter to Dark Tribe)
       if (u.kind === UnitKind.Gardener && !(u.state === UnitState.Moving && u.path && !u.path.isEmpty())) {
         const cx = Math.round(u.x);
         const cy = Math.round(u.y);
         u.expandTimer++;
-        if (u.expandTimer >= 40) {
+        if (u.expandTimer >= 25) {
           u.expandTimer = 0;
-          let reclaimed = false;
-          for (let dy = -2; dy <= 2 && !reclaimed; dy++) {
-            for (let dx = -2; dx <= 2 && !reclaimed; dx++) {
-              const t = this.map.get(cx + dx, cy + dy);
-              if (t && t.terrain === Terrain.Swamp) {
-                t.terrain = Terrain.Grass;
-                t.elevation = Math.max(1, t.elevation);
-                u.state = UnitState.Working;
-                reclaimed = true;
-              }
+          const restored = this.darkBlight.purifyAround(cx, cy, this.map, 2.0);
+          if (restored) {
+            u.state = UnitState.Working;
+            u.workTool = 'scythe';
+          } else {
+            // Autonomously march toward nearest blighted or swamp tile within 16 tiles
+            const nextBlight = this.darkBlight.findNearestBlightedTile(cx, cy, this.map, 16);
+            if (nextBlight && typeof this.unitManager.moveUnitTo === 'function') {
+              this.unitManager.moveUnitTo(u.id, nextBlight.x, nextBlight.y, this.map);
+            } else {
+              u.state = UnitState.Idle;
+              u.workTool = null;
             }
           }
         }
@@ -398,6 +413,65 @@ export class GameLoop {
             this.economy.addResource(6 /* Gold */, 1);
           }
         }
+      }
+    }
+  }
+
+  /** Seed and organically spread Dark Tribe Blight from Dark buildings & Dark Shamans. */
+  private tickDarkBlight(): void {
+    if (!this.map || typeof this.map.get !== 'function' || !Array.isArray(this.economy?.buildings)) {
+      return;
+    }
+
+    // Seed initial Dark Land disc around enemy Dark structures once at match start
+    if (!this.blightSeeded && this.economy.buildings.length > 0) {
+      this.blightSeeded = true;
+      for (const b of this.economy.buildings) {
+        if (b.hp > 0 && isDarkBlightBuilding(b.kind, b.ownerId)) {
+          this.darkBlight.seedDisc(b.x, b.y, b.kind === BuildingType.DarkTemple ? 6 : 4, this.map);
+        }
+      }
+    }
+
+    if (this.state.ticks % 28 !== 0) return;
+
+    const sources: Array<{ x: number; y: number; radius: number }> = [];
+    for (const b of this.economy.buildings) {
+      if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
+      if (isDarkBlightBuilding(b.kind, b.ownerId)) {
+        const radius =
+          b.kind === BuildingType.DarkTemple
+            ? 12
+            : b.kind === BuildingType.MushroomFarm || b.kind === BuildingType.DarkGarden
+              ? 8
+              : 7;
+        sources.push({ x: b.x, y: b.y, radius });
+      }
+    }
+
+    for (const u of this.unitManager.getAliveUnits()) {
+      if (u.kind === UnitKind.Shaman) {
+        sources.push({ x: u.x, y: u.y, radius: 3.5 });
+      }
+    }
+
+    const spreads = this.darkBlight.spreadFromSources(sources, this.map);
+    for (const ev of spreads) {
+      const tile = this.map.get(ev.x, ev.y);
+      if (tile && tile.territory === 1) {
+        this.alertInbox.push(
+          {
+            category: 'warfare',
+            title: 'Dark Land encroaching!',
+            detail: `Send a Gardener to purify (${ev.x}, ${ev.y})`,
+            x: ev.x,
+            y: ev.y,
+            tick: this.state.ticks,
+            dedupeKey: 'dark-blight-border',
+          },
+          240,
+        );
+        break;
       }
     }
   }

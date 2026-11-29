@@ -16,6 +16,7 @@
     "generate": "python3 scripts/generate.py",
     "typecheck": "tsc --noEmit",
     "validate:assets": "node scripts/validate_assets.mjs",
+    "mp:relay": "node scripts/mp-relay.mjs",
     "check": "npm run typecheck && npm run validate:assets && npm test",
     "check:full": "npm run check && npm run build && npm run test:ui"
   },

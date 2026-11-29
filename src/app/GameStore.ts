@@ -140,6 +140,7 @@ export interface GameSnapshot {
   pauseMenuOpen: boolean;
   economyPanelOpen: boolean;
   roadMode: boolean;
+  wareFlowVisible: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
   targetQuantities: TargetQuantityRule[];
   alerts: GameAlert[];
@@ -178,6 +179,11 @@ export interface GameCommands {
     scenario?: import('../game/ScenarioPresets').ScenarioId,
   ) => void;
   startCampaignMission: (missionId: string) => void;
+  startMultiplayerMatch: (session: {
+    client: import('../core/MultiplayerNetcode').MultiplayerClient;
+    room: import('../core/MultiplayerNetcode').RoomStatePayload;
+    playerId: 1 | 2;
+  }) => void;
   startCustomMap: (mapJson: string, nation?: PlayableNation) => void;
   startTutorial: () => void;
   loadSavedGame: () => void;
@@ -187,6 +193,7 @@ export interface GameCommands {
   toggleDayDusk: () => void;
   togglePauseMenu: () => void;
   toggleEconomyPanel: () => void;
+  toggleWareFlow: () => void;
   setDistributionPriority: (resource: ResourceType, building: BuildingType, priority: number) => void;
   setTargetQuantity: (resource: ResourceType, target: number) => void;
   markAlertRead: (id: number) => void;
@@ -217,6 +224,8 @@ export interface GameCommands {
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
   recruitUnit: (kind: UnitKind) => void;
+  promoteSelectedUnits: () => void;
+  commissionVessel: (buildingIndex: number, kind: 'warship' | 'ferry') => void;
   castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
   demolishBuilding: (buildingIndex: number) => void;
@@ -254,6 +263,7 @@ export class GameStore {
       pauseMenuOpen: false,
       economyPanelOpen: false,
       roadMode: false,
+      wareFlowVisible: false,
       distributionRules: [],
       targetQuantities: [],
       alerts: [],
