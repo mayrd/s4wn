@@ -54,6 +54,9 @@ interface RenderedUnit {
   carryMat: StandardMaterial;
   carryGlb: TransformNode | null;
   carryType: ResourceType | null;
+  toolAnchor: TransformNode;
+  toolNode: TransformNode | null;
+  activeTool: Unit['workTool'];
   wasCarrying: boolean;
   pickupAnimEndSec: number;
   facingYaw: number;
@@ -136,18 +139,22 @@ export class UnitRenderer {
         this.entries.set(u.id, entry);
       }
 
-      // Hide enemy units inside unexplored/shrouded fog
-      const visibleToPlayer = u.ownerId !== 2 || this.map.getVisibility(Math.floor(u.x), Math.floor(u.y)) > 0.08;
+      // Hide enemy units inside unexplored/shrouded fog, and hide workers currently inside their hut
+      const visibleToPlayer =
+        (u.ownerId !== 2 || this.map.getVisibility(Math.floor(u.x), Math.floor(u.y)) > 0.08) &&
+        !u.isInsideBuilding;
       entry.root.setEnabled(visibleToPlayer);
       if (!visibleToPlayer) continue;
 
       const wy = this.map.getHeightAt(u.x, u.y);
       entry.root.position.set(u.x, wy, u.y);
 
-      // Smoothly turn toward movement target
-      if (u.state === UnitState.Moving && u.targetX !== null && u.targetY !== null) {
-        const dx = u.targetX - u.x;
-        const dz = u.targetY - u.y;
+      // Smoothly turn toward movement target or active work site
+      const lookX = u.state === UnitState.Working ? (u.workTargetX ?? u.targetX) : u.targetX;
+      const lookY = u.state === UnitState.Working ? (u.workTargetY ?? u.targetY) : u.targetY;
+      if ((u.state === UnitState.Moving || u.state === UnitState.Working) && lookX !== null && lookY !== null) {
+        const dx = lookX - u.x;
+        const dz = lookY - u.y;
         if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) {
           const desired = Math.atan2(dx, dz);
           let diff = desired - entry.facingYaw;
@@ -181,6 +188,18 @@ export class UnitRenderer {
       const hasSkeletal = this.playClip(entry, targetClip);
       if (!hasSkeletal) {
         this.animateJoints(entry, targetClip, isCarrying, pickupPhase, timeSec, u.id);
+      }
+
+      // Visible hand tool (axe, pickaxe, scythe, rod) when not carrying a resource
+      const desiredTool = isCarrying ? null : u.workTool;
+      if (entry.activeTool !== desiredTool) {
+        entry.toolNode?.dispose();
+        entry.toolNode = null;
+        entry.activeTool = desiredTool;
+        if (desiredTool) {
+          entry.toolNode = this.buildWorkToolMesh(desiredTool, `unit-tool-${u.id}-${desiredTool}`);
+          entry.toolNode.parent = entry.toolAnchor;
+        }
       }
 
       // Carried 3D resource model cradled in front of torso/hands
@@ -458,6 +477,16 @@ export class UnitRenderer {
     carryBox.isPickable = false;
     carryBox.isVisible = false;
 
+    // Visible hand tool anchor attached to right arm for axe/pickaxe/scythe/rod
+    const toolAnchor = new TransformNode(`unit-tool-anchor-${u.id}`, this.scene);
+    if (joints.armR) {
+      toolAnchor.parent = joints.armR;
+      toolAnchor.position = new Vector3(0.02, -0.26, 0.14);
+    } else {
+      toolAnchor.parent = body;
+      toolAnchor.position = new Vector3(0.24, 0.72, 0.22);
+    }
+
     return {
       root,
       body,
@@ -473,10 +502,65 @@ export class UnitRenderer {
       carryMat,
       carryGlb: null,
       carryType: null,
+      toolAnchor,
+      toolNode: null,
+      activeTool: null,
       wasCarrying: false,
       pickupAnimEndSec: 0,
       facingYaw: 0,
     };
+  }
+
+  private buildWorkToolMesh(tool: NonNullable<Unit['workTool']>, prefix: string): TransformNode {
+    const root = new TransformNode(prefix, this.scene);
+    const woodMat = new StandardMaterial(`${prefix}-wood`, this.scene);
+    woodMat.diffuseColor = new Color3(0.46, 0.28, 0.14);
+    woodMat.specularColor = Color3.Black();
+
+    const steelMat = new StandardMaterial(`${prefix}-steel`, this.scene);
+    steelMat.diffuseColor = new Color3(0.72, 0.76, 0.82);
+    steelMat.specularColor = new Color3(0.4, 0.4, 0.45);
+
+    const handleLen = tool === 'rod' ? 0.95 : tool === 'scythe' ? 0.82 : 0.62;
+    const handle = MeshBuilder.CreateCylinder(
+      `${prefix}-handle`,
+      { diameter: 0.045, height: handleLen, tessellation: 6 },
+      this.scene,
+    );
+    handle.rotation.x = Math.PI * 0.42;
+    handle.position.set(0, 0.05, handleLen * 0.35);
+    handle.material = woodMat;
+    handle.isPickable = false;
+    handle.parent = root;
+
+    if (tool === 'axe') {
+      const blade = MeshBuilder.CreateBox(`${prefix}-blade`, { width: 0.05, height: 0.22, depth: 0.18 }, this.scene);
+      blade.position.set(0, 0.12, handleLen * 0.68);
+      blade.material = steelMat;
+      blade.isPickable = false;
+      blade.parent = root;
+    } else if (tool === 'pickaxe') {
+      const head = MeshBuilder.CreateBox(`${prefix}-head`, { width: 0.36, height: 0.06, depth: 0.07 }, this.scene);
+      head.position.set(0, 0.12, handleLen * 0.68);
+      head.material = steelMat;
+      head.isPickable = false;
+      head.parent = root;
+    } else if (tool === 'scythe') {
+      const blade = MeshBuilder.CreateBox(`${prefix}-blade`, { width: 0.36, height: 0.04, depth: 0.08 }, this.scene);
+      blade.position.set(-0.14, 0.16, handleLen * 0.72);
+      blade.rotation.y = 0.35;
+      blade.material = steelMat;
+      blade.isPickable = false;
+      blade.parent = root;
+    } else if (tool === 'hammer') {
+      const head = MeshBuilder.CreateBox(`${prefix}-head`, { width: 0.18, height: 0.11, depth: 0.11 }, this.scene);
+      head.position.set(0, 0.12, handleLen * 0.68);
+      head.material = steelMat;
+      head.isPickable = false;
+      head.parent = root;
+    }
+
+    return root;
   }
 
   dispose(): void {

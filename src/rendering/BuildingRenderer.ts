@@ -26,12 +26,17 @@ interface RenderedBuilding {
   node: TransformNode;
   isComplete: boolean;
   scaffoldStage: number;
+  windowGlow: TransformNode | null;
+  doorPanel: Mesh | null;
+  doorSpill: Mesh | null;
 }
 
 export class BuildingRenderer {
   private entries = new Map<number, RenderedBuilding>();
   private ghostMesh: Mesh | null = null;
   private ghostMat: StandardMaterial | null = null;
+  private windowLitMat: StandardMaterial | null = null;
+  private doorMat: StandardMaterial | null = null;
 
   constructor(
     private scene: Scene,
@@ -84,6 +89,17 @@ export class BuildingRenderer {
         const visibleToPlayer =
           b.ownerId !== 2 || this.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08;
         entry.node.setEnabled(visibleToPlayer);
+
+        if (entry.windowGlow) {
+          entry.windowGlow.setEnabled(Boolean(b.workerInside));
+        }
+        const doorOpen = (b.doorOpenTimer ?? 0) > 0;
+        if (entry.doorPanel) {
+          entry.doorPanel.rotation.y = doorOpen ? -1.18 : 0;
+        }
+        if (entry.doorSpill) {
+          entry.doorSpill.isVisible = doorOpen;
+        }
       }
     }
 
@@ -119,6 +135,10 @@ export class BuildingRenderer {
       }
     }
 
+    let windowGlow: TransformNode | null = null;
+    let doorPanel: Mesh | null = null;
+    let doorSpill: Mesh | null = null;
+
     if (isComplete) {
       const shadow = MeshBuilder.CreateDisc(`${prefix}-shadow`, { radius: 1.55, tessellation: 12 }, this.scene);
       shadow.rotation.x = Math.PI / 2;
@@ -126,16 +146,92 @@ export class BuildingRenderer {
       shadow.material = this.getShadowMaterial();
       shadow.isPickable = false;
       shadow.parent = node;
+
+      // Warm glowing window lights (ON while worker is inside, OFF when outside)
+      windowGlow = new TransformNode(`${prefix}-win-glow`, this.scene);
+      windowGlow.parent = node;
+      const litMat = this.getWindowLitMaterial();
+      const panes: Array<[number, number, number, number]> = [
+        [-0.46, 0.78, 0.86, 0],
+        [0.46, 0.78, 0.86, 0],
+        [-0.86, 0.78, 0.0, Math.PI / 2],
+        [0.86, 0.78, 0.0, Math.PI / 2],
+      ];
+      for (let i = 0; i < panes.length; i++) {
+        const [px, py, pz, ry] = panes[i];
+        const p = MeshBuilder.CreatePlane(`${prefix}-win-${i}`, { width: 0.28, height: 0.26 }, this.scene);
+        p.position.set(px, py, pz);
+        p.rotation.y = ry;
+        p.material = litMat;
+        p.isPickable = false;
+        p.parent = windowGlow;
+      }
+      // Subtle warm lantern light spill on the ground outside the front windows
+      const winSpill = MeshBuilder.CreateDisc(`${prefix}-win-spill`, { radius: 0.65, tessellation: 10 }, this.scene);
+      winSpill.rotation.x = Math.PI / 2;
+      winSpill.position.set(0, 0.06, 1.05);
+      winSpill.material = litMat;
+      winSpill.isPickable = false;
+      winSpill.parent = windowGlow;
+      windowGlow.setEnabled(Boolean(b.workerInside));
+
+      // Swinging front doorway leaf + warm threshold light spill when worker enters/exits
+      const hinge = new TransformNode(`${prefix}-door-hinge`, this.scene);
+      hinge.parent = node;
+      hinge.position.set(-0.19, 0.44, 0.88);
+      doorPanel = MeshBuilder.CreateBox(`${prefix}-door`, { width: 0.38, height: 0.76, depth: 0.06 }, this.scene);
+      doorPanel.position.set(0.19, 0, 0);
+      doorPanel.material = this.getDoorMaterial();
+      doorPanel.isPickable = false;
+      doorPanel.parent = hinge;
+
+      doorSpill = MeshBuilder.CreatePlane(`${prefix}-door-spill`, { width: 0.36, height: 0.72 }, this.scene);
+      doorSpill.position.set(0, 0.44, 0.86);
+      doorSpill.material = litMat;
+      doorSpill.isPickable = false;
+      doorSpill.isVisible = false;
+      doorSpill.parent = node;
     }
 
     const visibleToPlayer =
       owner !== 2 || this.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08;
     node.setEnabled(visibleToPlayer);
 
-    this.entries.set(b.index, { node, isComplete, scaffoldStage: stage });
+    this.entries.set(b.index, {
+      node,
+      isComplete,
+      scaffoldStage: stage,
+      windowGlow,
+      doorPanel,
+      doorSpill,
+    });
   }
 
   private shadowMat: StandardMaterial | null = null;
+
+  private getWindowLitMaterial(): StandardMaterial {
+    if (!this.windowLitMat) {
+      const mat = new StandardMaterial('building-window-lit-mat', this.scene);
+      mat.diffuseColor = new Color3(1.0, 0.84, 0.38);
+      mat.emissiveColor = new Color3(1.0, 0.76, 0.24);
+      mat.specularColor = Color3.Black();
+      mat.disableLighting = true;
+      mat.alpha = 0.72;
+      mat.backFaceCulling = false;
+      this.windowLitMat = mat;
+    }
+    return this.windowLitMat;
+  }
+
+  private getDoorMaterial(): StandardMaterial {
+    if (!this.doorMat) {
+      const mat = new StandardMaterial('building-door-mat', this.scene);
+      mat.diffuseColor = new Color3(0.32, 0.19, 0.10);
+      mat.specularColor = Color3.Black();
+      this.doorMat = mat;
+    }
+    return this.doorMat;
+  }
 
   private getShadowMaterial(): StandardMaterial {
     if (!this.shadowMat) {

@@ -99,6 +99,18 @@ export class Unit {
   /** Index of the ConstructionSite this unit is working on. */
   constructionTargetSite: number | null = null;
 
+  /** True while the worker is inside their assigned hut (hidden outside, window light ON). */
+  isInsideBuilding: boolean = false;
+  /** Visible hand tool while walking to work site or working. */
+  workTool: 'axe' | 'pickaxe' | 'scythe' | 'rod' | 'hammer' | null = null;
+  /** Current Settlers-style worker loop phase. */
+  workPhase: 'idle' | 'inside' | 'walking_to_site' | 'working' | 'returning' | 'depositing' = 'idle';
+  /** Remaining simulation ticks in current workPhase. */
+  workTimer: number = 0;
+  /** World tile coordinates of the active field work site (e.g. target forest tree). */
+  workTargetX: number | null = null;
+  workTargetY: number | null = null;
+
   constructor(id: number, kind: UnitKind, x: number, y: number) {
     this.id = id;
     this.kind = kind;
