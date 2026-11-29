@@ -268,6 +268,7 @@ export class GameController {
     // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
     const isLowTier = this.postFx.getTier() === 'low';
+    this.envRenderer.setLowQuality(isLowTier);
     this.terrainRenderer.setLowQuality(isLowTier);
     if (!isLowTier) {
       this.terrainRenderer.setSubdivision(2);

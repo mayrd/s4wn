@@ -93,6 +93,7 @@ export class MapEditorController {
       Math.floor(this.map.height * 0.5),
     );
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
+    this.envRenderer.setLowQuality(this.postFx.getTier() === 'low');
     this.applyTheme(this.themeId);
 
     // Preload sculpted nature GLBs asynchronously
@@ -139,6 +140,7 @@ export class MapEditorController {
     this.waterRenderer.build();
 
     this.envRenderer = new EnvironmentRenderer(this.scene, this.map, this.glbCache);
+    this.envRenderer.setLowQuality(!highQuality);
     this.envRenderer.build();
 
     this.scenicRenderer = new ScenicPropsRenderer(this.scene, this.map, this.glbCache);

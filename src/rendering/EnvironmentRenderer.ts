@@ -56,8 +56,14 @@ export class EnvironmentRenderer {
   private clouds: CloudEntry[] = [];
   private glbCanopyMeshes: Mesh[] = [];
   private elapsed = 0;
+  private lowQuality = false;
 
   constructor(private scene: Scene, private map: GameMap, private glbCache?: GlbAssetCache) {}
+
+  /** Reduce prop density on CPU software renderers (SwiftShader/llvmpipe) to avoid alpha-cutout overdraw stalls. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
+  }
 
   build(): void {
     const pineGlbMats: number[] = [];
@@ -76,6 +82,7 @@ export class EnvironmentRenderer {
 
     const w = this.map.width;
     const h = this.map.height;
+    const stride = this.lowQuality ? 4 : 1;
 
     // Avoid cluttering the immediate Castle clearings (SW & NE)
     const pCx = Math.floor(w * 0.28);
@@ -88,8 +95,8 @@ export class EnvironmentRenderer {
       m.copyToArray(arr, arr.length);
     };
 
-    for (let z = 1; z < h - 1; z++) {
-      for (let x = 1; x < w - 1; x++) {
+    for (let z = 1; z < h - 1; z += stride) {
+      for (let x = 1; x < w - 1; x += stride) {
         const tile = this.map.get(x, z);
         if (!tile) continue;
 
@@ -269,16 +276,18 @@ export class EnvironmentRenderer {
       return Mesh.MergeMeshes([p1, p2], true, true) ?? p1;
     };
 
-    // Painterly alpha-cutout grass tufts swaying with sunlit backlit glow
-    this.createCutoutBatch('grass-tuft', () => makeCrossCard('grass', 0.68, 0.46), grassTex, new Color3(0.44, 0.76, 0.30), grassTufts, { swayAmp: 0.22, swayFreq: 2.4, baseY: -0.23, maxDist: 64 });
+    if (!this.lowQuality) {
+      // Painterly alpha-cutout grass tufts swaying with sunlit backlit glow
+      this.createCutoutBatch('grass-tuft', () => makeCrossCard('grass', 0.68, 0.46), grassTex, new Color3(0.44, 0.76, 0.30), grassTufts, { swayAmp: 0.22, swayFreq: 2.4, baseY: -0.23, maxDist: 64 });
 
-    // Woodland fern undergrowth carpeting forest floors
-    this.createCutoutBatch('woodland-fern', () => makeCrossCard('fern', 0.78, 0.50), fernTex, new Color3(0.36, 0.68, 0.26), ferns, { swayAmp: 0.16, swayFreq: 1.9, baseY: -0.25, maxDist: 60 });
+      // Woodland fern undergrowth carpeting forest floors
+      this.createCutoutBatch('woodland-fern', () => makeCrossCard('fern', 0.78, 0.50), fernTex, new Color3(0.36, 0.68, 0.26), ferns, { swayAmp: 0.16, swayFreq: 1.9, baseY: -0.25, maxDist: 60 });
 
-    // Multi-petal alpha-cutout wildflower clumps (buttercup yellow, daisy white, poppy crimson)
-    this.createCutoutBatch('flower-yellow', () => makeCrossCard('fly', 0.48, 0.44), flowerTex, new Color3(1.0, 0.88, 0.24), flowerYellow, { swayAmp: 0.24, swayFreq: 2.6, baseY: -0.22, maxDist: 56 });
-    this.createCutoutBatch('flower-white', () => makeCrossCard('flw', 0.46, 0.42), flowerTex, new Color3(0.98, 0.98, 0.94), flowerWhite, { swayAmp: 0.24, swayFreq: 2.5, baseY: -0.21, maxDist: 56 });
-    this.createCutoutBatch('flower-red', () => makeCrossCard('flr', 0.48, 0.44), flowerTex, new Color3(0.96, 0.30, 0.34), flowerRed, { swayAmp: 0.24, swayFreq: 2.7, baseY: -0.22, maxDist: 56 });
+      // Multi-petal alpha-cutout wildflower clumps (buttercup yellow, daisy white, poppy crimson)
+      this.createCutoutBatch('flower-yellow', () => makeCrossCard('fly', 0.48, 0.44), flowerTex, new Color3(1.0, 0.88, 0.24), flowerYellow, { swayAmp: 0.24, swayFreq: 2.6, baseY: -0.22, maxDist: 56 });
+      this.createCutoutBatch('flower-white', () => makeCrossCard('flw', 0.46, 0.42), flowerTex, new Color3(0.98, 0.98, 0.94), flowerWhite, { swayAmp: 0.24, swayFreq: 2.5, baseY: -0.21, maxDist: 56 });
+      this.createCutoutBatch('flower-red', () => makeCrossCard('flr', 0.48, 0.44), flowerTex, new Color3(0.96, 0.30, 0.34), flowerRed, { swayAmp: 0.24, swayFreq: 2.7, baseY: -0.22, maxDist: 56 });
+    }
 
     // Dappled soft shadows beneath pines & oaks (1 draw call total)
     this.createShadowBatch(treeShadows);
