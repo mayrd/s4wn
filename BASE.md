@@ -12,8 +12,7 @@ All Nations, Buildings, Resources and Settlers are taken from Siedler 4 History 
 
 | Category | English Name | German Name | Planks | Stone | Gold | Worker | Input | Output / Function |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| **Basic Economy** | Forester's Hut | Försterhütte | 2 | 1 | 0 | Forester *(Förster)* | None | Planted Trees |
-| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 1 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs |
+| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 1 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs + Planted Saplings |
 | **Basic Economy** | Sawmill | Sägewerk | 4 | 2 | 0 | Sawyer *(Säger)* | 1x Log | 1x Plank |
 | **Basic Economy** | Stonecutter's Hut | Steinmetzhütte | 2 | 1 | 0 | Stonecutter *(Steinmetz)* | Stone Deposits | 1x Stone |
 | **Food Production** | Grain Farm | Getreidefarm | 5 | 2 | 0 | Farmer *(Bauer)* | None | Grain |
@@ -57,8 +56,7 @@ All Nations, Buildings, Resources and Settlers are taken from Siedler 4 History 
 
 | Category | English Name | German Name | Planks | Stone | Gold | Worker | Input | Output / Function |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| **Basic Economy** | Forester's Hut | Försterhütte | 2 | 1 | 0 | Forester *(Förster)* | None | Planted Trees |
-| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 1 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs |
+| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 1 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs + Planted Saplings |
 | **Basic Economy** | Sawmill | Sägewerk | 4 | 2 | 0 | Sawyer *(Säger)* | 1x Log | 1x Plank |
 | **Basic Economy** | Stonecutter's Hut | Steinmetzhütte | 1 | 3 | 0 | Stonecutter *(Steinmetz)* | Stone Deposits | 1x Stone |
 | **Food Production** | Grain Farm | Getreidefarm | 4 | 3 | 0 | Farmer *(Bauer)* | None | Grain |
@@ -104,8 +102,7 @@ All Nations, Buildings, Resources and Settlers are taken from Siedler 4 History 
 
 | Category | English Name | German Name | Planks | Stone | Gold | Worker | Input | Output / Function |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| **Basic Economy** | Forester's Hut | Försterhütte | 2 | 1 | 0 | Forester *(Förster)* | None | Planted Trees |
-| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 1 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs |
+| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 1 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs + Planted Saplings |
 | **Basic Economy** | Sawmill | Sägewerk | 4 | 2 | 0 | Sawyer *(Säger)* | 1x Log | 1x Plank |
 | **Basic Economy** | Stonecutter's Hut | Steinmetzhütte | 3 | 1 | 0 | Stonecutter *(Steinmetz)* | Stone Deposits | 1x Stone |
 | **Food Production** | Grain Farm | Getreidefarm | 5 | 1 | 0 | Farmer *(Bauer)* | None | Grain |
@@ -150,8 +147,7 @@ All Nations, Buildings, Resources and Settlers are taken from Siedler 4 History 
 
 | Category | English Name | German Name | Planks | Stone | Gold | Worker | Input | Output / Function |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| **Basic Economy** | Forester's Hut | Försterhütte | 2 | 2 | 0 | Forester *(Förster)* | None | Planted Trees |
-| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 2 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs |
+| **Basic Economy** | Woodcutter's Hut | Holzfällerhütte | 2 | 2 | 0 | Woodcutter *(Holzfäller)* | Trees | Logs + Planted Saplings |
 | **Basic Economy** | Sawmill | Sägewerk | 4 | 4 | 0 | Sawyer *(Säger)* | 1x Log | 1x Plank |
 | **Basic Economy** | Stonecutter's Hut | Steinmetzhütte | 2 | 2 | 0 | Stonecutter *(Steinmetz)* | Stone Deposits | 1x Stone |
 | **Food Production** | Grain Farm | Getreidefarm | 4 | 4 | 0 | Farmer *(Bauer)* | None | Grain |
@@ -259,14 +255,13 @@ All Nations, Buildings, Resources and Settlers are taken from Siedler 4 History 
 | Class / Type | English Name | German Name | Nation | Produced With | Used For |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Specialist** | Pioneer | Pionier | All | Idle Settler | Digs border stakes to dynamically expand your territory without military towers. |
-| **Specialist** | Geologist | Geologe | All | Idle Settler | Explores mountainside terrain for mineral deposits and flags resource locations. |
+| **Specialist** | Geologist | Geologe | All | Idle Settler + Tool | Explores mountainside terrain for mineral deposits and flags resource locations. |
 | **Specialist** | Thief | Dieb | All | Idle Settler | Infiltrates enemy land invisibly to scout enemy placement and steal resources. |
 | **Specialist** | Gardener | Gärtner | All | Idle Settler | Restores the Dark Tribe's blighted wasteland back into green, vibrant grass. |
 | **Logistics** | Carrier | Träger | All | Idle Settler | Automatically transports all raw and processed goods across the settlement network. |
 | **Logistics** | Digger | Planierer | All | Idle Settler + Shovel | Flattens rugged terrain to create a level construction foundation for blueprints. |
 | **Logistics** | Builder | Bauarbeiter | All | Idle Settler + Hammer | Assembles buildings once all required construction materials have been delivered. |
-| **Basic Economy** | Forester | Förster | All | Idle Settler | Plants saplings to sustain a dense, renewable woodland area (Forester's Hut). |
-| **Basic Economy** | Woodcutter | Holzfäller | All | Idle Settler + Axe | Fells mature trees into raw logs for construction processing (Woodcutter's Hut). |
+| **Basic Economy** | Woodcutter | Holzfäller | All | Idle Settler + Axe | Fells mature trees into raw logs and plants fresh saplings to sustain the woodland (Woodcutter's Hut). |
 | **Basic Economy** | Sawyer | Säger | All | Idle Settler + Saw | Sharpens raw logs into standard building planks (Sawmill). |
 | **Basic Economy** | Stonecutter | Steinmetz | All | Idle Settler + Pickaxe | Details raw stone chunks directly from local field crags (Stonecutter's Hut). |
 | **Mining** | Miner | Minenarbeiter | All | Idle Settler + Pickaxe | Extracts resource ores from underground deposits; requires targeted food types. |

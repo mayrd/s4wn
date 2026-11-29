@@ -388,9 +388,10 @@ export function tickWorkerActivity(
       return true;
     }
 
-    // Done chopping / planting! Trigger falling tree or planted sapling, then pick up 3D resource
+    // Woodcutter fells mature trees AND immediately plants a fresh sapling to sustain the forest
     if (building.kind === BuildingType.Woodcutter) {
       events.push({ type: 'tree_fall', x: tx, y: ty });
+      events.push({ type: 'tree_plant', x: tx + 0.4, y: ty + 0.4 });
     } else if (job.plantsTree) {
       events.push({ type: 'tree_plant', x: tx, y: ty });
     }

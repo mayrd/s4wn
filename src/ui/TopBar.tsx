@@ -89,13 +89,6 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
         >
           🛤️ Road
         </button>
-        <button
-          class="btn btn-sm"
-          data-testid="btn-geologist"
-          onClick={() => commands.sendGeologist()}
-        >
-          ⛏️ Geo
-        </button>
         <button class="btn btn-sm" onClick={() => commands.saveGame()}>
           Save
         </button>
