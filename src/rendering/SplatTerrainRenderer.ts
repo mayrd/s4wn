@@ -23,6 +23,7 @@ import {
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
+import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS } from './AssetRegistry';
 import { versionedAssetUrl } from '../app/AssetManifest';
 
@@ -70,6 +71,8 @@ uniform sampler2D texDetailNormal;
 uniform vec3 sunDir;
 uniform float tileRepeat;
 uniform vec3 uThemeTint;
+uniform vec3 uGritTint;
+uniform vec3 uCliffTint;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -153,24 +156,47 @@ void main() {
   float macroTint = 0.92 + macroNoise * 0.16;
   col *= vec3(macroTint, 0.94 + macroNoise * 0.12, 0.95 + (1.0 - macroNoise) * 0.08);
 
-  // Tri-planar rock projection on steep cliffs to eliminate vertical texture stretching
   vec3 nrm = normalize(vNormal);
+
+  // Anno-inspired mid-slope grit / scree transition band between flat meadow and sheer cliff
+  float gritWeight = smoothstep(0.95, 0.82, nrm.y) * smoothstep(0.54, 0.76, nrm.y) * (1.0 - wB.g * 0.85);
+  if (gritWeight > 0.01) {
+    vec3 gritSample = texture2D(texMountain, uvFine * 1.45).rgb;
+    float gritBreak = 0.72 + edgeNoise * 1.3;
+    vec3 gritCol = mix(gritSample * uGritTint * 1.25, uGritTint * 0.82, 0.35);
+    col = mix(col, gritCol, clamp(gritWeight * 0.62 * gritBreak, 0.0, 0.72));
+  }
+
+  // Smooth tangent-space micro-normal map for flat/rolling ground
+  vec3 detN = texture2D(texDetailNormal, vWorldPos.xz * 0.55).xyz * 2.0 - 1.0;
+  vec3 bump = normalize(nrm + vec3(detN.x * 0.24, 0.0, detN.y * 0.24));
+
+  // Tri-planar rock projection + tri-planar cliff normal relief + sedimentary strata on steep slopes
   float steep = smoothstep(0.84, 0.50, nrm.y);
   if (steep > 0.01) {
-    vec3 cliffX = texture2D(texMountain, vWorldPos.zy * (tileRepeat * 1.1)).rgb;
-    vec3 cliffZ = texture2D(texMountain, vWorldPos.xy * (tileRepeat * 1.1)).rgb;
+    vec2 cliffUVX = vWorldPos.zy * (tileRepeat * 1.1);
+    vec2 cliffUVZ = vWorldPos.xy * (tileRepeat * 1.1);
+    vec3 cliffX = texture2D(texMountain, cliffUVX).rgb;
+    vec3 cliffZ = texture2D(texMountain, cliffUVZ).rgb;
     float blendX = abs(nrm.x) / (abs(nrm.x) + abs(nrm.z) + 0.0001);
-    vec3 cliffCol = mix(cliffZ, cliffX, blendX) * 0.90;
+    float strata = 0.91 + 0.09 * sin(vWorldPos.y * 5.2 + macroNoise * 3.4);
+    vec3 cliffCol = mix(cliffZ, cliffX, blendX) * uCliffTint * strata * 0.92;
     col = mix(col, cliffCol, steep * 0.88);
+
+    // Tri-planar cliff micro-normal perturbation so vertical rock faces show crisp crags
+    vec3 cnX = texture2D(texDetailNormal, cliffUVX * 1.65).xyz * 2.0 - 1.0;
+    vec3 cnZ = texture2D(texDetailNormal, cliffUVZ * 1.65).xyz * 2.0 - 1.0;
+    vec3 cliffPerturb = mix(
+      vec3(cnZ.x * 0.36, cnZ.y * 0.36, 0.0),
+      vec3(0.0, cnX.y * 0.36, cnX.x * 0.36),
+      blendX
+    );
+    bump = normalize(mix(bump, normalize(nrm + cliffPerturb), steep));
   }
 
   // Wet shoreline darkening & subtle coastal pebble tint near water level
   float shoreWet = smoothstep(0.42, 0.04, vWorldPos.y) * (1.0 - wB.g * 0.5);
   col = mix(col, col * vec3(0.68, 0.65, 0.58), shoreWet * 0.58);
-
-  // Smooth tangent-space micro-normal map (replaces blocky procedural noise)
-  vec3 detN = texture2D(texDetailNormal, vWorldPos.xz * 0.55).xyz * 2.0 - 1.0;
-  vec3 bump = normalize(nrm + vec3(detN.x * 0.24, 0.0, detN.y * 0.24));
 
   // Directional sun + warm Mediterranean sky hemisphere + subtle valley AO & ridge warmth
   vec3 sDir = normalize(sunDir);
@@ -255,7 +281,15 @@ export class SplatTerrainRenderer {
       { vertex: 's4wnTerrain', fragment: 's4wnTerrain' },
       {
         attributes: ['position', 'normal', 'uv'],
-        uniforms: ['world', 'worldViewProjection', 'sunDir', 'tileRepeat', 'uThemeTint'],
+        uniforms: [
+          'world',
+          'worldViewProjection',
+          'sunDir',
+          'tileRepeat',
+          'uThemeTint',
+          'uGritTint',
+          'uCliffTint',
+        ],
         samplers: [
           'splatA', 'splatB',
           'texGrass', 'texForest', 'texDesert', 'texMountain',
@@ -289,6 +323,8 @@ export class SplatTerrainRenderer {
     mat.setVector3('sunDir', new Vector3(0.45, 0.85, 0.35));
     mat.setFloat('tileRepeat', 0.38);
     mat.setVector3('uThemeTint', new Vector3(1, 1, 1));
+    mat.setVector3('uGritTint', new Vector3(0.66, 0.58, 0.45));
+    mat.setVector3('uCliffTint', new Vector3(0.96, 0.93, 0.86));
     mat.backFaceCulling = false;
 
     mesh.material = mat;
@@ -311,6 +347,13 @@ export class SplatTerrainRenderer {
 
   applyThemeTint(tint: readonly [number, number, number]): void {
     this.material?.setVector3('uThemeTint', new Vector3(tint[0], tint[1], tint[2]));
+  }
+
+  /** Apply full VisualTheme terrain material parameters (base tint + mid-slope grit + cliff rock). */
+  applyTheme(theme: VisualTheme): void {
+    this.applyThemeTint(theme.terrainTint);
+    this.material?.setVector3('uGritTint', new Vector3(theme.gritTint[0], theme.gritTint[1], theme.gritTint[2]));
+    this.material?.setVector3('uCliffTint', new Vector3(theme.cliffTint[0], theme.cliffTint[1], theme.cliffTint[2]));
   }
 
   private createSplatTextures(): [RawTexture, RawTexture] {

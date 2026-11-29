@@ -14,14 +14,28 @@ import {
   AbstractMesh,
   MeshBuilder,
   StandardMaterial,
+  Texture,
   Color3,
+  Vector3,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
+import { Terrain } from '../game/types';
+import {
+  BuildingSocketMap,
+  collectBuildingSockets,
+  getApronBiomeTint,
+} from '../game/BuildingSockets';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
 import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
-import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
+import { PlayableNation, REQUIRED_ASSETS, getOpposingNation, versionedAssetUrl } from '../app/AssetManifest';
 import { attachBuildingAnimation, updateBuildingAnimation, BuildingAnimRig } from './BuildingAnimations';
+
+export interface BuildingSocketProvider {
+  getChimneyWorldPosition(buildingIndex: number): Vector3 | null;
+  getHearthWorldPosition(buildingIndex: number): Vector3 | null;
+  getSawWorldPosition(buildingIndex: number): Vector3 | null;
+}
 
 interface RenderedBuilding {
   node: TransformNode;
@@ -31,14 +45,18 @@ interface RenderedBuilding {
   doorPanel: Mesh | null;
   doorSpill: Mesh | null;
   animRig: BuildingAnimRig | null;
+  sockets: BuildingSocketMap | null;
 }
 
-export class BuildingRenderer {
+export class BuildingRenderer implements BuildingSocketProvider {
   private entries = new Map<number, RenderedBuilding>();
   private ghostMesh: Mesh | null = null;
   private ghostMat: StandardMaterial | null = null;
   private windowLitMat: StandardMaterial | null = null;
   private doorMat: StandardMaterial | null = null;
+  private shadowMat: StandardMaterial | null = null;
+  private apronTex: Texture | null = null;
+  private apronMats = new Map<Terrain, StandardMaterial>();
 
   constructor(
     private scene: Scene,
@@ -50,6 +68,33 @@ export class BuildingRenderer {
 
   private nationForOwner(ownerId: number): PlayableNation {
     return ownerId === 2 ? getOpposingNation(this.playerNation) : this.playerNation;
+  }
+
+  private resolveWorldSocket(
+    buildingIndex: number,
+    key: 'chimney' | 'hearth' | 'saw',
+  ): Vector3 | null {
+    const entry = this.entries.get(buildingIndex);
+    if (!entry?.sockets || !entry.node.isEnabled()) return null;
+    const local = entry.sockets[key];
+    if (!local) return null;
+    return new Vector3(
+      entry.node.position.x + local.x,
+      entry.node.position.y + local.y,
+      entry.node.position.z + local.z,
+    );
+  }
+
+  getChimneyWorldPosition(buildingIndex: number): Vector3 | null {
+    return this.resolveWorldSocket(buildingIndex, 'chimney');
+  }
+
+  getHearthWorldPosition(buildingIndex: number): Vector3 | null {
+    return this.resolveWorldSocket(buildingIndex, 'hearth');
+  }
+
+  getSawWorldPosition(buildingIndex: number): Vector3 | null {
+    return this.resolveWorldSocket(buildingIndex, 'saw');
   }
 
   /** Rebuild completed building visuals once GLB containers finish preloading. */
@@ -131,12 +176,26 @@ export class BuildingRenderer {
     }
   }
 
+  private extractSockets(root: TransformNode): BuildingSocketMap {
+    root.computeWorldMatrix(true);
+    const invRoot = root.getWorldMatrix().clone().invert();
+    const candidates: Array<{ name: string; pos: { x: number; y: number; z: number } }> = [];
+    for (const tn of root.getChildTransformNodes(false)) {
+      if (!tn.name.toLowerCase().includes('socket_')) continue;
+      tn.computeWorldMatrix(true);
+      const local = Vector3.TransformCoordinates(tn.getAbsolutePosition(), invRoot);
+      candidates.push({ name: tn.name, pos: { x: local.x, y: local.y, z: local.z } });
+    }
+    return collectBuildingSockets(candidates);
+  }
+
   private spawnVisual(b: BuildingData, isComplete: boolean, stage: number): void {
     const prefix = `building-${b.index}`;
     const owner = b.ownerId || 1;
     let node: TransformNode;
     if (isComplete) {
-      const glb = this.glbCache?.instantiate(resolveBuildingGlbUrl(b.kind, this.nationForOwner(owner)), owner, prefix);
+      const url = resolveBuildingGlbUrl(b.kind, this.nationForOwner(owner), b.index, b.x, b.y);
+      const glb = this.glbCache?.instantiate(url, owner, prefix);
       node = glb ?? buildProceduralBuilding(this.scene, b.kind, owner, prefix);
     } else {
       node = buildScaffoldingMesh(this.scene, `${prefix}-scaf`, b.constructionProgress);
@@ -158,8 +217,11 @@ export class BuildingRenderer {
     let doorPanel: Mesh | null = null;
     let doorSpill: Mesh | null = null;
     let animRig: BuildingAnimRig | null = null;
+    let sockets: BuildingSocketMap | null = null;
 
     if (isComplete) {
+      sockets = this.extractSockets(node);
+
       const shadow = MeshBuilder.CreateDisc(`${prefix}-shadow`, { radius: 1.55, tessellation: 12 }, this.scene);
       shadow.rotation.x = Math.PI / 2;
       shadow.position.set(0.28, 0.04, 0.22);
@@ -167,63 +229,83 @@ export class BuildingRenderer {
       shadow.isPickable = false;
       shadow.parent = node;
 
-      // Warm glowing window lights (ON while worker is inside, OFF when outside)
+      // Warm glowing window lights (aligned to Blender-authored socket_window_* nodes when present)
       const isLarge =
         b.kind === 0 /* Castle */ || b.kind === 19 /* Fortress */ || b.kind === 59 /* DarkFortress */;
       const wallScale = isLarge ? 1.38 : 1.0;
       windowGlow = new TransformNode(`${prefix}-win-glow`, this.scene);
       windowGlow.parent = node;
       const litMat = this.getWindowLitMaterial();
-      const panes: Array<[number, number, number, number]> = [
-        [-0.46 * wallScale, 0.78, 0.86 * wallScale, 0],
-        [0.46 * wallScale, 0.78, 0.86 * wallScale, 0],
-        [-0.86 * wallScale, 0.78, 0.0, Math.PI / 2],
-        [0.86 * wallScale, 0.78, 0.0, Math.PI / 2],
-      ];
-      for (let i = 0; i < panes.length; i++) {
-        const [px, py, pz, ry] = panes[i];
-        const p = MeshBuilder.CreatePlane(`${prefix}-win-${i}`, { width: 0.28, height: 0.26 }, this.scene);
-        p.position.set(px, py, pz);
-        p.rotation.y = ry;
-        p.material = litMat;
-        p.isPickable = false;
-        p.parent = windowGlow;
+
+      if (sockets.windows.length > 0) {
+        for (let i = 0; i < sockets.windows.length; i++) {
+          const ws = sockets.windows[i];
+          const p = MeshBuilder.CreatePlane(`${prefix}-win-${i}`, { width: 0.30, height: 0.30 }, this.scene);
+          p.position.set(ws.pos.x, ws.pos.y, ws.pos.z);
+          p.rotation.y = ws.rotationY;
+          p.material = litMat;
+          p.isPickable = false;
+          p.parent = windowGlow;
+        }
+      } else {
+        const panes: Array<[number, number, number, number]> = [
+          [-0.46 * wallScale, 0.78, 0.86 * wallScale, 0],
+          [0.46 * wallScale, 0.78, 0.86 * wallScale, 0],
+          [-0.86 * wallScale, 0.78, 0.0, Math.PI / 2],
+          [0.86 * wallScale, 0.78, 0.0, Math.PI / 2],
+        ];
+        for (let i = 0; i < panes.length; i++) {
+          const [px, py, pz, ry] = panes[i];
+          const p = MeshBuilder.CreatePlane(`${prefix}-win-${i}`, { width: 0.28, height: 0.26 }, this.scene);
+          p.position.set(px, py, pz);
+          p.rotation.y = ry;
+          p.material = litMat;
+          p.isPickable = false;
+          p.parent = windowGlow;
+        }
       }
-      // Subtle warm lantern light spill on the ground outside the front windows
+
+      // Subtle warm lantern light spill on the ground outside the front doorway
+      const doorPos = sockets.door;
       const winSpill = MeshBuilder.CreateDisc(`${prefix}-win-spill`, { radius: 0.65 * wallScale, tessellation: 10 }, this.scene);
       winSpill.rotation.x = Math.PI / 2;
-      winSpill.position.set(0, 0.06, 1.05 * wallScale);
+      winSpill.position.set(doorPos ? doorPos.x : 0, 0.06, doorPos ? doorPos.z + 0.28 : 1.05 * wallScale);
       winSpill.material = litMat;
       winSpill.isPickable = false;
       winSpill.parent = windowGlow;
       windowGlow.setEnabled(Boolean(b.workerInside));
 
-      // Swinging front doorway leaf + warm threshold light spill when worker enters/exits
+      // Swinging front doorway leaf + warm threshold light spill aligned to socket_door
+      const dx = doorPos ? doorPos.x : 0;
+      const dy = doorPos ? doorPos.y : 0.44;
+      const dz = doorPos ? doorPos.z : 0.88 * wallScale;
+
       const hinge = new TransformNode(`${prefix}-door-hinge`, this.scene);
       hinge.parent = node;
-      hinge.position.set(-0.19, 0.44, 0.88 * wallScale);
-      doorPanel = MeshBuilder.CreateBox(`${prefix}-door`, { width: 0.38, height: 0.76, depth: 0.06 }, this.scene);
+      hinge.position.set(dx - 0.19, dy, dz);
+      doorPanel = MeshBuilder.CreateBox(`${prefix}-door`, { width: 0.38, height: 0.72, depth: 0.06 }, this.scene);
       doorPanel.position.set(0.19, 0, 0);
       doorPanel.material = this.getDoorMaterial();
       doorPanel.isPickable = false;
       doorPanel.parent = hinge;
 
-      doorSpill = MeshBuilder.CreatePlane(`${prefix}-door-spill`, { width: 0.36, height: 0.72 }, this.scene);
-      doorSpill.position.set(0, 0.44, 0.86 * wallScale);
+      doorSpill = MeshBuilder.CreatePlane(`${prefix}-door-spill`, { width: 0.36, height: 0.68 }, this.scene);
+      doorSpill.position.set(dx, dy, dz - 0.02);
       doorSpill.material = litMat;
       doorSpill.isPickable = false;
       doorSpill.isVisible = false;
       doorSpill.parent = node;
 
-      // Subtle feathered earthen/cobblestone foundation apron so buildings sit naturally in grass/hills
-      const apron = MeshBuilder.CreateDisc(`${prefix}-apron`, { radius: 1.62 * wallScale, tessellation: 14 }, this.scene);
-      apron.rotation.x = Math.PI / 2;
+      // Textured radial-feathered cobblestone/earth foundation apron tinted to the surrounding biome
+      const tileTerrain = this.map.get(Math.floor(b.x), Math.floor(b.y))?.terrain ?? Terrain.Grass;
+      const apronSize = 4.2 * wallScale;
+      const apron = MeshBuilder.CreateGround(`${prefix}-apron`, { width: apronSize, height: apronSize }, this.scene);
       apron.position.y = 0.035;
-      apron.material = this.getApronMaterial();
+      apron.material = this.getApronMaterial(tileTerrain);
       apron.isPickable = false;
       apron.parent = node;
 
-      animRig = attachBuildingAnimation(b.kind, owner, node, prefix, this.scene);
+      animRig = attachBuildingAnimation(b.kind, owner, node, prefix, this.scene, sockets);
     }
 
     const visibleToPlayer =
@@ -238,21 +320,31 @@ export class BuildingRenderer {
       doorPanel,
       doorSpill,
       animRig,
+      sockets,
     });
   }
 
-  private shadowMat: StandardMaterial | null = null;
-  private apronMat: StandardMaterial | null = null;
+  private getApronMaterial(terrain: Terrain): StandardMaterial {
+    const cached = this.apronMats.get(terrain);
+    if (cached) return cached;
 
-  private getApronMaterial(): StandardMaterial {
-    if (!this.apronMat) {
-      const mat = new StandardMaterial('building-foundation-apron-mat', this.scene);
-      mat.diffuseColor = new Color3(0.46, 0.39, 0.29);
-      mat.specularColor = Color3.Black();
-      mat.alpha = 0.58;
-      this.apronMat = mat;
+    if (!this.apronTex) {
+      const tex = new Texture(versionedAssetUrl(REQUIRED_ASSETS.terrain.buildingApron), this.scene);
+      tex.hasAlpha = true;
+      tex.wrapU = Texture.CLAMP_ADDRESSMODE;
+      tex.wrapV = Texture.CLAMP_ADDRESSMODE;
+      this.apronTex = tex;
     }
-    return this.apronMat;
+
+    const [r, g, b] = getApronBiomeTint(terrain);
+    const mat = new StandardMaterial(`building-foundation-apron-mat-${terrain}`, this.scene);
+    mat.diffuseTexture = this.apronTex;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.diffuseColor = new Color3(r, g, b);
+    mat.specularColor = Color3.Black();
+    mat.zOffset = -1;
+    this.apronMats.set(terrain, mat);
+    return mat;
   }
 
   private getWindowLitMaterial(): StandardMaterial {
@@ -321,8 +413,14 @@ export class BuildingRenderer {
     this.entries.clear();
     this.shadowMat?.dispose();
     this.shadowMat = null;
-    this.apronMat?.dispose();
-    this.apronMat = null;
+    for (const mat of this.apronMats.values()) mat.dispose();
+    this.apronMats.clear();
+    this.apronTex?.dispose();
+    this.apronTex = null;
+    this.windowLitMat?.dispose();
+    this.windowLitMat = null;
+    this.doorMat?.dispose();
+    this.doorMat = null;
     this.ghostMesh?.dispose();
     this.ghostMat?.dispose();
     this.ghostMesh = null;

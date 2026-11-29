@@ -22,6 +22,7 @@ import {
   Color3,
 } from '@babylonjs/core';
 import { BuildingType } from '../economy/types';
+import { BuildingSocketMap } from '../game/BuildingSockets';
 
 export interface BuildingAnimRig {
   kind: BuildingType;
@@ -109,12 +110,14 @@ export function attachBuildingAnimation(
   parent: TransformNode,
   prefix: string,
   scene: Scene,
+  sockets?: BuildingSocketMap,
 ): BuildingAnimRig | null {
   // 1. Mill — Rotating 4-sail windmill rotor
   if (kind === BuildingType.Mill) {
     const rotor = new TransformNode(`${prefix}-mill-rotor`, scene);
     rotor.parent = parent;
-    rotor.position.set(0, 1.55, 0.96);
+    const rp = sockets?.rotor;
+    rotor.position.set(rp ? rp.x : 0, rp ? rp.y : 2.48, rp ? rp.z : 1.06);
 
     const woodMat = makeMat(scene, `${prefix}-mill-wood`, new Color3(0.46, 0.29, 0.14));
     const sailMat = makeMat(scene, `${prefix}-mill-sail`, new Color3(0.95, 0.91, 0.80));
@@ -151,20 +154,24 @@ export function attachBuildingAnimation(
   if (kind === BuildingType.Sawmill) {
     const steelMat = makeMat(scene, `${prefix}-saw-steel`, new Color3(0.76, 0.80, 0.86));
     const woodMat = makeMat(scene, `${prefix}-saw-wood`, new Color3(0.48, 0.30, 0.14));
+    const sp = sockets?.saw;
+    const sx = sp ? sp.x : 0.96;
+    const sy = sp ? sp.y : 0.56;
+    const sz = sp ? sp.z : 0.15;
 
     const frame = MeshBuilder.CreateBox(`${prefix}-saw-frame`, { width: 0.10, height: 0.95, depth: 0.65 }, scene);
-    frame.position.set(0.96, 0.50, 0.15);
+    frame.position.set(sx, sy - 0.06, sz);
     frame.material = woodMat;
     frame.isPickable = false;
     frame.parent = parent;
 
     const blade = MeshBuilder.CreateBox(`${prefix}-saw-blade`, { width: 0.04, height: 0.58, depth: 0.20 }, scene);
-    blade.position.set(0.96, 0.56, 0.15);
+    blade.position.set(sx, sy, sz);
     blade.material = steelMat;
     blade.isPickable = false;
     blade.parent = parent;
 
-    return { kind, reciprocateNode: blade, reciprocateBaseY: 0.56 };
+    return { kind, reciprocateNode: blade, reciprocateBaseY: sy };
   }
 
   // 3. Smelters, Smiths, Bakery, Foundry — Pulsing glowing furnace oven
@@ -177,8 +184,9 @@ export function attachBuildingAnimation(
     );
     furnaceMat.alpha = 0.92;
 
-    const hearth = MeshBuilder.CreateBox(`${prefix}-furnace-glow`, { width: 0.46, height: 0.36, depth: 0.12 }, scene);
-    hearth.position.set(0.48, 0.36, 0.88);
+    const hp = sockets?.hearth;
+    const hearth = MeshBuilder.CreateBox(`${prefix}-furnace-glow`, { width: 0.44, height: 0.34, depth: 0.14 }, scene);
+    hearth.position.set(hp ? hp.x : 0.48, hp ? hp.y : 0.36, hp ? hp.z : 0.88);
     hearth.material = furnaceMat;
     hearth.isPickable = false;
     hearth.parent = parent;
@@ -259,20 +267,23 @@ export function attachBuildingAnimation(
       kind === BuildingType.Castle ||
       kind === BuildingType.Fortress ||
       kind === BuildingType.DarkFortress;
-    const poleY = isTall ? 2.85 : 2.15;
+    const bp = sockets?.banner;
+    const bx = bp ? bp.x : 0;
+    const poleY = bp ? bp.y : isTall ? 2.85 : 2.15;
+    const bz = bp ? bp.z : 0;
     const poleMat = makeMat(scene, `${prefix}-pole`, new Color3(0.45, 0.30, 0.16));
     const flagCol = ownerId === 2 ? new Color3(0.22, 0.48, 0.90) : new Color3(0.86, 0.22, 0.18);
     const flagMat = makeMat(scene, `${prefix}-flag-mat`, flagCol);
     flagMat.backFaceCulling = false;
 
     const pole = MeshBuilder.CreateCylinder(`${prefix}-pole`, { diameter: 0.05, height: 0.95, tessellation: 6 }, scene);
-    pole.position.set(0, poleY, 0);
+    pole.position.set(bx, poleY, bz);
     pole.material = poleMat;
     pole.isPickable = false;
     pole.parent = parent;
 
     const flag = MeshBuilder.CreatePlane(`${prefix}-flag`, { width: 0.58, height: 0.34 }, scene);
-    flag.position.set(0.29, poleY + 0.26, 0);
+    flag.position.set(bx + 0.29, poleY + 0.26, bz);
     flag.material = flagMat;
     flag.isPickable = false;
     flag.parent = parent;

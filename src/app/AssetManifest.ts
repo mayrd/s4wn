@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v6';
+export const ASSET_VERSION = 'detailed-v7';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -103,6 +103,7 @@ export const REQUIRED_ASSETS = {
     water: '/terrain/terrain_water.png',
     swamp: '/terrain/terrain_swamp.png',
     detailNormal: '/terrain/terrain_detail_normal.png',
+    buildingApron: '/textures/terrain_apron.png',
   },
   foliage: {
     grassTuft: '/textures/foliage/grass_tuft.png',
@@ -265,6 +266,33 @@ export const REQUIRED_ASSETS = {
     mountain_boulder: '/models/nature/mountain_boulder.glb',
     stone_bridge: '/models/nature/stone_bridge.glb',
   },
+  buildingVariants: {
+    romans: {
+      residence: ['/models/romans/buildings/residence.glb', '/models/romans/buildings/residence_v2.glb'],
+      farm: ['/models/romans/buildings/farm.glb', '/models/romans/buildings/farm_v2.glb'],
+      woodcutter: ['/models/romans/buildings/woodcutter.glb', '/models/romans/buildings/woodcutter_v2.glb'],
+    },
+    vikings: {
+      residence: ['/models/vikings/buildings/residence.glb', '/models/vikings/buildings/residence_v2.glb'],
+      farm: ['/models/vikings/buildings/farm.glb', '/models/vikings/buildings/farm_v2.glb'],
+      woodcutter: ['/models/vikings/buildings/woodcutter.glb', '/models/vikings/buildings/woodcutter_v2.glb'],
+    },
+    mayans: {
+      residence: ['/models/mayans/buildings/residence.glb', '/models/mayans/buildings/residence_v2.glb'],
+      farm: ['/models/mayans/buildings/farm.glb', '/models/mayans/buildings/farm_v2.glb'],
+      woodcutter: ['/models/mayans/buildings/woodcutter.glb', '/models/mayans/buildings/woodcutter_v2.glb'],
+    },
+    trojans: {
+      residence: ['/models/trojans/buildings/residence.glb', '/models/trojans/buildings/residence_v2.glb'],
+      farm: ['/models/trojans/buildings/farm.glb', '/models/trojans/buildings/farm_v2.glb'],
+      woodcutter: ['/models/trojans/buildings/woodcutter.glb', '/models/trojans/buildings/woodcutter_v2.glb'],
+    },
+    dark: {
+      residence: ['/models/dark/buildings/residence.glb', '/models/dark/buildings/residence_v2.glb'],
+      farm: ['/models/dark/buildings/farm.glb', '/models/dark/buildings/farm_v2.glb'],
+      woodcutter: ['/models/dark/buildings/woodcutter.glb', '/models/dark/buildings/woodcutter_v2.glb'],
+    },
+  },
   specialists: {
     geologist: '/models/specialists/geologist.glb',
     thief: '/models/specialists/thief.glb',
@@ -379,6 +407,18 @@ function buildCatalog(): ModelCatalogEntry[] {
     for (const [key, url] of Object.entries(pack.buildings)) {
       const label = nation === 'vikings' && key === 'castle' ? 'Viking Great Hall' : `${prefix} ${titleCase(key)}`;
       entries.push({ id: `${nation}-${key}`, nation, category: 'building', label, url });
+    }
+    const variants = REQUIRED_ASSETS.buildingVariants[nation];
+    for (const [key, urls] of Object.entries(variants)) {
+      for (let i = 1; i < urls.length; i++) {
+        entries.push({
+          id: `${nation}-${key}-v${i + 1}`,
+          nation,
+          category: 'building',
+          label: `${prefix} ${titleCase(key)} (Var ${i + 1})`,
+          url: urls[i],
+        });
+      }
     }
     for (const [key, url] of Object.entries(pack.units)) {
       entries.push({ id: `${nation}-${key}`, nation, category: 'unit', label: `${prefix} ${titleCase(key)}`, url });

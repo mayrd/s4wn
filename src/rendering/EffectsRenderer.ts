@@ -19,6 +19,7 @@ import {
 import { Map as GameMap } from '../game/Map';
 import { BuildingData } from '../game/Economy';
 import { BuildingType } from '../economy/types';
+import { BuildingSocketProvider } from './BuildingRenderer';
 
 interface PulseRing {
   mesh: Mesh;
@@ -179,7 +180,7 @@ export class EffectsRenderer {
     this.puffs.push({ mesh, mat, age: 0, maxAge: 0.9, driftX: vx, driftZ: vz });
   }
 
-  update(dt: number, buildings: BuildingData[]): void {
+  update(dt: number, buildings: BuildingData[], socketProvider?: BuildingSocketProvider): void {
     // 1. Update order pulse rings
     for (let i = this.pulses.length - 1; i >= 0; i--) {
       const p = this.pulses[i];
@@ -219,13 +220,16 @@ export class EffectsRenderer {
       for (const b of buildings) {
         if (b.hp <= 0 || b.constructionProgress < 1 || !b.isActive) continue;
         if (SMOKING_BUILDINGS.has(b.kind)) {
-          this.spawnSmoke(b.x, b.y);
+          const ch = socketProvider?.getChimneyWorldPosition(b.index);
+          this.spawnSmoke(b.x, b.y, ch ?? undefined);
         }
         if (FORGE_SPARK_BUILDINGS.has(b.kind)) {
-          this.spawnForgeSparks(b.x, b.y);
+          const hr = socketProvider?.getHearthWorldPosition(b.index);
+          this.spawnForgeSparks(b.x, b.y, hr ?? undefined);
         }
         if (b.kind === BuildingType.Sawmill) {
-          this.spawnWorkChips(b.x + 0.95, b.y + 0.15, 'wood');
+          const sw = socketProvider?.getSawWorldPosition(b.index);
+          this.spawnWorkChips(sw ? sw.x : b.x + 0.95, sw ? sw.z : b.y + 0.15, 'wood');
         }
       }
     }
@@ -342,12 +346,14 @@ export class EffectsRenderer {
   }> = [];
 
   /** Spawn a rising burst of glowing orange forge embers above active Smelters & Smiths. */
-  spawnForgeSparks(bx: number, bz: number): void {
+  spawnForgeSparks(bx: number, bz: number, worldPos?: Vector3): void {
     if (this.chips.length >= 42) return;
-    const wy = this.map.getHeightAt(bx, bz);
+    const ox = worldPos ? worldPos.x : bx + 0.35;
+    const oy = worldPos ? worldPos.y + 0.12 : this.map.getHeightAt(bx, bz) + 1.9;
+    const oz = worldPos ? worldPos.z : bz - 0.15;
     for (let i = 0; i < 3; i++) {
       const m = MeshBuilder.CreateBox(`spark-${Date.now()}-${i}`, { size: 0.06 }, this.scene);
-      m.position.set(bx + 0.35 + (Math.random() - 0.5) * 0.25, wy + 1.9, bz - 0.15 + (Math.random() - 0.5) * 0.25);
+      m.position.set(ox + (Math.random() - 0.5) * 0.22, oy, oz + (Math.random() - 0.5) * 0.22);
       m.isPickable = false;
       const mat = new StandardMaterial(`spark-mat-${Date.now()}-${i}`, this.scene);
       mat.diffuseColor = new Color3(1.0, 0.68, 0.15);
@@ -510,9 +516,13 @@ export class EffectsRenderer {
     }
   }
 
-  private spawnSmoke(bx: number, bz: number): void {
+  private spawnSmoke(bx: number, bz: number, worldPos?: Vector3): void {
     const mesh = MeshBuilder.CreateSphere('smoke-puff', { diameter: 0.35, segments: 5 }, this.scene);
-    mesh.position.set(bx + 0.3, this.map.getHeightAt(bx, bz) + 2.1, bz - 0.2);
+    if (worldPos) {
+      mesh.position.set(worldPos.x, worldPos.y, worldPos.z);
+    } else {
+      mesh.position.set(bx + 0.3, this.map.getHeightAt(bx, bz) + 2.1, bz - 0.2);
+    }
     mesh.isPickable = false;
 
     const mat = new StandardMaterial('smoke-mat', this.scene);
