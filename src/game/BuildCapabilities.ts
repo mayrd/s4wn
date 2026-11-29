@@ -1,0 +1,229 @@
+/**
+ * S4WN v2 — Terrain-Aware Building Capabilities, Work-Area Radii & Status Classifier
+ *
+ * Pure simulation module (zero Babylon.js imports).
+ * Adapts Widelands' NodeCaps concept (Small/Flat, Mountain Mine, Coastal Harbor)
+ * plus live work-area radii and stalled-building diagnostics.
+ */
+
+import { BuildingType, buildingInputs, buildingOutputs, requiresSettler } from '../economy/types';
+import { Map as GameMap } from './Map';
+import { Terrain } from './types';
+
+export type TileBuildCapability = 'none' | 'flat' | 'mine' | 'harbor';
+
+export type BuildingHealthStatus =
+  | 'building'
+  | 'paused'
+  | 'target_met'
+  | 'no_worker'
+  | 'full'
+  | 'no_inputs'
+  | 'working';
+
+export interface SimpleBuildingRef {
+  x: number;
+  y: number;
+  hp: number;
+}
+
+const MINE_TYPES = new Set<BuildingType>([
+  BuildingType.Mine,
+  BuildingType.CoalMine,
+  BuildingType.IronOreMine,
+  BuildingType.GoldMine,
+  BuildingType.SulfurMine,
+]);
+
+const COASTAL_TYPES = new Set<BuildingType>([
+  BuildingType.Fisherman,
+  BuildingType.Shipyard,
+  BuildingType.LandingDock,
+]);
+
+export function isMineBuilding(kind: BuildingType): boolean {
+  return MINE_TYPES.has(kind);
+}
+
+export function isCoastalBuilding(kind: BuildingType): boolean {
+  return COASTAL_TYPES.has(kind);
+}
+
+/** Check whether a tile is adjacent (within 1 tile) to Water or DeepWater. */
+export function isTileCoastal(map: GameMap, x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const t = map.get(x + dx, y + dy);
+      if (t && (t.terrain === Terrain.Water || t.terrain === Terrain.DeepWater)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Check whether a tile is Mountain or immediately adjacent to Mountain slopes. */
+export function isTileMountainous(map: GameMap, x: number, y: number): boolean {
+  const center = map.get(x, y);
+  if (!center) return false;
+  if (center.terrain === Terrain.Mountain) return true;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const t = map.get(x + dx, y + dy);
+      if (t && t.terrain === Terrain.Mountain) return true;
+    }
+  }
+  return false;
+}
+
+/** Classify a tile's primary build capability (Widelands NodeCaps-inspired). */
+export function evaluateTileCapability(
+  map: GameMap,
+  buildings: ReadonlyArray<SimpleBuildingRef>,
+  x: number,
+  y: number,
+  ownerId: number,
+): TileBuildCapability {
+  const tile = map.get(x, y);
+  if (!tile || tile.territory !== ownerId) return 'none';
+  if (tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater) return 'none';
+
+  for (const b of buildings) {
+    if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 2.2) return 'none';
+  }
+
+  if (tile.terrain === Terrain.Mountain) return 'mine';
+  if (!map.isBuildable(x, y)) return 'none';
+  if (isTileCoastal(map, x, y)) return 'harbor';
+  return 'flat';
+}
+
+/** Check if a specific BuildingType can be placed on tile (x, y) for ownerId. */
+export function isBuildingCompatibleWithTile(
+  kind: BuildingType,
+  map: GameMap,
+  buildings: ReadonlyArray<SimpleBuildingRef>,
+  x: number,
+  y: number,
+  ownerId: number,
+): boolean {
+  const cap = evaluateTileCapability(map, buildings, x, y, ownerId);
+  if (cap === 'none') return false;
+  if (isMineBuilding(kind)) {
+    return cap === 'mine' || isTileMountainous(map, x, y);
+  }
+  if (isCoastalBuilding(kind)) {
+    return cap === 'harbor';
+  }
+  return cap === 'flat' || cap === 'harbor';
+}
+
+/**
+ * Scan nearby tiles around (centerX, centerY) and return valid placement spots
+ * for the Build-Help overlay when placing a building.
+ */
+export function scanNearbyBuildSpots(
+  map: GameMap,
+  buildings: ReadonlyArray<SimpleBuildingRef>,
+  kind: BuildingType,
+  centerX: number,
+  centerY: number,
+  radius = 7,
+  ownerId = 1,
+  maxSpots = 36,
+): Array<{ x: number; y: number; cap: TileBuildCapability }> {
+  const spots: Array<{ x: number; y: number; cap: TileBuildCapability; distSq: number }> = [];
+  const cx = Math.round(centerX);
+  const cy = Math.round(centerY);
+  const step = radius > 6 ? 2 : 1;
+
+  for (let dy = -radius; dy <= radius; dy += step) {
+    for (let dx = -radius; dx <= radius; dx += step) {
+      const distSq = dx * dx + dy * dy;
+      if (distSq > radius * radius) continue;
+      const tx = cx + dx;
+      const ty = cy + dy;
+      if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId)) continue;
+      const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId);
+      spots.push({ x: tx, y: ty, cap, distSq });
+    }
+  }
+
+  spots.sort((a, b) => a.distSq - b.distSq);
+  return spots.slice(0, maxSpots).map(({ x, y, cap }) => ({ x, y, cap }));
+}
+
+/**
+ * Return the gameplay work-area or territory influence radius (in tiles) for
+ * rendering a live ground preview ring during placement or selection.
+ */
+export function getBuildingInfluenceRadius(kind: BuildingType): number {
+  switch (kind) {
+    case BuildingType.Castle:
+    case BuildingType.Fortress:
+    case BuildingType.DarkFortress:
+      return 14;
+    case BuildingType.GuardTower:
+      return 10;
+    case BuildingType.Woodcutter:
+    case BuildingType.Forester:
+    case BuildingType.DarkGarden:
+      return 9;
+    case BuildingType.Stonecutter:
+      return 8;
+    case BuildingType.Fisherman:
+    case BuildingType.Apiary:
+      return 7;
+    case BuildingType.Farm:
+    case BuildingType.TrojanFarm:
+    case BuildingType.AgaveFarm:
+    case BuildingType.MushroomFarm:
+    case BuildingType.Vineyard:
+      return 6;
+    case BuildingType.Mine:
+    case BuildingType.CoalMine:
+    case BuildingType.IronOreMine:
+    case BuildingType.GoldMine:
+    case BuildingType.SulfurMine:
+      return 4.5;
+    default:
+      return 0;
+  }
+}
+
+export interface BuildingStatusSubject {
+  kind: BuildingType;
+  constructionProgress: number;
+  isActive: boolean;
+  targetPaused?: boolean;
+  assignedSettlers: ReadonlyArray<number>;
+  inputBuffer: ReadonlyArray<number>;
+}
+
+/**
+ * Classify a building's live operational status for both EconomyPanel and
+ * 3D stalled-building warning beacons.
+ */
+export function evaluateBuildingStatus(
+  b: BuildingStatusSubject,
+  outputPileCount: number,
+  outputLimit = 8,
+): BuildingHealthStatus {
+  if (b.constructionProgress < 1.0) return 'building';
+  if (!b.isActive) return 'paused';
+  if (b.targetPaused) return 'target_met';
+  if (requiresSettler(b.kind) && b.assignedSettlers.length === 0) return 'no_worker';
+
+  const outs = buildingOutputs(b.kind);
+  if (outs.length > 0 && outputPileCount >= outputLimit) return 'full';
+
+  const ins = buildingInputs(b.kind);
+  if (ins.length > 0) {
+    const missingAny = ins.some((inp) => (b.inputBuffer[inp.resource as number] ?? 0) < inp.amount);
+    if (missingAny) return 'no_inputs';
+  }
+
+  return 'working';
+}

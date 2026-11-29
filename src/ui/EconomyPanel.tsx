@@ -59,6 +59,8 @@ function Sparkline({ data }: { data: number[] }) {
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   working: { label: 'Working', color: '#81c784' },
   full: { label: 'Full 8/8', color: '#ffb74d' },
+  target_met: { label: 'Target Met', color: '#4fc3f7' },
+  no_inputs: { label: 'No Inputs', color: '#ce93d8' },
   paused: { label: 'Paused', color: '#90a4ae' },
   no_worker: { label: 'No Worker', color: '#ef9a9a' },
   building: { label: 'Building', color: '#64b5f6' },
@@ -127,6 +129,73 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
                 </div>
               ))}
             </div>
+
+            {snap.targetQuantities.length > 0 && (
+              <>
+                <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
+                  Target Stock Caps (auto-pause producers when reached · ∞ = unlimited)
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, 1fr)',
+                    gap: '4px',
+                    marginBottom: '14px',
+                    fontSize: '0.72rem',
+                  }}
+                >
+                  {snap.targetQuantities.map((tq) => {
+                    const stock = snap.resources[tq.resource as number] ?? 0;
+                    const met = tq.target > 0 && stock >= tq.target;
+                    return (
+                      <div
+                        key={tq.resource}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '4px 6px',
+                          background: 'rgba(20, 16, 12, 0.72)',
+                          border: `1px solid ${met ? 'rgba(79, 195, 247, 0.6)' : 'rgba(212, 169, 92, 0.25)'}`,
+                          borderRadius: '4px',
+                        }}
+                      >
+                        <span style={{ color: met ? '#4fc3f7' : '#e6dcc5' }}>
+                          {tResourceName(tq.resource, locale)} ({stock}/{tq.target > 0 ? tq.target : '∞'})
+                        </span>
+                        <div style={{ display: 'flex', gap: '3px' }}>
+                          <button
+                            class="btn btn-sm"
+                            style={{ padding: '1px 5px', fontSize: '0.68rem' }}
+                            onClick={() => commands.setTargetQuantity(tq.resource, Math.max(0, tq.target - 5))}
+                          >
+                            -5
+                          </button>
+                          <button
+                            class="btn btn-sm"
+                            style={{ padding: '1px 5px', fontSize: '0.68rem' }}
+                            onClick={() => commands.setTargetQuantity(tq.resource, Math.min(200, tq.target + 5))}
+                          >
+                            +5
+                          </button>
+                          {tq.target > 0 && (
+                            <button
+                              class="btn btn-sm"
+                              style={{ padding: '1px 5px', fontSize: '0.68rem' }}
+                              onClick={() => commands.setTargetQuantity(tq.resource, 0)}
+                              title="Reset to unlimited"
+                            >
+                              ∞
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
               Goods Distribution Priorities (1 = Low · 5 = Urgent)

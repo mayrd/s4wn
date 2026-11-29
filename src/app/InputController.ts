@@ -166,7 +166,13 @@ export class InputController {
       );
       if (this.placingKind !== null) {
         const valid = this.isValidPlacement(this.placingKind, tile.x, tile.y);
-        this.buildingRenderer.updateGhost(tile.x, tile.y, valid);
+        this.buildingRenderer.updateGhost(
+          tile.x,
+          tile.y,
+          valid,
+          this.placingKind,
+          this.gameLoop.economy.buildings,
+        );
       }
     } else {
       this.callbacks.onHoverTile(null);

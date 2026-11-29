@@ -27,11 +27,32 @@ const DEFAULT_RULES: DistributionRule[] = [
   { resource: ResourceType.Flour, building: BuildingType.Bakery, label: 'Flour → Bakery', priority: 4 },
 ];
 
+export interface TargetQuantityRule {
+  resource: ResourceType;
+  /** Target stockpile cap (0 = unlimited). Producers auto-pause once stock >= target. */
+  target: number;
+}
+
+const DEFAULT_TARGET_RESOURCES: ResourceType[] = [
+  ResourceType.Planks,
+  ResourceType.Bread,
+  ResourceType.IronIngots,
+  ResourceType.Tools,
+  ResourceType.Weapons,
+  ResourceType.Gold,
+  ResourceType.Mead,
+  ResourceType.Wine,
+];
+
 export class EconomyDistribution {
   private rules: DistributionRule[];
+  private targetQuantities = new Map<ResourceType, number>();
 
   constructor() {
     this.rules = DEFAULT_RULES.map((r) => ({ ...r }));
+    for (const res of DEFAULT_TARGET_RESOURCES) {
+      this.targetQuantities.set(res, 0); // 0 = unlimited by default
+    }
   }
 
   getRules(): DistributionRule[] {
@@ -56,5 +77,31 @@ export class EconomyDistribution {
   getPriority(resource: ResourceType, building: BuildingType): number {
     const rule = this.rules.find((r) => r.resource === resource && r.building === building);
     return rule ? rule.priority : 3;
+  }
+
+  /** Set a target stock cap for a resource (0 = unlimited, clamped to 0..200). */
+  setTargetQuantity(resource: ResourceType, target: number): void {
+    const clamped = Math.max(0, Math.min(200, Math.round(target)));
+    this.targetQuantities.set(resource, clamped);
+  }
+
+  /** Get configured target stock cap for a resource (0 = unlimited). */
+  getTargetQuantity(resource: ResourceType): number {
+    return this.targetQuantities.get(resource) ?? 0;
+  }
+
+  /** Return all tracked target quantity rules for UI display. */
+  getTargetQuantities(): TargetQuantityRule[] {
+    const out: TargetQuantityRule[] = [];
+    for (const [resource, target] of this.targetQuantities.entries()) {
+      out.push({ resource, target });
+    }
+    return out;
+  }
+
+  /** True when a non-zero target cap has been configured and currentStock >= target. */
+  isTargetMet(resource: ResourceType, currentStock: number): boolean {
+    const target = this.getTargetQuantity(resource);
+    return target > 0 && currentStock >= target;
   }
 }

@@ -12,6 +12,7 @@ import { Economy } from './Economy';
 import { UnitManager } from './UnitManager';
 import { BuildingType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance, UnitState } from './types';
+import { findBestPlacement, pickNextAIBuilding } from './AIPlacementScorer';
 
 export interface ProjectileEvent {
   fromX: number;
@@ -19,13 +20,6 @@ export interface ProjectileEvent {
   toX: number;
   toY: number;
 }
-
-const AI_BUILD_ORDER: BuildingType[] = [
-  BuildingType.Woodcutter,
-  BuildingType.Sawmill,
-  BuildingType.Barracks,
-  BuildingType.GuardTower,
-];
 
 export class EnemyAI {
   public static readonly ENEMY_OWNER = 2;
@@ -37,11 +31,10 @@ export class EnemyAI {
   private static readonly REINFORCE_INTERVAL = 380; // ticks (38s at 10 TPS)
   private static readonly EXPAND_INTERVAL = 300; // ticks (30s at 10 TPS)
   private static readonly RAID_INTERVAL = 600; // ticks (60s at 10 TPS)
-  private static readonly MAX_GARRISON = 8;
-  private static readonly MAX_BUILDINGS = 6;
+  private static readonly MAX_GARRISON = 9;
+  private static readonly MAX_BUILDINGS = 9;
 
   private tickCount = 0;
-  private buildCursor = 0;
   private recruitToggle = 0;
   public recentProjectiles: ProjectileEvent[] = [];
 
@@ -78,16 +71,18 @@ export class EnemyAI {
       this.fireDefensiveBuildings(enemyBuildings, playerUnits);
     }
 
-    // 3. Settlement expansion around Enemy Castle
+    // 3. Terrain-aware, bottleneck-driven settlement expansion around Enemy Castle
     if (
       this.tickCount % EnemyAI.EXPAND_INTERVAL === 0 &&
-      enemyBuildings.length < EnemyAI.MAX_BUILDINGS &&
-      this.buildCursor < AI_BUILD_ORDER.length
+      enemyBuildings.length < EnemyAI.MAX_BUILDINGS
     ) {
       const castle = enemyBuildings.find(b => b.kind === BuildingType.Castle);
       if (castle) {
-        this.expandSettlement(castle, AI_BUILD_ORDER[this.buildCursor]);
-        this.buildCursor++;
+        const hasMountain = this.hasMountainNearby(castle.x, castle.y, 12);
+        const nextKind = pickNextAIBuilding(enemyBuildings, hasMountain);
+        if (nextKind !== null) {
+          this.expandSettlement(castle, nextKind);
+        }
       }
     }
 
@@ -112,45 +107,52 @@ export class EnemyAI {
     }
   }
 
-  private expandSettlement(castle: { x: number; y: number }, kind: BuildingType): void {
-    const offsets: Array<[number, number]> = [
-      [-4, 3], [4, -3], [-3, -5], [5, 2], [-5, 0], [0, -5],
-    ];
-    for (const [dx, dy] of offsets) {
-      const tx = castle.x + dx;
-      const tz = castle.y + dy;
-      const tile = this.map.get(tx, tz);
-      if (!tile || tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater || tile.terrain === Terrain.Mountain) {
-        continue;
+  private hasMountainNearby(cx: number, cy: number, radius: number): boolean {
+    for (let dy = -radius; dy <= radius; dy += 2) {
+      for (let dx = -radius; dx <= radius; dx += 2) {
+        const t = this.map.get(cx + dx, cy + dy);
+        if (t && t.terrain === Terrain.Mountain) return true;
       }
-      const occupied = this.economy.buildings.some(
-        b => b.hp > 0 && Math.hypot(b.x - tx, b.y - tz) < 3,
-      );
-      if (occupied) continue;
-
-      const hp = maxHp(kind);
-      this.economy.buildings.push({
-        index: this.economy.nextBuildingIndex++,
-        kind,
-        x: tx,
-        y: tz,
-        hp,
-        maxHp: hp,
-        constructionProgress: 1.0,
-        isActive: true,
-        productionProgress: 0,
-        productionCounter: 0,
-        inputBuffer: new Array(RESOURCE_COUNT).fill(0),
-        outputBuffer: new Array(RESOURCE_COUNT).fill(0),
-        assignedSettlers: [],
-        maxSettlers: maxSettlers(kind),
-        destructionTimer: null,
-        destructionProgress: null,
-        ownerId: EnemyAI.ENEMY_OWNER,
-        garrisonUnitIds: [],
-      });
-      return;
     }
+    return false;
+  }
+
+  private expandSettlement(castle: { x: number; y: number }, kind: BuildingType): void {
+    const playerCastle = this.economy.buildings.find(
+      b => b.ownerId === EnemyAI.PLAYER_OWNER && b.hp > 0,
+    );
+    const spot = findBestPlacement(
+      this.map,
+      this.economy.buildings,
+      kind,
+      castle,
+      12,
+      EnemyAI.ENEMY_OWNER,
+      playerCastle ? { x: playerCastle.x, y: playerCastle.y } : null,
+    );
+    if (!spot) return;
+
+    const hp = maxHp(kind);
+    this.economy.buildings.push({
+      index: this.economy.nextBuildingIndex++,
+      kind,
+      x: spot.x,
+      y: spot.y,
+      hp,
+      maxHp: hp,
+      constructionProgress: 1.0,
+      isActive: true,
+      productionProgress: 0,
+      productionCounter: 0,
+      inputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      outputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      assignedSettlers: [],
+      maxSettlers: maxSettlers(kind),
+      destructionTimer: null,
+      destructionProgress: null,
+      ownerId: EnemyAI.ENEMY_OWNER,
+      garrisonUnitIds: [],
+    });
   }
 
   private launchCounterRaid(enemyFighters: import('./Unit').Unit[]): void {

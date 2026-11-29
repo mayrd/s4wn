@@ -59,6 +59,7 @@ import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { findWaterfallSites } from '../game/ScenicFeatures';
+import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
 import { CameraController } from './CameraController';
 import { InputController } from './InputController';
 import { GameStore, DebugSnapshot, MapSizeOption, EditorStateSnapshot } from './GameStore';
@@ -521,8 +522,32 @@ export class GameController {
     soundManager.updateAmbience(dt);
 
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings, this.buildingRenderer);
-    this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.buildingRenderer.sync(
+      this.gameLoop.economy.buildings,
+      (x, y) => this.gameLoop.economy.logistics.getStackCountAt(x, y),
+    );
     this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
+
+    // Show live work-area / territory influence ring when a building is selected (not placing)
+    if (this.store.getSnapshot().placingBuilding === null) {
+      const selIdx = this.inputController.getSelectedBuildingIndex();
+      const selB = selIdx !== null ? this.gameLoop.economy.getBuilding(selIdx) : undefined;
+      if (selB && selB.hp > 0) {
+        const radius = getBuildingInfluenceRadius(selB.kind);
+        if (radius > 0) {
+          this.buildingRenderer.updateInfluenceRing(
+            selB.workCenterX ?? selB.x,
+            selB.workCenterY ?? selB.y,
+            radius,
+            'gold',
+          );
+        } else {
+          this.buildingRenderer.hideInfluenceRing();
+        }
+      } else {
+        this.buildingRenderer.hideInfluenceRing();
+      }
+    }
     this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
     this.shipRenderer.sync(
       this.gameLoop.economy.buildings,
@@ -658,6 +683,26 @@ export class GameController {
   setDistributionPriority(resource: ResourceType, building: BuildingType, priority: number): void {
     this.gameLoop.distribution.setPriority(resource, building, priority);
     this.replayLog.record(this.gameLoop.state.ticks, 'set_distribution', { resource, building, priority });
+    this.pushSnapshot();
+  }
+
+  setTargetQuantity(resource: ResourceType, target: number): void {
+    this.gameLoop.distribution.setTargetQuantity(resource, target);
+    this.pushSnapshot();
+  }
+
+  markAlertRead(id: number): void {
+    this.gameLoop.alertInbox.markRead(id);
+    this.pushSnapshot();
+  }
+
+  dismissAlert(id: number): void {
+    this.gameLoop.alertInbox.dismiss(id);
+    this.pushSnapshot();
+  }
+
+  clearAlerts(): void {
+    this.gameLoop.alertInbox.clear();
     this.pushSnapshot();
   }
 
@@ -1254,17 +1299,8 @@ export class GameController {
     const buildingOverview = eco.buildings
       .filter((b) => b.ownerId === PLAYER_ID && b.hp > 0)
       .map((b) => {
-        const isComp = b.constructionProgress >= 1.0;
         const pile = eco.logistics.getStackCountAt(b.x, b.y);
-        const status: 'working' | 'full' | 'paused' | 'no_worker' | 'building' = !isComp
-          ? 'building'
-          : !b.isActive
-            ? 'paused'
-            : pile >= 8 && buildingOutputs(b.kind).length > 0
-              ? 'full'
-              : requiresSettler(b.kind) && b.assignedSettlers.length === 0
-                ? 'no_worker'
-                : 'working';
+        const status = evaluateBuildingStatus(b, pile);
         return { index: b.index, kind: b.kind, x: b.x, y: b.y, status };
       });
 
@@ -1289,6 +1325,9 @@ export class GameController {
       economyPanelOpen: this.economyPanelOpen,
       roadMode: this.roadMode,
       distributionRules: this.gameLoop.distribution.getRules(),
+      targetQuantities: this.gameLoop.distribution.getTargetQuantities(),
+      alerts: this.gameLoop.alertInbox.getAlerts(),
+      unreadAlertCount: this.gameLoop.alertInbox.getUnreadCount(),
       buildingOverview,
       resourceHistory: { ...this.resourceHistory },
       saveSlots: SaveManager.listSlots(),

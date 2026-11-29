@@ -16,10 +16,11 @@ import { SaveManager } from '../core/SaveManager';
 import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager } from './ConstructionManager';
 import { EnemyAI } from './EnemyAI';
-import { BuildingType } from '../economy/types';
+import { BuildingType, buildingName, ResourceType, resourceName } from '../economy/types';
 import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem } from './GeologistSystem';
+import { AlertInbox } from './AlertInbox';
 import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
@@ -44,6 +45,10 @@ export class GameLoop {
   roadNetwork: RoadNetwork;
   distribution: EconomyDistribution;
   geologist: GeologistSystem;
+  alertInbox: AlertInbox;
+
+  private prevBuildingHp = new Map<number, number>();
+  private completedBuildingIds = new Set<number>();
 
   state: GameState = {
     gameTime: 0,
@@ -81,6 +86,7 @@ export class GameLoop {
     this.roadNetwork = new RoadNetwork(map.width, map.height);
     this.distribution = new EconomyDistribution();
     this.geologist = new GeologistSystem(map);
+    this.alertInbox = new AlertInbox();
   }
 
   update(dt: number): void {
@@ -105,7 +111,12 @@ export class GameLoop {
     // Pass construction site indices so Economy skips auto-advancing progress
     // for buildings managed by ConstructionManager
     const skipIndices = new Set(this.constructionManager.sites.keys());
-    this.economy.tick(1.0, skipIndices, (r, b) => this.distribution.getPriority(r, b));
+    this.economy.tick(
+      1.0,
+      skipIndices,
+      (r, b) => this.distribution.getPriority(r, b),
+      (r) => this.distribution.isTargetMet(r, this.economy.getResource(r)),
+    );
 
     // Keep building footprints blocked so settlers walk around buildings, never through them
     if (typeof this.map.syncBuildingBlockers === 'function' && Array.isArray(this.economy.buildings)) {
@@ -176,6 +187,7 @@ export class GameLoop {
     // Autonomous Pioneer border expansion, Geologist mountain ore surveying & Residence settler spawning
     this.tickAutonomousSpecialists();
     this.tickResidences();
+    this.tickSettlementAlerts();
 
     // Update territory (only on full ticks for performance)
     if (isFullTick || this.state.showFullMap) {
@@ -187,6 +199,75 @@ export class GameLoop {
       this.updateVisibility();
     } else {
       this.updateVisibilityCulled();
+    }
+  }
+
+  /** Emit deduplicated jump-to-location alerts for Player 1 completions, attacks, and stalled workshops. */
+  private tickSettlementAlerts(): void {
+    if (!Array.isArray(this.economy?.buildings)) return;
+    const tick = this.state.ticks;
+
+    for (const b of this.economy.buildings) {
+      if (b.ownerId !== 1) continue;
+
+      // 1. Track building completions (ignore initial starting buildings on tick <= 2)
+      if (b.constructionProgress >= 1.0 && !this.completedBuildingIds.has(b.index)) {
+        this.completedBuildingIds.add(b.index);
+        if (tick > 2) {
+          this.alertInbox.push(
+            {
+              category: 'construction',
+              title: `${buildingName(b.kind)} complete`,
+              detail: `Finished at (${Math.round(b.x)}, ${Math.round(b.y)})`,
+              x: b.x,
+              y: b.y,
+              tick,
+              dedupeKey: `done:${b.index}`,
+            },
+            300,
+          );
+        }
+      }
+
+      // 2. Detect buildings taking enemy damage
+      const prevHp = this.prevBuildingHp.get(b.index);
+      if (prevHp !== undefined && b.hp < prevHp) {
+        this.alertInbox.push(
+          {
+            category: 'warfare',
+            title: `${buildingName(b.kind)} under attack!`,
+            detail: `HP ${Math.max(0, Math.round(b.hp))}/${b.maxHp}`,
+            x: b.x,
+            y: b.y,
+            tick,
+            dedupeKey: `atk:${b.index}`,
+          },
+          150,
+        );
+      }
+      this.prevBuildingHp.set(b.index, b.hp);
+
+      // 3. Warn when a production building's output pile hits the 8/8 Settlers IV cap
+      if (
+        tick % 50 === 0 &&
+        b.constructionProgress >= 1.0 &&
+        b.isActive &&
+        !b.targetPaused &&
+        this.economy.logistics?.getStackCountAt(b.x, b.y) >= Economy.BUILDING_OUTPUT_LIMIT
+      ) {
+        this.alertInbox.push(
+          {
+            category: 'economy',
+            title: `${buildingName(b.kind)} output full (8/8)`,
+            detail: `Carriers needed to haul goods away`,
+            x: b.x,
+            y: b.y,
+            tick,
+            dedupeKey: `full:${b.index}`,
+          },
+          360,
+        );
+      }
     }
   }
 
@@ -257,7 +338,23 @@ export class GameLoop {
         if (u.geologistSurveyTimer < 35) continue;
         u.geologistSurveyTimer = 0;
 
-        this.geologist.surveyAround(cx, cy, 4);
+        const found = this.geologist.surveyAround(cx, cy, 4);
+        if (found.length > 0 && (u.ownerId || 1) === 1) {
+          const first = found[0];
+          const resLabel = resourceName(first.resource as ResourceType);
+          this.alertInbox.push(
+            {
+              category: 'geologist',
+              title: `${resLabel} vein discovered!`,
+              detail: `+50% mine yield near (${first.x}, ${first.y})`,
+              x: first.x,
+              y: first.y,
+              tick: this.state.ticks,
+              dedupeKey: `vein:${first.x},${first.y}`,
+            },
+            200,
+          );
+        }
 
         // Wander to another nearby mountain tile to continue surveying
         const nextMtn = this.findNearbyMountainTile(cx, cy, 5, this.state.ticks + u.id * 13);

@@ -38,6 +38,8 @@ export interface BuildingData {
   /** Optional player-relocated work-area center for Woodcutter/Forester/Stonecutter/Farm/Fisherman. */
   workCenterX?: number;
   workCenterY?: number;
+  /** True when production is auto-paused because all outputs met their EconomyDistribution target cap. */
+  targetPaused?: boolean;
 }
 
 export class Economy {
@@ -358,6 +360,7 @@ export class Economy {
     speedMult: number,
     skipConstructionIndices?: Set<number>,
     priorityResolver?: (resource: ResourceType, building: BuildingType) => number,
+    isTargetMet?: (resource: ResourceType) => boolean,
   ): void {
     this.constructionCompletions = 0;
     this.resourcePickups = 0;
@@ -399,12 +402,28 @@ export class Economy {
       }
 
       // Production
-      if (!building.isActive) continue;
+      if (!building.isActive) {
+        building.targetPaused = false;
+        continue;
+      }
       // Get productionInterval from nation.json or fallback to hardcoded
       const interval = this.getProductionInterval(building.kind);
       if (interval <= 0) continue;
       // Get requiresSettler from nation.json or fallback to hardcoded
       if (this.getRequiresSettler(building.kind) && building.assignedSettlers.length === 0) continue;
+
+      // Widelands-inspired Target Quantity cap: auto-pause Player 1 production once stock meets target
+      const buildingOutputs = this.getBuildingOutputs(building.kind);
+      if (
+        isTargetMet &&
+        building.ownerId === 1 &&
+        buildingOutputs.length > 0 &&
+        buildingOutputs.every(out => isTargetMet(out.resource))
+      ) {
+        building.targetPaused = true;
+        continue;
+      }
+      building.targetPaused = false;
 
       // Register missing input demands on EVERY tick so carriers immediately pick up outputs
       // from upstream producers (e.g., Woodcutter -> Sawmill, Farm -> Mill)
@@ -436,7 +455,6 @@ export class Economy {
 
       // Settlers IV rule: every production building has an output pile limit of 8 items.
       // Pause production until carriers haul items away.
-      const buildingOutputs = this.getBuildingOutputs(building.kind);
       if (
         buildingOutputs.length > 0 &&
         this.logistics.getStackCountAt(building.x, building.y) >= Economy.BUILDING_OUTPUT_LIMIT
