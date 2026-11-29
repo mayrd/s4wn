@@ -1,16 +1,17 @@
 /**
- * S4WN v2 — Scenic Landmarks, Story Props & Growing Wheat Fields (Milestone 8)
+ * S4WN v2 — Scenic Landmarks, Story Props & Growing Wheat Fields (Sculpted GLBs)
  *
- * Adds zoom-in-worthy storytelling landmarks across the landscape:
- * - Cut-stone arched bridges spanning river crossings
+ * Every landmark and scenic prop uses sculpted Blender 4.0 painterly `.glb` models
+ * (zero legacy low-poly cylinder/box/plane fallbacks):
+ * - Arched Roman stone bridges (`stone_bridge.glb`) spanning river crossings
  * - Animated mountain cliff waterfalls with misty splash pools
- * - Fallen mossy logs, red-cap fairy mushroom rings & ancient Roman ruins (ThinInstances)
- * - Visibly growing golden wheat / vineyard / agave / mushroom crop plots around Farms
+ * - Mossy fallen oak logs (`fallen_log.glb`), fairy mushroom rings (`mushroom_ring.glb`),
+ *   and weathered ancient Roman marble ruins (`ancient_ruin.glb`) via ThinInstances
+ * - Growing golden wheat field patches (`wheat_patch.glb`) around Farms
  */
 
 import {
   Scene,
-  TransformNode,
   Mesh,
   MeshBuilder,
   StandardMaterial,
@@ -46,7 +47,7 @@ interface WaterfallVisual {
 export class ScenicPropsRenderer {
   private disposables: Array<{ dispose(): void }> = [];
   private waterfalls: WaterfallVisual[] = [];
-  private cropMesh: Mesh | null = null;
+  private cropMeshes: Mesh[] = [];
   private elapsed = 0;
   private lastCropSync = -1;
   private lastBridges: BridgeSite[] | undefined = undefined;
@@ -94,64 +95,15 @@ export class ScenicPropsRenderer {
   private buildStoneBridge(site: BridgeSite, idx: number): void {
     const wy = this.map.getHeightAt(site.x, site.z);
     const glb = this.glbCache?.instantiate(REQUIRED_ASSETS.nature.stone_bridge, 1, `stone-bridge-glb-${idx}`);
-    if (glb) {
-      glb.position.set(site.x, wy + 0.04, site.z);
-      glb.rotation.y = site.yaw;
-      glb.scaling.set(1.25, 1.15, site.length / 3.6);
-      for (const child of glb.getChildMeshes()) {
-        child.isPickable = false;
-        attachFogOfWarPlugin(child.material, this.fowTexture, this.map.width, this.map.height);
-      }
-      this.disposables.push(glb);
-      return;
+    if (!glb) return;
+    glb.position.set(site.x, wy + 0.04, site.z);
+    glb.rotation.y = site.yaw;
+    glb.scaling.set(1.25, 1.15, site.length / 3.6);
+    for (const child of glb.getChildMeshes()) {
+      child.isPickable = false;
+      attachFogOfWarPlugin(child.material, this.fowTexture, this.map.width, this.map.height);
     }
-
-    const root = new TransformNode(`stone-bridge-${idx}`, this.scene);
-    root.position.set(site.x, wy + 0.08, site.z);
-    root.rotation.y = site.yaw;
-
-    const stoneMat = this.makeMat(`bridge-stone-${idx}`, new Color3(0.68, 0.64, 0.58));
-    const cobbleMat = this.makeMat(`bridge-cobble-${idx}`, new Color3(0.56, 0.52, 0.46));
-
-    // Slightly arched cobblestone road deck
-    const deck = MeshBuilder.CreateBox(
-      `bridge-deck-${idx}`,
-      { width: 2.1, height: 0.24, depth: site.length },
-      this.scene,
-    );
-    deck.position.y = 0.14;
-    deck.material = cobbleMat;
-    deck.isPickable = false;
-    deck.parent = root;
-
-    // Left & right cut-stone parapets + corner pillars
-    for (const side of [-1, 1]) {
-      const wall = MeshBuilder.CreateBox(
-        `bridge-wall-${idx}-${side}`,
-        { width: 0.22, height: 0.46, depth: site.length },
-        this.scene,
-      );
-      wall.position.set(side * 0.98, 0.36, 0);
-      wall.material = stoneMat;
-      wall.isPickable = false;
-      wall.parent = root;
-
-      for (const end of [-1, 1]) {
-        const post = MeshBuilder.CreateBox(
-          `bridge-post-${idx}-${side}-${end}`,
-          { width: 0.34, height: 0.64, depth: 0.34 },
-          this.scene,
-        );
-        post.position.set(side * 0.98, 0.42, end * (site.length * 0.46));
-        post.material = stoneMat;
-        post.isPickable = false;
-        post.parent = root;
-        this.disposables.push(post);
-      }
-      this.disposables.push(wall);
-    }
-
-    this.disposables.push(root, deck);
+    this.disposables.push(glb);
   }
 
   private buildWaterfall(
@@ -185,6 +137,7 @@ export class ScenicPropsRenderer {
     mistMat.specularColor = Color3.Black();
     mistMat.disableLighting = true;
     mistMat.alpha = 0.52;
+    attachFogOfWarPlugin(mistMat, this.fowTexture, this.map.width, this.map.height);
 
     const mist = MeshBuilder.CreateDisc(`wf-mist-${idx}`, { radius: 0.95, tessellation: 10 }, this.scene);
     mist.rotation.x = Math.PI / 2;
@@ -197,10 +150,11 @@ export class ScenicPropsRenderer {
   }
 
   private buildStoryProps(): void {
+    if (!this.glbCache) return;
+
     const logs: number[] = [];
-    const mushroomStems: number[] = [];
-    const mushroomCaps: number[] = [];
-    const ruinPillars: number[] = [];
+    const mushroomRings: number[] = [];
+    const ruins: number[] = [];
 
     const w = this.map.width;
     const h = this.map.height;
@@ -209,8 +163,8 @@ export class ScenicPropsRenderer {
     const eCx = Math.floor(w * 0.72);
     const eCy = Math.floor(h * 0.72);
 
-    const pushM = (arr: number[], pos: Vector3, scale: Vector3, yaw = 0, pitch = 0, roll = 0) => {
-      const m = Matrix.Compose(scale, Quaternion.RotationYawPitchRoll(yaw, pitch, roll), pos);
+    const pushM = (arr: number[], pos: Vector3, scale: Vector3, yaw = 0) => {
+      const m = Matrix.Compose(scale, Quaternion.RotationYawPitchRoll(yaw, 0, 0), pos);
       m.copyToArray(arr, arr.length);
     };
 
@@ -223,85 +177,61 @@ export class ScenicPropsRenderer {
         const r1 = hash2(x, z, 81);
         const r2 = hash2(x, z, 82);
 
-        // Fallen mossy logs in forests
+        // Sculpted mossy fallen oak logs in forests
         if (tile.terrain === Terrain.Forest && r1 > 0.91) {
           const wy = this.map.getHeightAt(x, z);
-          pushM(logs, new Vector3(x, wy + 0.14, z), new Vector3(1, 1, 1), r2 * 6.28, 0, Math.PI / 2);
+          const sc = 0.85 + r2 * 0.35;
+          pushM(logs, new Vector3(x, wy - 0.02, z), new Vector3(sc, sc, sc), r2 * 6.28);
         }
 
-        // Fairy mushroom rings along grass/forest clearings
-        if (tile.terrain === Terrain.Grass && r1 > 0.965) {
-          for (let k = 0; k < 5; k++) {
-            const ang = (k / 5) * Math.PI * 2;
-            const mx = x + Math.cos(ang) * 0.55;
-            const mz = z + Math.sin(ang) * 0.55;
-            const my = this.map.getHeightAt(mx, mz);
-            pushM(mushroomStems, new Vector3(mx, my + 0.08, mz), new Vector3(1, 1, 1));
-            pushM(mushroomCaps, new Vector3(mx, my + 0.17, mz), new Vector3(1, 1, 1));
-          }
+        // Sculpted fairy mushroom rings along grass/forest clearings
+        if (tile.terrain === Terrain.Grass && r1 > 0.968) {
+          const wy = this.map.getHeightAt(x, z);
+          const sc = 0.85 + r2 * 0.35;
+          pushM(mushroomRings, new Vector3(x, wy - 0.02, z), new Vector3(sc, sc, sc), r2 * 6.28);
         }
 
-        // Ancient weathered stone ruins / broken Roman columns on scenic hills
+        // Sculpted ancient weathered Roman marble ruins on scenic hills
         if (tile.terrain === Terrain.Grass && tile.elevation >= 2 && r1 < 0.015) {
-          for (let k = 0; k < 3; k++) {
-            const rx = x + (k - 1) * 0.85;
-            const rz = z + (k % 2) * 0.6;
-            const ry = this.map.getHeightAt(rx, rz);
-            const colH = 0.7 + hash2(x + k, z, 85) * 0.9;
-            pushM(ruinPillars, new Vector3(rx, ry + colH * 0.45, rz), new Vector3(1, colH, 1), r2);
-          }
+          const wy = this.map.getHeightAt(x, z);
+          const sc = 0.85 + r2 * 0.28;
+          pushM(ruins, new Vector3(x, wy - 0.04, z), new Vector3(sc, sc, sc), r2 * 6.28);
         }
       }
     }
 
-    this.createStaticBatch('fallen-log', () => MeshBuilder.CreateCylinder('fallen-log', { diameter: 0.26, height: 1.35, tessellation: 5 }, this.scene), new Color3(0.36, 0.24, 0.14), logs);
-    this.createStaticBatch('mushroom-stem', () => MeshBuilder.CreateCylinder('mushroom-stem', { diameter: 0.06, height: 0.15, tessellation: 4 }, this.scene), new Color3(0.95, 0.92, 0.84), mushroomStems);
-    this.createStaticBatch('mushroom-cap', () => MeshBuilder.CreateCylinder('mushroom-cap', { diameterTop: 0.04, diameterBottom: 0.22, height: 0.10, tessellation: 5 }, this.scene), new Color3(0.88, 0.20, 0.20), mushroomCaps);
-    this.createStaticBatch('ancient-ruin', () => MeshBuilder.CreateCylinder('ancient-ruin', { diameter: 0.30, height: 1.0, tessellation: 6 }, this.scene), new Color3(0.76, 0.73, 0.66), ruinPillars);
+    const addBatch = (url: string, mats: number[], prefix: string) => {
+      if (mats.length === 0) return;
+      const created = this.glbCache?.createThinInstanceMeshes(url, new Float32Array(mats), prefix);
+      if (created) {
+        for (const m of created) {
+          attachFogOfWarPlugin(m.material, this.fowTexture, w, h);
+        }
+        this.disposables.push(...created);
+      }
+    };
+
+    addBatch(REQUIRED_ASSETS.nature.fallen_log, logs, 'scenic-log-glb');
+    addBatch(REQUIRED_ASSETS.nature.mushroom_ring, mushroomRings, 'scenic-mushroom-glb');
+    addBatch(REQUIRED_ASSETS.nature.ancient_ruin, ruins, 'scenic-ruin-glb');
   }
 
   private initCropBatch(): void {
-    const p1 = MeshBuilder.CreatePlane('crop-p1', { width: 0.65, height: 0.55 }, this.scene);
-    const p2 = MeshBuilder.CreatePlane('crop-p2', { width: 0.65, height: 0.55 }, this.scene);
-    p2.rotation.y = Math.PI / 2;
-    const mesh = Mesh.MergeMeshes([p1, p2], true, true) ?? p1;
-    const mat = new StandardMaterial('wheat-crop-mat', this.scene);
-    mat.diffuseColor = new Color3(0.88, 0.74, 0.22);
-    mat.specularColor = Color3.Black();
-    mat.maxSimultaneousLights = 1;
-    mat.backFaceCulling = false;
-    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
-    if (!this.fowTexture) mat.freeze();
-    mesh.material = mat;
-    mesh.isPickable = false;
-    mesh.alwaysSelectAsActiveMesh = true;
-    mesh.isVisible = false;
-    this.cropMesh = mesh;
-    this.disposables.push(mesh, mat);
-  }
-
-  private createStaticBatch(name: string, factory: () => Mesh, color: Color3, matrices: number[]): void {
-    if (matrices.length === 0) return;
-    const mesh = factory();
-    const mat = this.makeMat(`${name}-mat`, color);
-    mesh.material = mat;
-    mesh.isPickable = false;
-    mesh.alwaysSelectAsActiveMesh = true;
-    mesh.doNotSyncBoundingInfo = true;
-    mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
-    mesh.freezeWorldMatrix();
-    this.disposables.push(mesh);
-  }
-
-  private makeMat(name: string, color: Color3): StandardMaterial {
-    const mat = new StandardMaterial(name, this.scene);
-    mat.diffuseColor = color;
-    mat.specularColor = Color3.Black();
-    mat.maxSimultaneousLights = 1;
-    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
-    if (!this.fowTexture) mat.freeze();
-    this.disposables.push(mat);
-    return mat;
+    if (!this.glbCache) return;
+    const identity = new Float32Array(16);
+    Matrix.Identity().copyToArray(identity, 0);
+    const created = this.glbCache.createThinInstanceMeshes(
+      REQUIRED_ASSETS.nature.wheat_patch,
+      identity,
+      'scenic-wheat-glb',
+    );
+    if (!created) return;
+    for (const mesh of created) {
+      attachFogOfWarPlugin(mesh.material, this.fowTexture, this.map.width, this.map.height);
+      mesh.isVisible = false;
+      this.cropMeshes.push(mesh);
+      this.disposables.push(mesh);
+    }
   }
 
   update(dt: number, buildings: BuildingData[]): void {
@@ -314,26 +244,29 @@ export class ScenicPropsRenderer {
       wf.curtain.scaling.x = 0.94 + Math.sin(this.elapsed * 3.8 + wf.phase) * 0.06;
     }
 
-    // Refresh growing farm wheat fields every ~0.5s
-    if (this.cropMesh && this.elapsed - this.lastCropSync >= 0.5) {
+    // Refresh growing sculpted farm wheat fields every ~0.5s
+    if (this.cropMeshes.length > 0 && this.elapsed - this.lastCropSync >= 0.5) {
       this.lastCropSync = this.elapsed;
       const plots = computeWheatFieldPlots(buildings, this.map, this.elapsed);
       if (plots.length === 0) {
-        this.cropMesh.isVisible = false;
+        for (const m of this.cropMeshes) m.isVisible = false;
       } else {
         const mats: number[] = [];
         for (const p of plots) {
           const wy = this.map.getHeightAt(p.x, p.z);
-          const h = p.growth;
+          const h = Math.max(0.22, p.growth);
           const m = Matrix.Compose(
-            new Vector3(0.95, h, 0.95),
+            new Vector3(1.05, h * 1.15, 1.05),
             Quaternion.RotationYawPitchRoll((p.x + p.z) * 0.7, 0, 0),
-            new Vector3(p.x, wy + 0.25 * h, p.z),
+            new Vector3(p.x, wy - 0.02, p.z),
           );
           m.copyToArray(mats, mats.length);
         }
-        this.cropMesh.isVisible = true;
-        this.cropMesh.thinInstanceSetBuffer('matrix', new Float32Array(mats), 16, false);
+        const buf = new Float32Array(mats);
+        for (const m of this.cropMeshes) {
+          m.isVisible = true;
+          m.thinInstanceSetBuffer('matrix', buf, 16, false);
+        }
       }
     }
   }
@@ -342,6 +275,7 @@ export class ScenicPropsRenderer {
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
     this.waterfalls = [];
-    this.cropMesh = null;
+    this.cropMeshes = [];
+    this.lastCropSync = -1;
   }
 }

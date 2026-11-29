@@ -85,6 +85,34 @@ def make_leaf_card_mat(name: str, png_filename: str):
     return mat
 
 
+def make_nature_pbr_mat(name: str, tex_key: str, roughness: float = 0.88, normal_strength: float = 1.0):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = 0.0
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    albedo = os.path.join(NATURE_TEX, f"{tex_key}.jpg")
+    if os.path.exists(albedo):
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(albedo, check_existing=True)
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    npath = os.path.join(NATURE_TEX, f"{tex_key}_normal.jpg")
+    if os.path.exists(npath):
+        ntex = nt.nodes.new("ShaderNodeTexImage")
+        ntex.image = bpy.data.images.load(npath, check_existing=True)
+        ntex.image.colorspace_settings.name = "Non-Color"
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nmap.inputs["Strength"].default_value = normal_strength
+        nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
 def make_stone_mat(name: str, tex_key: str, roughness: float = 0.88):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -194,6 +222,33 @@ def finalize_bmesh(name: str, bm: bmesh.types.BMesh, mat):
 
 
 def export_glb(filename: str):
+    # Apply world transforms to every mesh and join objects sharing the same material
+    # so Babylon ThinInstance batching keeps exact vertex positions in 1 draw call per material.
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    for obj in mesh_objs:
+        obj.select_set(True)
+    if mesh_objs:
+        bpy.context.view_layer.objects.active = mesh_objs[0]
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    # Group by material name and join each group (preserve foliage/canopy object names for wind sway)
+    groups: dict[str, list] = {}
+    for obj in list(bpy.context.scene.objects):
+        if obj.type != "MESH":
+            continue
+        mat_key = obj.data.materials[0].name if obj.data.materials else "_none"
+        groups.setdefault(mat_key, []).append(obj)
+
+    for mat_key, objs in groups.items():
+        if len(objs) <= 1:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        bpy.ops.object.join()
+
     out_path = os.path.join(OUT_DIR, filename)
     bpy.ops.export_scene.gltf(
         filepath=out_path,
@@ -364,41 +419,79 @@ def build_meadow_bush():
     export_glb("meadow_bush.glb")
 
 
-# ── 4. Mountain Boulder Cluster ──────────────────────────────────────
+# ── 4. Mountain Boulder Crags (Sharp Faceted Cool-Gray Alpine Granite) ─
 
 def build_mountain_boulder():
     clear_scene()
-    rock_mat = make_stone_mat("boulder_rock", "mat_stone_masonry", roughness=0.92)
-    moss_mat = make_color_mat("boulder_moss", (0.24, 0.42, 0.16, 1.0), roughness=0.94)
+    rock_mat = make_nature_pbr_mat("alpine_granite", "alpine_granite", roughness=0.90, normal_strength=1.15)
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
 
-    for idx, (loc, scale, seed) in enumerate([
-        ((0.0, 0.0, 0.28), (0.58, 0.48, 0.42), 11),
-        ((0.36, 0.14, 0.16), (0.32, 0.28, 0.24), 23),
-        ((-0.28, -0.20, 0.14), (0.26, 0.24, 0.20), 37),
-    ]):
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.0, location=loc)
-        obj = bpy.context.active_object
-        obj.name = f"boulder_{idx}"
-        obj.scale = scale
-        bm = bmesh.new()
-        bm.from_mesh(obj.data)
+    def add_craggy_rock(center: Vector, rx: float, ry: float, rz: float, yaw: float, seed: int):
         rng = random.Random(seed)
-        uv_layer = bm.loops.layers.uv.verify()
-        for v in bm.verts:
-            v.co.x *= 1.0 + rng.uniform(-0.22, 0.22)
-            v.co.y *= 1.0 + rng.uniform(-0.22, 0.22)
-            v.co.z *= 1.0 + rng.uniform(-0.18, 0.16)
-        for f in bm.faces:
-            for l in f.loops:
-                l[uv_layer].uv = (l.vert.co.x * 1.4, l.vert.co.y * 1.4 + l.vert.co.z * 1.4)
-        bm.to_mesh(obj.data)
-        bm.free()
-        obj.data.materials.append(rock_mat)
+        # Angular layered rock prism (flat-shaded faceted granite, NEVER a round sphere!)
+        sides = 7
+        rings = [
+            (-0.18 * rz, 1.08),
+            (0.18 * rz, 1.00),
+            (0.62 * rz, 0.72),
+            (0.96 * rz, 0.28),
+        ]
+        # Asymmetric radial profile so each face forms a chiseled cliff facet
+        radii = [rng.uniform(0.74, 1.24) for _ in range(sides)]
+        rot = Matrix.Rotation(yaw, 4, "Z")
+        ring_verts = []
+        for z_off, rad_scale in rings:
+            ring = []
+            for i in range(sides):
+                ang = (i / sides) * math.tau + rng.uniform(-0.12, 0.12)
+                r_mod = radii[i] * rad_scale * rng.uniform(0.88, 1.12)
+                px = math.cos(ang) * rx * r_mod
+                py = math.sin(ang) * ry * r_mod
+                # Slight shear/ledge tilt so rock feels stratified & geological
+                px += (z_off / max(rz, 0.01)) * rx * 0.18
+                p = center + (rot @ Vector((px, py, z_off)))
+                ring.append(bm.verts.new(p))
+            ring_verts.append(ring)
 
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.22, location=(0.04, 0.02, 0.56))
-    moss = bpy.context.active_object
-    moss.scale = (1.35, 1.15, 0.25)
-    moss.data.materials.append(moss_mat)
+        # Side faceted faces
+        for r_i in range(len(ring_verts) - 1):
+            r0, r1 = ring_verts[r_i], ring_verts[r_i + 1]
+            for i in range(sides):
+                j = (i + 1) % sides
+                f = bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
+                f.smooth = False
+        # Top cap & bottom cap
+        top_peak = bm.verts.new(center + (rot @ Vector((rx * 0.14, -ry * 0.08, rz * 1.08))))
+        top_ring = ring_verts[-1]
+        for i in range(sides):
+            j = (i + 1) % sides
+            f = bm.faces.new((top_ring[i], top_ring[j], top_peak))
+            f.smooth = False
+        f_bot = bm.faces.new(list(reversed(ring_verts[0])))
+        f_bot.smooth = False
+
+    # Main slanted granite crag + 2 angular flanking ledges + 2 base scree shards
+    add_craggy_rock(Vector((0.0, 0.0, 0.0)), 0.56, 0.44, 0.68, 0.35, 11)
+    add_craggy_rock(Vector((0.40, 0.16, 0.0)), 0.34, 0.28, 0.42, 1.85, 23)
+    add_craggy_rock(Vector((-0.34, -0.18, 0.0)), 0.30, 0.24, 0.34, 3.60, 37)
+    add_craggy_rock(Vector((0.14, -0.34, 0.0)), 0.18, 0.14, 0.18, 0.90, 51)
+    add_craggy_rock(Vector((-0.26, 0.28, 0.0)), 0.16, 0.13, 0.15, 2.40, 67)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for l in f.loops:
+            p = l.vert.co
+            if az >= ax and az >= ay:
+                l[uv_layer].uv = (p.x * 1.3, p.y * 1.3)
+            elif ax >= ay:
+                l[uv_layer].uv = (p.y * 1.3, p.z * 1.3)
+            else:
+                l[uv_layer].uv = (p.x * 1.3, p.z * 1.3)
+
+    finalize_bmesh("mountain_granite_crags", bm, rock_mat)
     export_glb("mountain_boulder.glb")
 
 
@@ -473,11 +566,326 @@ def build_stone_bridge():
     export_glb("stone_bridge.glb")
 
 
+# ── 6. Sculpted Desert Saguaro Cactus ────────────────────────────────
+
+def build_desert_cactus():
+    clear_scene()
+    cactus_mat = make_nature_pbr_mat("cactus_skin", "cactus_ribbed", roughness=0.82, normal_strength=1.1)
+    flower_mat = make_color_mat("cactus_blossom", (0.95, 0.78, 0.16, 1.0), roughness=0.65)
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.verify()
+
+    def add_ribbed_limb(pts, radii, segs=10):
+        rings = []
+        for idx, (pt, rad) in enumerate(zip(pts, radii)):
+            if idx == 0:
+                tangent = (pts[1] - pts[0]).normalized()
+            elif idx == len(pts) - 1:
+                tangent = (pts[-1] - pts[-2]).normalized()
+            else:
+                tangent = (pts[idx + 1] - pts[idx - 1]).normalized()
+            up = Vector((0, 0, 1)) if abs(tangent.z) < 0.92 else Vector((1, 0, 0))
+            x_d = up.cross(tangent).normalized()
+            y_d = tangent.cross(x_d).normalized()
+            ring = []
+            for i in range(segs):
+                a = (i / segs) * math.tau
+                flute = 1.0 + 0.08 * math.cos(a * 5.0)
+                v = bm.verts.new(pt + (x_d * math.cos(a) + y_d * math.sin(a)) * (rad * flute))
+                ring.append(v)
+            rings.append(ring)
+        for r_i in range(len(rings) - 1):
+            r0, r1 = rings[r_i], rings[r_i + 1]
+            for i in range(segs):
+                j = (i + 1) % segs
+                f = bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
+                f.smooth = True
+                u0, u1 = i / segs, (i + 1) / segs
+                v0, v1 = r_i * 0.35, (r_i + 1) * 0.35
+                for loop, uvc in zip(f.loops, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]):
+                    loop[uv].uv = uvc
+        # Rounded crown cap
+        tip = bm.verts.new(pts[-1] + (pts[-1] - pts[-2]).normalized() * (radii[-1] * 0.7))
+        for i in range(segs):
+            j = (i + 1) % segs
+            f = bm.faces.new((rings[-1][i], rings[-1][j], tip))
+            f.smooth = True
+
+    # Main ribbed trunk
+    add_ribbed_limb(
+        [Vector((0, 0, -0.04)), Vector((0.02, 0.01, 0.42)), Vector((0.01, -0.01, 0.96)), Vector((0, 0, 1.48)), Vector((0, 0, 1.62))],
+        [0.16, 0.18, 0.17, 0.15, 0.08],
+        segs=10,
+    )
+    # Left upward-curving arm
+    add_ribbed_limb(
+        [Vector((-0.10, 0, 0.62)), Vector((-0.34, 0.04, 0.66)), Vector((-0.44, 0.06, 0.84)), Vector((-0.43, 0.05, 1.24)), Vector((-0.42, 0.05, 1.34))],
+        [0.11, 0.12, 0.12, 0.11, 0.06],
+        segs=8,
+    )
+    # Right higher arm
+    add_ribbed_limb(
+        [Vector((0.10, -0.02, 0.84)), Vector((0.32, -0.06, 0.88)), Vector((0.40, -0.08, 1.05)), Vector((0.39, -0.08, 1.38)), Vector((0.39, -0.08, 1.46))],
+        [0.10, 0.11, 0.11, 0.10, 0.05],
+        segs=8,
+    )
+    finalize_bmesh("cactus_body", bm, cactus_mat)
+
+    # Tiny golden desert blossoms on crown tips
+    for pos in [(0.0, 0.0, 1.67), (-0.42, 0.05, 1.38), (0.39, -0.08, 1.50)]:
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.055, location=pos)
+        fl = bpy.context.active_object
+        fl.scale = (1.1, 1.1, 0.65)
+        fl.data.materials.append(flower_mat)
+
+    export_glb("desert_cactus.glb")
+
+
+# ── 7. Sculpted Shoreline Cattail Reeds ──────────────────────────────
+
+def build_shore_reeds():
+    clear_scene()
+    reed_mat = make_leaf_card_mat("shore_reed_cards", "reed_stalks.png")
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.verify()
+    rng = random.Random(707)
+
+    # 8 radial + crossed arched RGBA cattail reed spray cards
+    for i in range(8):
+        ang = (i / 8.0) * math.tau + rng.uniform(-0.18, 0.18)
+        r = rng.uniform(0.05, 0.18)
+        cx = math.cos(ang) * r
+        cy = math.sin(ang) * r
+        w = rng.uniform(0.54, 0.74)
+        h = rng.uniform(0.76, 1.06)
+        rot = Euler((math.pi * 0.5 + rng.uniform(-0.14, 0.14), 0.0, ang + rng.uniform(-0.3, 0.3)), "XYZ")
+        add_curved_leaf_card(bm, uv, Vector((cx, cy, h * 0.44)), w, h, rot, bend=0.09)
+
+    finalize_bmesh("shore_reeds_foliage", bm, reed_mat)
+    export_glb("shore_reeds.glb")
+
+
+# ── 8. Sculpted Mossy Fallen Oak Log ─────────────────────────────────
+
+def build_fallen_log():
+    clear_scene()
+    bark_mat = make_bark_mat()
+    wood_end_mat = make_color_mat("log_heartwood", (0.58, 0.42, 0.24, 1.0), roughness=0.90)
+    moss_mat = make_leaf_card_mat("log_moss_foliage", "leaf_bush_spray.png")
+    fungi_mat = make_color_mat("shelf_fungi", (0.76, 0.56, 0.34, 1.0), roughness=0.80)
+
+    bm_bark = bmesh.new()
+    uv_bark = bm_bark.loops.layers.uv.verify()
+    # Main slightly bent fallen trunk lying along X axis
+    segs = [
+        (Vector((-0.78, 0.02, 0.18)), Vector((-0.30, -0.02, 0.17)), 0.22, 0.19),
+        (Vector((-0.30, -0.02, 0.17)), Vector((0.25, 0.03, 0.16)), 0.19, 0.17),
+        (Vector((0.25, 0.03, 0.16)), Vector((0.76, 0.00, 0.14)), 0.17, 0.14),
+    ]
+    for p0, p1, r0, r1 in segs:
+        add_branch_segment(bm_bark, uv_bark, p0, p1, r0, r1, segs=8)
+    # Flared root stubs at left end + broken dead limb
+    add_branch_segment(bm_bark, uv_bark, Vector((-0.68, 0.02, 0.18)), Vector((-0.94, 0.22, 0.04)), 0.10, 0.04, segs=5)
+    add_branch_segment(bm_bark, uv_bark, Vector((-0.68, 0.02, 0.18)), Vector((-0.92, -0.18, 0.05)), 0.09, 0.04, segs=5)
+    add_branch_segment(bm_bark, uv_bark, Vector((0.10, 0.04, 0.24)), Vector((0.28, 0.26, 0.46)), 0.06, 0.025, segs=5)
+    finalize_bmesh("fallen_log_bark", bm_bark, bark_mat)
+
+    # Cut/broken heartwood cap at right end
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.135, depth=0.04, location=(0.76, 0.0, 0.14), rotation=(0, math.pi / 2, 0))
+    bpy.context.active_object.data.materials.append(wood_end_mat)
+
+    # Woodland shelf fungi brackets clinging to the bark
+    for fx, fy, fz, sc in [(-0.18, 0.16, 0.24, 0.09), (-0.08, 0.17, 0.20, 0.07), (0.34, -0.14, 0.20, 0.08)]:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=7, radius=sc, depth=0.025, location=(fx, fy, fz))
+        fg = bpy.context.active_object
+        fg.scale = (1.3, 0.85, 1.0)
+        fg.data.materials.append(fungi_mat)
+
+    # Mossy fern & leafy sprigs sprouting along the top of the damp log
+    bm_moss = bmesh.new()
+    uv_moss = bm_moss.loops.layers.uv.verify()
+    for mx, rot_z in [(-0.42, 0.4), (-0.05, 1.9), (0.28, 3.2)]:
+        add_curved_leaf_card(bm_moss, uv_moss, Vector((mx, 0.0, 0.34)), 0.34, 0.28, Euler((0.25, 0.15, rot_z), "XYZ"), bend=0.08)
+    finalize_bmesh("fallen_log_foliage", bm_moss, moss_mat)
+    export_glb("fallen_log.glb")
+
+
+# ── 9. Sculpted Fairy Mushroom Cluster ───────────────────────────────
+
+def build_mushroom_ring():
+    clear_scene()
+    stem_mat = make_color_mat("mush_stem", (0.92, 0.87, 0.76, 1.0), roughness=0.84)
+    cap_red_mat = make_color_mat("mush_cap_red", (0.82, 0.16, 0.14, 1.0), roughness=0.58)
+    spot_mat = make_color_mat("mush_spots", (0.96, 0.94, 0.86, 1.0), roughness=0.72)
+    fern_mat = make_leaf_card_mat("mush_grass", "leaf_bush_spray.png")
+
+    rng = random.Random(909)
+    # Ring of 7 varied sculpted woodland mushrooms
+    for i in range(7):
+        ang = (i / 7.0) * math.tau + rng.uniform(-0.22, 0.22)
+        dist = rng.uniform(0.32, 0.56)
+        mx = math.cos(ang) * dist
+        my = math.sin(ang) * dist
+        h = rng.uniform(0.18, 0.34)
+        cap_r = h * rng.uniform(0.62, 0.82)
+        tilt_x = rng.uniform(-0.18, 0.18)
+        tilt_y = rng.uniform(-0.18, 0.18)
+
+        # Tapered curved stem
+        bpy.ops.mesh.primitive_cone_add(vertices=7, radius1=cap_r * 0.26, radius2=cap_r * 0.16, depth=h, location=(mx, my, h * 0.48), rotation=(tilt_x, tilt_y, 0))
+        bpy.context.active_object.data.materials.append(stem_mat)
+
+        # Domed Amanita cap
+        cap_pos = Vector((mx + tilt_y * h * 0.45, my - tilt_x * h * 0.45, h * 0.94))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=9, ring_count=6, radius=cap_r, location=cap_pos)
+        cap = bpy.context.active_object
+        cap.scale = (1.0, 1.0, 0.52)
+        cap.rotation_euler = (tilt_x, tilt_y, 0)
+        cap.data.materials.append(cap_red_mat)
+
+        # Cream spots on cap crown
+        for s in range(3):
+            sa = ang + s * 2.1
+            sp = cap_pos + Vector((math.cos(sa) * cap_r * 0.48, math.sin(sa) * cap_r * 0.48, cap_r * 0.36))
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=cap_r * 0.13, location=sp)
+            dot = bpy.context.active_object
+            dot.scale = (1.0, 1.0, 0.45)
+            dot.data.materials.append(spot_mat)
+
+    # Central woodland moss tuft
+    bm_m = bmesh.new()
+    uv_m = bm_m.loops.layers.uv.verify()
+    for k in range(3):
+        add_curved_leaf_card(bm_m, uv_m, Vector((0, 0, 0.16)), 0.40, 0.30, Euler((0.35, 0.1, k * 2.1), "XYZ"), bend=0.08)
+    finalize_bmesh("mushroom_ring_foliage", bm_m, fern_mat)
+    export_glb("mushroom_ring.glb")
+
+
+# ── 10. Sculpted Ancient Roman Marble Ruin ───────────────────────────
+
+def build_ancient_ruin():
+    clear_scene()
+    marble_mat = make_nature_pbr_mat("ruin_marble", "weathered_marble", roughness=0.82, normal_strength=0.95)
+    ivy_mat = make_leaf_card_mat("ruin_ivy_foliage", "leaf_bush_spray.png")
+
+    def apply_box_uv(obj, scale=1.1):
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        uv = bm.loops.layers.uv.verify()
+        wm = obj.matrix_world
+        for f in bm.faces:
+            n = (wm.to_3x3() @ f.normal).normalized()
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for l in f.loops:
+                p = wm @ l.vert.co
+                if az >= ax and az >= ay:
+                    l[uv].uv = (p.x * scale, p.y * scale)
+                elif ax >= ay:
+                    l[uv].uv = (p.y * scale, p.z * scale)
+                else:
+                    l[uv].uv = (p.x * scale, p.z * scale)
+        bm.to_mesh(obj.data)
+        bm.free()
+
+    # Stepped weathered travertine stylobate plinth
+    for z, sx, sy, sz in [(0.08, 1.95, 1.15, 0.16), (0.21, 1.72, 0.94, 0.12)]:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, z))
+        p = bpy.context.active_object
+        p.scale = (sx, sy, sz)
+        p.data.materials.append(marble_mat)
+        bpy.context.view_layer.update()
+        apply_box_uv(p)
+
+    # Tall standing fluted Doric column + capital (left)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.18, depth=1.35, location=(-0.56, 0.0, 0.94))
+    c1 = bpy.context.active_object
+    c1.data.materials.append(marble_mat)
+    bpy.context.view_layer.update()
+    apply_box_uv(c1)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.56, 0.0, 1.66))
+    cap1 = bpy.context.active_object
+    cap1.scale = (0.48, 0.48, 0.14)
+    cap1.data.materials.append(marble_mat)
+    bpy.context.view_layer.update()
+    apply_box_uv(cap1)
+
+    # Second standing column supporting a fractured architrave beam (center)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.18, depth=1.35, location=(0.24, 0.0, 0.94))
+    c2 = bpy.context.active_object
+    c2.data.materials.append(marble_mat)
+    bpy.context.view_layer.update()
+    apply_box_uv(c2)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.14, 0.0, 1.78))
+    lintel = bpy.context.active_object
+    lintel.scale = (1.32, 0.42, 0.22)
+    lintel.rotation_euler = (0.0, 0.04, 0.02)
+    lintel.data.materials.append(marble_mat)
+    bpy.context.view_layer.update()
+    apply_box_uv(lintel)
+
+    # Broken right column stump + fallen marble drum beside plinth
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.17, depth=0.52, location=(0.68, -0.04, 0.52))
+    c3 = bpy.context.active_object
+    c3.data.materials.append(marble_mat)
+    bpy.context.view_layer.update()
+    apply_box_uv(c3)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.17, depth=0.68, location=(0.55, 0.66, 0.17), rotation=(math.pi * 0.5, 0.0, 0.62))
+    drum = bpy.context.active_object
+    drum.data.materials.append(marble_mat)
+    bpy.context.view_layer.update()
+    apply_box_uv(drum)
+
+    # Creeping ivy clinging to plinth & column base
+    bm_ivy = bmesh.new()
+    uv_ivy = bm_ivy.loops.layers.uv.verify()
+    for pos, rot in [
+        (Vector((-0.56, 0.22, 0.56)), Euler((1.2, 0.0, 0.2), "XYZ")),
+        (Vector((0.26, -0.22, 0.44)), Euler((1.1, 0.0, 2.9), "XYZ")),
+        (Vector((0.55, 0.42, 0.26)), Euler((0.6, 0.2, 1.1), "XYZ")),
+    ]:
+        add_curved_leaf_card(bm_ivy, uv_ivy, pos, 0.46, 0.42, rot, bend=0.08)
+    finalize_bmesh("ruin_ivy_foliage", bm_ivy, ivy_mat)
+    export_glb("ancient_ruin.glb")
+
+
+# ── 11. Sculpted Golden Farm Wheat Patch ─────────────────────────────
+
+def build_wheat_patch():
+    clear_scene()
+    wheat_mat = make_leaf_card_mat("wheat_patch_foliage", "wheat_sheaf.png")
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.verify()
+    rng = random.Random(1111)
+
+    # 8 rich overlapping golden wheat sheaf cards forming a lush dense farm plot
+    for i in range(8):
+        ang = (i / 8.0) * math.tau + rng.uniform(-0.15, 0.15)
+        r = rng.uniform(0.06, 0.24)
+        cx = math.cos(ang) * r
+        cy = math.sin(ang) * r
+        w = rng.uniform(0.56, 0.74)
+        h = rng.uniform(0.62, 0.80)
+        rot = Euler((math.pi * 0.5 + rng.uniform(-0.12, 0.12), 0.0, ang + math.pi * 0.35), "XYZ")
+        add_curved_leaf_card(bm, uv, Vector((cx, cy, h * 0.45)), w, h, rot, bend=0.07)
+
+    finalize_bmesh("wheat_patch_foliage", bm, wheat_mat)
+    export_glb("wheat_patch.glb")
+
+
 if __name__ == "__main__":
-    print("Building Anno 1800-style sculpted nature .glb assets...")
+    print("Building 11 Anno 1800-style sculpted nature .glb assets...")
     build_pine_tree()
     build_oak_tree()
     build_meadow_bush()
     build_mountain_boulder()
     build_stone_bridge()
-    print("✅ Done! 5 nature .glb assets exported.")
+    build_desert_cactus()
+    build_shore_reeds()
+    build_fallen_log()
+    build_mushroom_ring()
+    build_ancient_ruin()
+    build_wheat_patch()
+    print("✅ Done! 11 sculpted nature .glb assets exported.")

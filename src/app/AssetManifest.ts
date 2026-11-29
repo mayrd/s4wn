@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v7';
+export const ASSET_VERSION = 'detailed-v8';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -265,6 +265,12 @@ export const REQUIRED_ASSETS = {
     meadow_bush: '/models/nature/meadow_bush.glb',
     mountain_boulder: '/models/nature/mountain_boulder.glb',
     stone_bridge: '/models/nature/stone_bridge.glb',
+    desert_cactus: '/models/nature/desert_cactus.glb',
+    shore_reeds: '/models/nature/shore_reeds.glb',
+    fallen_log: '/models/nature/fallen_log.glb',
+    mushroom_ring: '/models/nature/mushroom_ring.glb',
+    ancient_ruin: '/models/nature/ancient_ruin.glb',
+    wheat_patch: '/models/nature/wheat_patch.glb',
   },
   buildingVariants: {
     romans: {
@@ -333,8 +339,14 @@ const NATURE_LABELS: Record<keyof typeof REQUIRED_ASSETS.nature, string> = {
   pine_tree: 'Sculpted Pine Tree (.glb)',
   oak_tree: 'Sculpted Oak Tree (.glb)',
   meadow_bush: 'Sculpted Berry Bush (.glb)',
-  mountain_boulder: 'Mossy Mountain Boulder (.glb)',
+  mountain_boulder: 'Alpine Granite Crags (.glb)',
   stone_bridge: 'Arched Stone Bridge (.glb)',
+  desert_cactus: 'Sculpted Saguaro Cactus (.glb)',
+  shore_reeds: 'Shoreline Cattail Reeds (.glb)',
+  fallen_log: 'Mossy Fallen Oak Log (.glb)',
+  mushroom_ring: 'Fairy Mushroom Ring (.glb)',
+  ancient_ruin: 'Ancient Roman Marble Ruin (.glb)',
+  wheat_patch: 'Golden Farm Wheat Patch (.glb)',
 };
 
 export const NATURE_MODEL_CATALOG: NatureCatalogEntry[] = (

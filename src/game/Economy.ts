@@ -311,7 +311,8 @@ export class Economy {
             1,
             building.x,
             building.y,
-            true // isStorageYard = true (priority)
+            true, // isStorageYard = true
+            9, // minItemDistSq = 9 (3 tiles) so carriers don't loop items already at the yard
           );
         }
       }
@@ -457,7 +458,7 @@ export class Economy {
       // Pause production until carriers haul items away.
       if (
         buildingOutputs.length > 0 &&
-        this.logistics.getStackCountAt(building.x, building.y) >= Economy.BUILDING_OUTPUT_LIMIT
+        this.logistics.getStackCountNear(building.x, building.y, 1.8) >= Economy.BUILDING_OUTPUT_LIMIT
       ) {
         continue;
       }

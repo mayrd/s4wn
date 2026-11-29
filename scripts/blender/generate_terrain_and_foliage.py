@@ -111,26 +111,76 @@ def generate_all_terrains():
     S = 1024
     print("Generating 7 seamless 1024x1024 painterly terrain textures + detail normal...")
 
-    # 1. GRASS — Fine meadow blades, clover variation, subtle warm soil specks
-    macro = periodic_fbm(S, [4, 8, 16], [0.5, 0.35, 0.15], 101)
-    mid = periodic_fbm(S, [24, 48, 96], [0.45, 0.35, 0.20], 117)
-    blades = periodic_anisotropic(S, 128, 36, 131) * 0.5 + periodic_anisotropic(S, 42, 128, 137) * 0.5
-    pebbles = np.clip((periodic_noise(S, 140, 149) - 0.84) * 6.0, 0.0, 1.0)
-    col = mix_rgb([74, 118, 46], [118, 158, 62], macro)
-    col = mix_rgb(col, [142, 174, 74], np.clip((blades - 0.42) * 1.6, 0.0, 1.0) * 0.55)
-    col = mix_rgb(col, [60, 96, 38], np.clip((0.48 - mid) * 1.5, 0.0, 1.0) * 0.45)
-    col = mix_rgb(col, [132, 116, 86], pebbles * 0.35)
-    save_rgb(col, os.path.join(TERRAIN_DIR, "terrain_grass.png"))
+    # 1. GRASS — Lush Anno-1800 painterly meadow: seamless isotropic turf + 18,000+ wrapped curved grass blades
+    macro = periodic_fbm(S, [3, 6, 12], [0.50, 0.32, 0.18], 101)
+    mid = periodic_fbm(S, [18, 36, 72], [0.45, 0.35, 0.20], 117)
+    fine = periodic_fbm(S, [96, 192], [0.60, 0.40], 131)
+    clover = np.clip((periodic_fbm(S, [10, 22, 44], [0.5, 0.3, 0.2], 143) - 0.56) * 2.8, 0.0, 1.0)
+    col = mix_rgb([64, 102, 40], [108, 146, 54], macro * 0.65 + mid * 0.35)
+    col = mix_rgb(col, [52, 86, 34], np.clip((0.46 - fine) * 1.4, 0.0, 1.0) * 0.35)
+    col = mix_rgb(col, [84, 128, 48], clover * 0.35)
 
-    # 2. FOREST — Deep pine needle floor, moss patches, fallen leaves & loam
+    # Paint thousands of randomly-angled organic grass blades & tiny clover clusters wrapped seamlessly
+    grass_img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), mode="RGB")
+    gdraw = ImageDraw.Draw(grass_img)
+    grng = random.Random(2026)
+
+    def draw_wrapped_blade(x0: float, y0: float, ang: float, length: float, bend: float, rgb: tuple[int, int, int], width: int):
+        xm = x0 + math.cos(ang) * length * 0.55 - math.sin(ang) * bend
+        ym = y0 + math.sin(ang) * length * 0.55 + math.cos(ang) * bend
+        x1 = x0 + math.cos(ang) * length
+        y1 = y0 + math.sin(ang) * length
+        for ox in (-S, 0, S):
+            if (x0 + ox < -24 and x1 + ox < -24) or (x0 + ox > S + 24 and x1 + ox > S + 24):
+                continue
+            for oy in (-S, 0, S):
+                if (y0 + oy < -24 and y1 + oy < -24) or (y0 + oy > S + 24 and y1 + oy > S + 24):
+                    continue
+                gdraw.line([(x0 + ox, y0 + oy), (xm + ox, ym + oy), (x1 + ox, y1 + oy)], fill=rgb, width=width)
+
+    # Pass A: soft shadowed meadow turf strokes
+    for _ in range(9500):
+        x0 = grng.uniform(0, S)
+        y0 = grng.uniform(0, S)
+        ang = grng.uniform(0, math.tau)
+        length = grng.uniform(10, 26)
+        bend = grng.uniform(-4.0, 4.0)
+        rgb = (grng.randint(52, 74), grng.randint(88, 118), grng.randint(30, 46))
+        draw_wrapped_blade(x0, y0, ang, length, bend, rgb, grng.choice([2, 3]))
+
+    # Pass B: rich lush mid-tone meadow blades
+    for _ in range(11000):
+        x0 = grng.uniform(0, S)
+        y0 = grng.uniform(0, S)
+        ang = grng.uniform(0, math.tau)
+        length = grng.uniform(8, 22)
+        bend = grng.uniform(-3.6, 3.6)
+        rgb = (grng.randint(76, 114), grng.randint(120, 156), grng.randint(38, 56))
+        draw_wrapped_blade(x0, y0, ang, length, bend, rgb, grng.choice([1, 2]))
+
+    # Pass C: warm sunlit grass blade tips (no confetti dots — 3D wildflowers handle blossoms!)
+    for _ in range(5500):
+        x0 = grng.uniform(0, S)
+        y0 = grng.uniform(0, S)
+        ang = grng.uniform(0, math.tau)
+        length = grng.uniform(6, 16)
+        bend = grng.uniform(-2.6, 2.6)
+        rgb = (grng.randint(114, 146), grng.randint(150, 178), grng.randint(50, 70))
+        draw_wrapped_blade(x0, y0, ang, length, bend, rgb, 1)
+
+    grass_arr = np.asarray(grass_img.filter(ImageFilter.GaussianBlur(radius=0.75)), dtype=np.float32)
+    # Re-apply gentle large-scale meadow light variation + subtle warm soil undertones
+    grass_arr = grass_arr * (0.90 + 0.20 * macro[..., None])
+    save_rgb(grass_arr, os.path.join(TERRAIN_DIR, "terrain_grass.png"))
+
+    # 2. FOREST — Deep pine needle floor, moss patches, fallen leaves & loam (isotropic, no plaid!)
     macro = periodic_fbm(S, [4, 8, 16], [0.45, 0.35, 0.20], 201)
-    needles = periodic_anisotropic(S, 110, 48, 211) * 0.5 + periodic_anisotropic(S, 48, 110, 223) * 0.5
-    moss = np.clip((periodic_fbm(S, [12, 24, 48], [0.5, 0.3, 0.2], 233) - 0.54) * 3.0, 0.0, 1.0)
-    twigs = np.clip((periodic_noise(S, 160, 241) - 0.86) * 7.0, 0.0, 1.0)
-    col = mix_rgb([64, 52, 34], [94, 74, 46], macro)
-    col = mix_rgb(col, [52, 86, 38], moss * 0.65)
-    col = mix_rgb(col, [112, 86, 50], np.clip((needles - 0.45) * 1.8, 0.0, 1.0) * 0.42)
-    col = mix_rgb(col, [138, 108, 68], twigs * 0.45)
+    loam = periodic_fbm(S, [32, 64, 128], [0.45, 0.35, 0.20], 211)
+    moss = np.clip((periodic_fbm(S, [10, 22, 44], [0.5, 0.3, 0.2], 233) - 0.52) * 3.0, 0.0, 1.0)
+    twigs = np.clip((periodic_noise(S, 140, 241) - 0.86) * 7.0, 0.0, 1.0)
+    col = mix_rgb([58, 48, 32], [90, 72, 46], macro * 0.6 + loam * 0.4)
+    col = mix_rgb(col, [48, 84, 36], moss * 0.68)
+    col = mix_rgb(col, [126, 98, 60], twigs * 0.40)
     save_rgb(col, os.path.join(TERRAIN_DIR, "terrain_forest.png"))
 
     # 3. MOUNTAIN — Finely stratified granite/slate rock, scree & lichen
@@ -367,10 +417,107 @@ def generate_bush_spray_card():
     out.save(os.path.join(NATURE_TEX_DIR, "leaf_bush_spray.png"), "PNG", optimize=True)
 
 
+def generate_nature_prop_textures():
+    """Generate painterly albedo/normal textures + RGBA cards for sculpted nature props."""
+    S = 512
+    print("Generating painterly alpine granite, cactus, marble, reed & wheat textures...")
+
+    # 1. Cool Alpine Granite / Slate Rock (replaces brownish masonry on mountain boulders!)
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S
+    macro = periodic_fbm(S, [4, 8, 16], [0.50, 0.30, 0.20], 1103)
+    fine = periodic_fbm(S, [24, 48, 96], [0.40, 0.35, 0.25], 1117)
+    strata = 0.5 + 0.5 * np.sin((yy * 9.0 + macro * 1.4) * math.tau)
+    quartz = np.clip((periodic_noise(S, 160, 1129) - 0.72) * 3.5, 0.0, 1.0)
+    lichen = np.clip((periodic_fbm(S, [6, 14], [0.6, 0.4], 1151) - 0.68) * 3.2, 0.0, 1.0)
+    rock_h = macro * 0.45 + strata * 0.25 + fine * 0.30
+    rock = mix_rgb([76, 82, 90], [154, 160, 168], rock_h)
+    rock = mix_rgb(rock, [196, 200, 206], quartz * 0.32)
+    rock = mix_rgb(rock, [106, 122, 94], lichen * 0.22)
+    save_rgb(rock, os.path.join(NATURE_TEX_DIR, "alpine_granite.jpg"), quality=86)
+    save_rgb(height_to_normal(rock_h + quartz * 0.15, strength=3.6), os.path.join(NATURE_TEX_DIR, "alpine_granite_normal.jpg"), quality=86)
+
+    # 2. Ribbed Desert Saguaro Cactus Skin
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S
+    ribs = 0.5 + 0.5 * np.cos(xx * 14.0 * math.tau)
+    mottle = periodic_fbm(S, [8, 16, 32], [0.5, 0.3, 0.2], 1201)
+    cactus = mix_rgb([46, 98, 48], [94, 152, 74], ribs * 0.65 + mottle * 0.35)
+    # Pale spine ridges along rib crests
+    crest = np.clip((ribs - 0.88) * 8.0, 0.0, 1.0) * (0.5 + 0.5 * np.sin(yy * 28.0 * math.tau))
+    cactus = mix_rgb(cactus, [208, 204, 168], crest * 0.55)
+    save_rgb(cactus, os.path.join(NATURE_TEX_DIR, "cactus_ribbed.jpg"), quality=86)
+    save_rgb(height_to_normal(ribs * 0.8 + mottle * 0.2, strength=4.0), os.path.join(NATURE_TEX_DIR, "cactus_ribbed_normal.jpg"), quality=86)
+
+    # 3. Weathered Ancient Roman Travertine / Marble
+    vein = periodic_fbm(S, [6, 14, 32, 64], [0.4, 0.3, 0.2, 0.1], 1301)
+    moss = np.clip((periodic_fbm(S, [6, 12], [0.6, 0.4], 1319) - 0.62) * 3.0, 0.0, 1.0)
+    marble = mix_rgb([162, 154, 138], [226, 218, 200], vein)
+    marble = mix_rgb(marble, [92, 112, 68], moss * 0.36)
+    save_rgb(marble, os.path.join(NATURE_TEX_DIR, "weathered_marble.jpg"), quality=86)
+    save_rgb(height_to_normal(vein, strength=3.0), os.path.join(NATURE_TEX_DIR, "weathered_marble_normal.jpg"), quality=86)
+
+    # 4. Shoreline Cattail Reed Spray (512x512 RGBA alpha-cutout)
+    W = 1024
+    rimg = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    rdraw = ImageDraw.Draw(rimg)
+    rrng = random.Random(1409)
+    # Arching reed grass blades
+    for i in range(28):
+        bx = W * (0.20 + 0.60 * (i / 27.0)) + rrng.uniform(-24, 24)
+        lean = rrng.uniform(-210, 210)
+        top_y = rrng.uniform(W * 0.08, W * 0.38)
+        mid_x = bx + lean * 0.42
+        mid_y = (W * 0.96 + top_y) * 0.52
+        top_x = bx + lean
+        rgb = (rrng.randint(76, 118), rrng.randint(118, 162), rrng.randint(44, 72), 255)
+        w = rrng.randint(12, 20)
+        rdraw.line([(bx, W * 0.97), (mid_x, mid_y), (top_x, top_y)], fill=rgb, width=w)
+    # 5 velvety brown cattail seed heads on straight stalks
+    for sx_frac in (0.30, 0.42, 0.52, 0.63, 0.72):
+        bx = W * sx_frac
+        lean = rrng.uniform(-65, 65)
+        top_y = rrng.uniform(W * 0.14, W * 0.28)
+        top_x = bx + lean
+        rdraw.line([(bx, W * 0.97), (top_x, top_y - 45)], fill=(96, 134, 52, 255), width=12)
+        cx = bx + lean * 0.85
+        cy = top_y + 52
+        rdraw.rounded_rectangle([cx - 20, cy - 68, cx + 20, cy + 68], radius=18, fill=(92, 54, 30, 255))
+        rdraw.rounded_rectangle([cx - 10, cy - 58, cx + 4, cy + 58], radius=8, fill=(122, 74, 42, 255))
+    rimg.resize((512, 512), Image.Resampling.LANCZOS).save(os.path.join(NATURE_TEX_DIR, "reed_stalks.png"), "PNG", optimize=True)
+
+    # 5. Golden Mediterranean Wheat Sheaf Card (512x512 RGBA alpha-cutout)
+    wimg = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    wdraw = ImageDraw.Draw(wimg)
+    wrng = random.Random(1511)
+    for i in range(34):
+        bx = W * (0.14 + 0.72 * (i / 33.0)) + wrng.uniform(-18, 18)
+        lean = wrng.uniform(-140, 140)
+        top_y = wrng.uniform(W * 0.12, W * 0.34)
+        mid_x = bx + lean * 0.45
+        mid_y = (W * 0.96 + top_y) * 0.55
+        top_x = bx + lean
+        stalk_col = (wrng.randint(174, 212), wrng.randint(146, 184), wrng.randint(54, 82), 255)
+        wdraw.line([(bx, W * 0.97), (mid_x, mid_y), (top_x, top_y)], fill=stalk_col, width=wrng.randint(9, 14))
+        # Plump golden grain head made of overlapping oval kernels
+        ang = math.atan2(top_y - mid_y, top_x - mid_x)
+        ca, sa = math.cos(ang), math.sin(ang)
+        for k in range(7):
+            hx = top_x - ca * (k * 16)
+            hy = top_y - sa * (k * 16)
+            for side in (-1, 1):
+                kx = hx - sa * side * 12
+                ky = hy + ca * side * 12
+                gcol = (wrng.randint(218, 248), wrng.randint(176, 212), wrng.randint(60, 92), 255)
+                wdraw.ellipse([kx - 13, ky - 11, kx + 13, ky + 11], fill=gcol)
+            # Fine golden awn whisker
+            wdraw.line([(hx, hy), (hx + ca * 42 + wrng.uniform(-14, 14), hy + sa * 42 + wrng.uniform(-14, 14))], fill=(242, 212, 118, 230), width=3)
+    wimg.resize((512, 512), Image.Resampling.LANCZOS).save(os.path.join(NATURE_TEX_DIR, "wheat_sheaf.png"), "PNG", optimize=True)
+
+
 if __name__ == "__main__":
     generate_all_terrains()
     generate_bark_textures()
     generate_oak_leaf_card()
     generate_pine_bough_card()
     generate_bush_spray_card()
-    print("✓ All terrain & Anno-1800 foliage textures generated.")
+    generate_nature_prop_textures()
+    print("✓ All terrain & Anno-1800 foliage/nature textures generated.")

@@ -97,6 +97,12 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     await page.getByTestId('explorer-item-dark-castle').click();
     await expect(page.getByTestId('explorer-stats')).toContainText('Dark Castle · Loaded', { timeout: 15000 });
 
+    // Verify EN/DE/FR/ES Translations Card & Live Woodcutter Production Loop Diorama
+    await page.getByTestId('explorer-item-romans-woodcutter').click();
+    await expect(page.getByTestId('explorer-stats')).toContainText('Roman Woodcutter · Loaded', { timeout: 15000 });
+    await expect(page.getByTestId('explorer-translations')).toContainText('Holzfällerhütte');
+    await expect(page.getByTestId('explorer-phase')).toBeVisible();
+
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });

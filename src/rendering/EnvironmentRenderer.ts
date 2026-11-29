@@ -1,15 +1,14 @@
 /**
- * S4WN v2 — Lush Nature & Landscape Environment Renderer (ThinInstances)
+ * S4WN v2 — Lush Anno-1800 Sculpted Nature & Landscape Renderer (ThinInstances)
  *
- * Showcases the beauty of the Settlers IV landscape so players want to zoom in:
- * - Multi-tier pine conifers (3 layered canopies) & sunlit broadleaf oak trees
- * - Dense meadow grass tufts (thousands of crossed blades)
- * - Wildflower blossoms (buttercup yellow, daisy white, poppy crimson)
- * - Berry bushes & shrubs along forest clearings
- * - Shoreline reeds / cattails along water edges
- * - Mossy boulders, desert cacti, and drifting sky clouds
- *
- * Every prop family uses Babylon ThinInstances (~14 draw calls total).
+ * Every 3D nature prop uses sculpted Blender 4.0 painterly `.glb` models batched
+ * via Babylon ThinInstances (zero legacy low-poly cones/spheres/cylinders):
+ * - Sculpted Pine conifers & broadleaf Oaks with furrowed bark + RGBA leaf cards
+ * - Sculpted Berry Bushes & Shoreline Cattail Reeds swaying gently in the breeze
+ * - Sharp faceted cool-gray Alpine Granite Crags on mountains & snow peaks
+ * - Sculpted ribbed Desert Saguaro Cacti with crown blossoms
+ * - Alpha-cutout painterly Meadow Grass Tufts, Woodland Ferns & Wildflowers
+ * - Drifting high-altitude sky clouds
  */
 
 import {
@@ -29,7 +28,7 @@ import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
 import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
-import { createWindMaterial, createCutoutWindMaterial } from './WindMaterial';
+import { createCutoutWindMaterial } from './WindMaterial';
 import { GlbAssetCache } from './GlbAssetCache';
 import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
@@ -42,7 +41,6 @@ interface WindOpts {
   swayAmp: number;
   swayFreq: number;
   baseY?: number;
-  doubleSided?: boolean;
   fogDensity?: number;
   maxDist?: number;
 }
@@ -60,7 +58,7 @@ export class EnvironmentRenderer {
   private clouds: CloudEntry[] = [];
   private glbCanopyMeshes: Mesh[] = [];
   private elapsed = 0;
-  private useGlbMeshes = true;
+  private lowQuality = false;
 
   constructor(
     private scene: Scene,
@@ -69,34 +67,29 @@ export class EnvironmentRenderer {
     private fowTexture?: RawTexture | null,
   ) {}
 
-  setUseGlbMeshes(enabled: boolean): void {
-    this.useGlbMeshes = enabled;
+  /** Reduce prop density on CPU software renderers (SwiftShader/llvmpipe) to avoid alpha-cutout overdraw stalls. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
   }
 
   build(): void {
-    const pineTrunks: number[] = [];
-    const pineCanopies: number[] = [];
     const pineGlbMats: number[] = [];
+    const oakGlbMats: number[] = [];
+    const bushGlbMats: number[] = [];
+    const reedGlbMats: number[] = [];
+    const rockGlbMats: number[] = [];
+    const cactusGlbMats: number[] = [];
     const treeShadows: number[] = [];
 
-    const oakTrunks: number[] = [];
-    const oakCrowns: number[] = [];
-    const oakGlbMats: number[] = [];
-    const bushes: number[] = [];
-    const bushGlbMats: number[] = [];
     const ferns: number[] = [];
-
     const grassTufts: number[] = [];
     const flowerYellow: number[] = [];
     const flowerWhite: number[] = [];
     const flowerRed: number[] = [];
 
-    const reeds: number[] = [];
-    const rocks: number[] = [];
-    const cacti: number[] = [];
-
     const w = this.map.width;
     const h = this.map.height;
+    const stride = this.lowQuality ? 4 : 1;
 
     // Avoid cluttering the immediate Castle clearings (SW & NE)
     const pCx = Math.floor(w * 0.28);
@@ -109,8 +102,8 @@ export class EnvironmentRenderer {
       m.copyToArray(arr, arr.length);
     };
 
-    for (let z = 1; z < h - 1; z++) {
-      for (let x = 1; x < w - 1; x++) {
+    for (let z = 1; z < h - 1; z += stride) {
+      for (let x = 1; x < w - 1; x += stride) {
         const tile = this.map.get(x, z);
         if (!tile) continue;
 
@@ -120,7 +113,7 @@ export class EnvironmentRenderer {
         const nearCastle =
           Math.hypot(x - pCx, z - pCy) < 4.5 || Math.hypot(x - eCx, z - eCy) < 4.5;
 
-        // ── FOREST: 3-Tier Pines, Oaks, Woodland Ferns & Bushes ───────
+        // ── FOREST: Sculpted Pines, Oaks, Woodland Ferns & Bushes ─────
         if (tile.terrain === Terrain.Forest) {
           if (r1 > 0.34) {
             const wx = x + (r2 - 0.5) * 0.55;
@@ -131,13 +124,9 @@ export class EnvironmentRenderer {
             const tiltZ = (r3 - 0.5) * 0.07;
 
             if (r2 > 0.24) {
-              pushM(pineTrunks, new Vector3(wx, wy + 0.38 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28, tiltX, tiltZ);
-              pushM(pineCanopies, new Vector3(wx, wy + 0.38 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28, tiltX, tiltZ);
               pushM(pineGlbMats, new Vector3(wx, wy - 0.04, wz), new Vector3(sc * 1.12, sc * 1.12, sc * 1.12), r1 * 6.28, tiltX, tiltZ);
               pushM(treeShadows, new Vector3(wx + 0.16 * sc, wy + 0.04, wz + 0.12 * sc), new Vector3(sc * 0.95, 1, sc * 0.95));
             } else {
-              pushM(oakTrunks, new Vector3(wx, wy + 0.45 * sc, wz), new Vector3(sc * 1.1, sc, sc * 1.1), r1 * 6.28, tiltX, tiltZ);
-              pushM(oakCrowns, new Vector3(wx, wy + 1.32 * sc, wz), new Vector3(sc * 1.15, sc * 0.92, sc * 1.15), r2 * 6.28);
               pushM(oakGlbMats, new Vector3(wx, wy - 0.04, wz), new Vector3(sc * 1.15, sc * 1.12, sc * 1.15), r1 * 6.28, tiltX, tiltZ);
               pushM(treeShadows, new Vector3(wx + 0.2 * sc, wy + 0.04, wz + 0.15 * sc), new Vector3(sc * 1.15, 1, sc * 1.15));
             }
@@ -149,14 +138,13 @@ export class EnvironmentRenderer {
             if (r2 > 0.42) {
               pushM(ferns, new Vector3(wx, wy + 0.24 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28);
             } else {
-              pushM(bushes, new Vector3(wx, wy + 0.22 * sc, wz), new Vector3(sc * 1.15, sc * 0.78, sc), r1 * 6.28);
               pushM(bushGlbMats, new Vector3(wx, wy - 0.02, wz), new Vector3(sc * 1.1, sc * 1.0, sc * 1.1), r1 * 6.28);
             }
           }
           continue;
         }
 
-        // ── GRASS MEADOWS: Organic Grass Tufts, Wildflowers, Bushes, Reeds ──
+        // ── GRASS MEADOWS: Grass Tufts, Wildflowers, Bushes, Reeds ────
         if (tile.terrain === Terrain.Grass) {
           const nearWater =
             this.isWater(x + 1, z) ||
@@ -164,12 +152,12 @@ export class EnvironmentRenderer {
             this.isWater(x, z + 1) ||
             this.isWater(x, z - 1);
 
-          if (nearWater && r1 > 0.35) {
-            const rx = x + (r2 - 0.5) * 0.65;
-            const rz = z + (r3 - 0.5) * 0.65;
+          if (nearWater && r1 > 0.42) {
+            const rx = x + (r2 - 0.5) * 0.6;
+            const rz = z + (r3 - 0.5) * 0.6;
             const ry = this.map.getHeightAt(rx, rz);
-            const sc = 0.8 + r2 * 0.5;
-            pushM(reeds, new Vector3(rx, ry + 0.35 * sc, rz), new Vector3(sc, sc * 1.25, sc), r2 * 6.28, 0.08, 0.05);
+            const sc = 0.78 + r2 * 0.44;
+            pushM(reedGlbMats, new Vector3(rx, ry - 0.04, rz), new Vector3(sc, sc, sc), r2 * 6.28);
           }
 
           // Organic clustered meadow grass patches
@@ -198,8 +186,6 @@ export class EnvironmentRenderer {
             const oz = z + (r3 - 0.5) * 0.4;
             const oy = this.map.getHeightAt(ox, oz);
             const sc = 0.85 + r2 * 0.4;
-            pushM(oakTrunks, new Vector3(ox, oy + 0.45 * sc, oz), new Vector3(sc, sc, sc), r3 * 6.28);
-            pushM(oakCrowns, new Vector3(ox, oy + 1.3 * sc, oz), new Vector3(sc * 1.15, sc * 0.9, sc * 1.15), r1 * 6.28);
             pushM(oakGlbMats, new Vector3(ox, oy - 0.04, oz), new Vector3(sc * 1.15, sc * 1.12, sc * 1.15), r3 * 6.28);
             pushM(treeShadows, new Vector3(ox + 0.2 * sc, oy + 0.04, oz + 0.15 * sc), new Vector3(sc * 1.15, 1, sc * 1.15));
           } else if (!nearCastle && r1 < 0.06) {
@@ -207,39 +193,45 @@ export class EnvironmentRenderer {
             const bz = z + (r3 - 0.5) * 0.5;
             const by = this.map.getHeightAt(bx, bz);
             const sc = 0.65 + r2 * 0.45;
-            pushM(bushes, new Vector3(bx, by + 0.22 * sc, bz), new Vector3(sc * 1.1, sc * 0.75, sc), r3 * 6.28);
             pushM(bushGlbMats, new Vector3(bx, by - 0.02, bz), new Vector3(sc * 1.1, sc * 1.0, sc * 1.1), r3 * 6.28);
           }
           continue;
         }
 
-        // ── SWAMP: Reeds ──────────────────────────────────────────────
-        if (tile.terrain === Terrain.Swamp && r1 > 0.45) {
+        // ── SWAMP: Sculpted Cattail Reeds ─────────────────────────────
+        if (tile.terrain === Terrain.Swamp && r1 > 0.50) {
           const wx = x + (r2 - 0.5) * 0.6;
           const wz = z + (r3 - 0.5) * 0.6;
           const wy = this.map.getHeightAt(wx, wz);
-          const sc = 0.8 + r2 * 0.5;
-          pushM(reeds, new Vector3(wx, wy + 0.36 * sc, wz), new Vector3(sc, sc * 1.3, sc), r1 * 6.28, 0.1, 0.06);
+          const sc = 0.82 + r2 * 0.48;
+          pushM(reedGlbMats, new Vector3(wx, wy - 0.04, wz), new Vector3(sc, sc, sc), r1 * 6.28);
           continue;
         }
 
-        // ── DESERT: Stylized Cacti ────────────────────────────────────
+        // ── DESERT: Sculpted Saguaro Cacti ────────────────────────────
         if (tile.terrain === Terrain.Desert && r1 > 0.88) {
           const wx = x + (r2 - 0.5) * 0.5;
           const wz = z + (r3 - 0.5) * 0.5;
           const wy = this.map.getHeightAt(wx, wz);
-          const sc = 0.75 + r3 * 0.55;
-          pushM(cacti, new Vector3(wx, wy + 0.48 * sc, wz), new Vector3(sc, sc, sc), r2 * 6.28);
+          const sc = 0.72 + r3 * 0.44;
+          pushM(cactusGlbMats, new Vector3(wx, wy - 0.03, wz), new Vector3(sc, sc, sc), r2 * 6.28);
           continue;
         }
 
-        // ── MOUNTAIN / SNOW: Craggy Boulders ──────────────────────────
-        if ((tile.terrain === Terrain.Mountain || tile.terrain === Terrain.Snow) && r1 > 0.58) {
-          const wx = x + (r2 - 0.5) * 0.5;
-          const wz = z + (r3 - 0.5) * 0.5;
+        // ── MOUNTAIN / SNOW: Tasteful Faceted Alpine Granite Crags ────
+        if ((tile.terrain === Terrain.Mountain || tile.terrain === Terrain.Snow) && r1 > 0.74) {
+          const wx = x + (r2 - 0.5) * 0.48;
+          const wz = z + (r3 - 0.5) * 0.48;
           const wy = this.map.getHeightAt(wx, wz);
-          const sc = 0.55 + r1 * 0.72;
-          pushM(rocks, new Vector3(wx, wy + 0.22 * sc, wz), new Vector3(sc, sc * 0.72, sc * 0.9), r2 * 6.28, 0.2, 0.15);
+          const sc = 0.48 + r1 * 0.42;
+          pushM(
+            rockGlbMats,
+            new Vector3(wx, wy - 0.06, wz),
+            new Vector3(sc, sc * (0.82 + r3 * 0.34), sc * 0.92),
+            r2 * 6.28,
+            (r1 - 0.5) * 0.14,
+            (r3 - 0.5) * 0.14,
+          );
         }
       }
     }
@@ -249,13 +241,19 @@ export class EnvironmentRenderer {
     const flowerTex = this.loadFoliageTex(REQUIRED_ASSETS.foliage.wildflower);
     const fernTex = this.loadFoliageTex(REQUIRED_ASSETS.foliage.fernFrond);
 
-    // ── Build ThinInstance Batches (Sculpted Blender nature GLBs when loaded, procedural fallback on frame 0) ──
-    const glb = this.useGlbMeshes ? this.glbCache : undefined;
+    // ── Sculpted Blender 4.0 Nature GLB ThinInstance Batches ──────────
+    const glb = this.glbCache;
 
     const registerCanopySway = (meshes: Mesh[]) => {
       for (const m of meshes) {
         const lower = m.name.toLowerCase();
-        if (lower.includes('canopy') || lower.includes('foliage') || lower.includes('leaf') || lower.includes('needle')) {
+        if (
+          lower.includes('canopy') ||
+          lower.includes('foliage') ||
+          lower.includes('leaf') ||
+          lower.includes('needle') ||
+          lower.includes('reed')
+        ) {
           m.unfreezeWorldMatrix();
           this.glbCanopyMeshes.push(m);
         }
@@ -268,54 +266,22 @@ export class EnvironmentRenderer {
       }
     };
 
-    const pineGlb = glb?.createThinInstanceMeshes(
-      REQUIRED_ASSETS.nature.pine_tree,
-      new Float32Array(pineGlbMats),
-      'env-pine-glb',
-    );
-    if (pineGlb) {
-      applyGlbFow(pineGlb);
-      this.meshes.push(...pineGlb);
-      registerCanopySway(pineGlb);
-    } else {
-      this.createBatch('pine-trunk', () => MeshBuilder.CreateCylinder('pine-trunk', { diameterTop: 0.14, diameterBottom: 0.24, height: 0.78, tessellation: 5 }, this.scene), new Color3(0.40, 0.25, 0.13), pineTrunks);
-      this.createWindBatch('pine-canopy', () => {
-        const c1 = MeshBuilder.CreateCylinder('pine-c1', { diameterTop: 0.18, diameterBottom: 1.15, height: 0.88, tessellation: 5 }, this.scene);
-        c1.position.y = 0.54;
-        const c2 = MeshBuilder.CreateCylinder('pine-c2', { diameterTop: 0.14, diameterBottom: 0.92, height: 0.78, tessellation: 5 }, this.scene);
-        c2.position.y = 1.06;
-        const c3 = MeshBuilder.CreateCylinder('pine-c3', { diameterTop: 0, diameterBottom: 0.66, height: 0.68, tessellation: 5 }, this.scene);
-        c3.position.y = 1.52;
-        return Mesh.MergeMeshes([c1, c2, c3], true, true) ?? c1;
-      }, new Color3(0.18, 0.44, 0.16), pineCanopies, { swayAmp: 0.045, swayFreq: 1.4, baseY: 0.1, fogDensity: 0.0042 });
-    }
+    const addGlbBatch = (url: string, mats: number[], prefix: string, sway = false) => {
+      if (!glb || mats.length === 0) return;
+      const created = glb.createThinInstanceMeshes(url, new Float32Array(mats), prefix);
+      if (created) {
+        applyGlbFow(created);
+        this.meshes.push(...created);
+        if (sway) registerCanopySway(created);
+      }
+    };
 
-    const oakGlb = glb?.createThinInstanceMeshes(
-      REQUIRED_ASSETS.nature.oak_tree,
-      new Float32Array(oakGlbMats),
-      'env-oak-glb',
-    );
-    if (oakGlb) {
-      applyGlbFow(oakGlb);
-      this.meshes.push(...oakGlb);
-      registerCanopySway(oakGlb);
-    } else {
-      this.createBatch('oak-trunk', () => MeshBuilder.CreateCylinder('oak-trunk', { diameterTop: 0.20, diameterBottom: 0.30, height: 0.92, tessellation: 5 }, this.scene), new Color3(0.45, 0.29, 0.16), oakTrunks);
-      this.createWindBatch('oak-crown', () => MeshBuilder.CreateIcoSphere('oak-crown', { radius: 0.72, subdivisions: 0 }, this.scene), new Color3(0.28, 0.56, 0.20), oakCrowns, { swayAmp: 0.055, swayFreq: 1.25, baseY: -0.6, fogDensity: 0.0042 });
-    }
-
-    const bushGlb = glb?.createThinInstanceMeshes(
-      REQUIRED_ASSETS.nature.meadow_bush,
-      new Float32Array(bushGlbMats),
-      'env-bush-glb',
-    );
-    if (bushGlb) {
-      applyGlbFow(bushGlb);
-      this.meshes.push(...bushGlb);
-      registerCanopySway(bushGlb);
-    } else {
-      this.createWindBatch('meadow-bush', () => MeshBuilder.CreateIcoSphere('meadow-bush', { radius: 0.34, subdivisions: 0 }, this.scene), new Color3(0.22, 0.48, 0.18), bushes, { swayAmp: 0.06, swayFreq: 1.9, baseY: -0.3 });
-    }
+    addGlbBatch(REQUIRED_ASSETS.nature.pine_tree, pineGlbMats, 'env-pine-glb', true);
+    addGlbBatch(REQUIRED_ASSETS.nature.oak_tree, oakGlbMats, 'env-oak-glb', true);
+    addGlbBatch(REQUIRED_ASSETS.nature.meadow_bush, bushGlbMats, 'env-bush-glb', true);
+    addGlbBatch(REQUIRED_ASSETS.nature.shore_reeds, reedGlbMats, 'env-reeds-glb', true);
+    addGlbBatch(REQUIRED_ASSETS.nature.mountain_boulder, rockGlbMats, 'env-rock-glb', false);
+    addGlbBatch(REQUIRED_ASSETS.nature.desert_cactus, cactusGlbMats, 'env-cactus-glb', false);
 
     const makeCrossCard = (prefix: string, width: number, height: number): Mesh => {
       const p1 = MeshBuilder.CreatePlane(`${prefix}-p1`, { width, height }, this.scene);
@@ -324,32 +290,18 @@ export class EnvironmentRenderer {
       return Mesh.MergeMeshes([p1, p2], true, true) ?? p1;
     };
 
-    // Painterly alpha-cutout grass tufts swaying with sunlit backlit glow
-    this.createCutoutBatch('grass-tuft', () => makeCrossCard('grass', 0.68, 0.46), grassTex, new Color3(0.44, 0.76, 0.30), grassTufts, { swayAmp: 0.22, swayFreq: 2.4, baseY: -0.23, maxDist: 64 });
+    if (!this.lowQuality) {
+      // Painterly alpha-cutout grass tufts swaying with sunlit backlit glow
+      this.createCutoutBatch('grass-tuft', () => makeCrossCard('grass', 0.68, 0.46), grassTex, new Color3(0.44, 0.76, 0.30), grassTufts, { swayAmp: 0.22, swayFreq: 2.4, baseY: -0.23, maxDist: 64 });
 
-    // Woodland fern undergrowth carpeting forest floors
-    this.createCutoutBatch('woodland-fern', () => makeCrossCard('fern', 0.78, 0.50), fernTex, new Color3(0.36, 0.68, 0.26), ferns, { swayAmp: 0.16, swayFreq: 1.9, baseY: -0.25, maxDist: 60 });
+      // Woodland fern undergrowth carpeting forest floors
+      this.createCutoutBatch('woodland-fern', () => makeCrossCard('fern', 0.78, 0.50), fernTex, new Color3(0.36, 0.68, 0.26), ferns, { swayAmp: 0.16, swayFreq: 1.9, baseY: -0.25, maxDist: 60 });
 
-    // Multi-petal alpha-cutout wildflower clumps (buttercup yellow, daisy white, poppy crimson)
-    this.createCutoutBatch('flower-yellow', () => makeCrossCard('fly', 0.48, 0.44), flowerTex, new Color3(1.0, 0.88, 0.24), flowerYellow, { swayAmp: 0.24, swayFreq: 2.6, baseY: -0.22, maxDist: 56 });
-    this.createCutoutBatch('flower-white', () => makeCrossCard('flw', 0.46, 0.42), flowerTex, new Color3(0.98, 0.98, 0.94), flowerWhite, { swayAmp: 0.24, swayFreq: 2.5, baseY: -0.21, maxDist: 56 });
-    this.createCutoutBatch('flower-red', () => makeCrossCard('flr', 0.48, 0.44), flowerTex, new Color3(0.96, 0.30, 0.34), flowerRed, { swayAmp: 0.24, swayFreq: 2.7, baseY: -0.22, maxDist: 56 });
-
-    // Shoreline reeds swaying along water edges
-    this.createWindBatch('shore-reeds', () => MeshBuilder.CreateCylinder('shore-reeds', { diameterTop: 0.03, diameterBottom: 0.07, height: 0.72, tessellation: 4 }, this.scene), new Color3(0.44, 0.54, 0.22), reeds, { swayAmp: 0.18, swayFreq: 2.1, baseY: -0.36 });
-
-    const rockGlb = glb?.createThinInstanceMeshes(
-      REQUIRED_ASSETS.nature.mountain_boulder,
-      new Float32Array(rocks),
-      'env-rock-glb',
-    );
-    if (rockGlb) {
-      applyGlbFow(rockGlb);
-      this.meshes.push(...rockGlb);
-    } else {
-      this.createBatch('mountain-rock', () => MeshBuilder.CreatePolyhedron('mountain-rock', { type: 1, size: 0.45 }, this.scene), new Color3(0.48, 0.47, 0.45), rocks);
+      // Multi-petal alpha-cutout wildflower clumps (buttercup yellow, daisy white, poppy crimson)
+      this.createCutoutBatch('flower-yellow', () => makeCrossCard('fly', 0.48, 0.44), flowerTex, new Color3(1.0, 0.88, 0.24), flowerYellow, { swayAmp: 0.24, swayFreq: 2.6, baseY: -0.22, maxDist: 56 });
+      this.createCutoutBatch('flower-white', () => makeCrossCard('flw', 0.46, 0.42), flowerTex, new Color3(0.98, 0.98, 0.94), flowerWhite, { swayAmp: 0.24, swayFreq: 2.5, baseY: -0.21, maxDist: 56 });
+      this.createCutoutBatch('flower-red', () => makeCrossCard('flr', 0.48, 0.44), flowerTex, new Color3(0.96, 0.30, 0.34), flowerRed, { swayAmp: 0.24, swayFreq: 2.7, baseY: -0.22, maxDist: 56 });
     }
-    this.createBatch('desert-cactus', () => MeshBuilder.CreateCylinder('desert-cactus', { diameter: 0.24, height: 0.96, tessellation: 5 }, this.scene), new Color3(0.22, 0.54, 0.24), cacti);
 
     // Dappled soft shadows beneath pines & oaks (1 draw call total)
     this.createShadowBatch(treeShadows);
@@ -424,7 +376,7 @@ export class EnvironmentRenderer {
       }
     }
 
-    // Gentle living breeze sway on Anno-1800 GLB leaf & needle canopies
+    // Gentle living breeze sway on Anno-1800 GLB leaf, needle & reed canopies
     for (let i = 0; i < this.glbCanopyMeshes.length; i++) {
       const m = this.glbCanopyMeshes[i];
       const phase = this.elapsed * (1.2 + i * 0.17) + i * 1.3;
@@ -436,37 +388,6 @@ export class EnvironmentRenderer {
   private isWater(x: number, z: number): boolean {
     const t = this.map.get(x, z)?.terrain;
     return t === Terrain.Water || t === Terrain.DeepWater;
-  }
-
-  private createWindBatch(
-    name: string,
-    factory: () => Mesh,
-    color: Color3,
-    matrices: number[],
-    wind: WindOpts,
-  ): void {
-    if (matrices.length === 0) return;
-    const mesh = factory();
-    const mat = createWindMaterial(`${name}-wind-mat`, this.scene, {
-      color,
-      swayAmp: wind.swayAmp,
-      swayFreq: wind.swayFreq,
-      baseY: wind.baseY,
-      doubleSided: wind.doubleSided,
-      fogDensity: wind.fogDensity,
-      fowTexture: this.fowTexture,
-      mapWidth: this.map.width,
-      mapHeight: this.map.height,
-    });
-    mesh.material = mat;
-    mesh.isPickable = false;
-    mesh.alwaysSelectAsActiveMesh = true;
-    mesh.doNotSyncBoundingInfo = true;
-    mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
-    mesh.freezeWorldMatrix();
-    this.windMats.push(mat);
-    this.namedWindMats.set(name, mat);
-    this.meshes.push(mesh);
   }
 
   private createCutoutBatch(
@@ -506,40 +427,8 @@ export class EnvironmentRenderer {
     for (const mat of this.windMats) {
       mat.setColor3('uFogColor', fogCol);
     }
-    this.namedWindMats.get('pine-canopy')?.setColor3('uBaseColor', new Color3(...theme.pineColor));
-    this.namedWindMats.get('pine-canopy')?.setFloat('uFogDensity', theme.fogDensity);
-    this.namedWindMats.get('oak-crown')?.setColor3('uBaseColor', new Color3(...theme.oakColor));
-    this.namedWindMats.get('oak-crown')?.setFloat('uFogDensity', theme.fogDensity);
-    this.namedWindMats.get('meadow-bush')?.setColor3('uBaseColor', new Color3(...theme.bushColor));
     this.namedWindMats.get('grass-tuft')?.setColor3('uBaseColor', new Color3(...theme.grassColor));
     this.namedWindMats.get('woodland-fern')?.setColor3('uBaseColor', new Color3(...theme.bushColor));
-  }
-
-  private createBatch(
-    name: string,
-    factory: () => Mesh,
-    color: Color3,
-    matrices: number[],
-    doubleSided = false,
-    fogEnabled = true,
-  ): void {
-    if (matrices.length === 0) return;
-    const mesh = factory();
-    const mat = new StandardMaterial(`${name}-mat`, this.scene);
-    mat.diffuseColor = color;
-    mat.specularColor = Color3.Black();
-    mat.maxSimultaneousLights = 1;
-    mat.fogEnabled = fogEnabled;
-    if (doubleSided) mat.backFaceCulling = false;
-    attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
-    if (!this.fowTexture) mat.freeze();
-    mesh.material = mat;
-    mesh.isPickable = false;
-    mesh.alwaysSelectAsActiveMesh = true;
-    mesh.doNotSyncBoundingInfo = true;
-    mesh.thinInstanceSetBuffer('matrix', new Float32Array(matrices), 16, true);
-    mesh.freezeWorldMatrix();
-    this.meshes.push(mesh);
   }
 
   rebuild(): void {
