@@ -54,10 +54,28 @@ interface FloatingLabel {
 
 const SMOKING_BUILDINGS = new Set<BuildingType>([
   BuildingType.Bakery,
+  BuildingType.Smelter,
   BuildingType.IronSmelter,
   BuildingType.GoldSmelter,
   BuildingType.Weaponsmith,
   BuildingType.Toolsmith,
+  BuildingType.WeaponFoundry,
+  BuildingType.MeadMaker,
+  BuildingType.Distillery,
+  BuildingType.PowderMill,
+  BuildingType.OilPress,
+  BuildingType.Butcher,
+  BuildingType.Slaughterhouse,
+]);
+
+const FORGE_SPARK_BUILDINGS = new Set<BuildingType>([
+  BuildingType.Smelter,
+  BuildingType.IronSmelter,
+  BuildingType.GoldSmelter,
+  BuildingType.Weaponsmith,
+  BuildingType.Toolsmith,
+  BuildingType.WeaponFoundry,
+  BuildingType.PowderMill,
 ]);
 
 export class EffectsRenderer {
@@ -200,8 +218,15 @@ export class EffectsRenderer {
       this.smokeTimer = 0;
       for (const b of buildings) {
         if (b.hp <= 0 || b.constructionProgress < 1 || !b.isActive) continue;
-        if (!SMOKING_BUILDINGS.has(b.kind)) continue;
-        this.spawnSmoke(b.x, b.y);
+        if (SMOKING_BUILDINGS.has(b.kind)) {
+          this.spawnSmoke(b.x, b.y);
+        }
+        if (FORGE_SPARK_BUILDINGS.has(b.kind)) {
+          this.spawnForgeSparks(b.x, b.y);
+        }
+        if (b.kind === BuildingType.Sawmill) {
+          this.spawnWorkChips(b.x + 0.95, b.y + 0.15, 'wood');
+        }
       }
     }
 
@@ -290,6 +315,77 @@ export class EffectsRenderer {
       c.mesh.rotation.x += dt * 9;
       c.mesh.rotation.z += dt * 7;
     }
+    // 7. Update newly planted saplings popping up from the soil
+    for (let i = this.saplings.length - 1; i >= 0; i--) {
+      const sp = this.saplings[i];
+      sp.age += dt;
+      if (sp.age >= sp.maxAge) {
+        sp.mesh.dispose();
+        sp.mat.dispose();
+        this.saplings.splice(i, 1);
+        continue;
+      }
+      const grow = Math.min(1, sp.age / 0.8);
+      const ease = 1 - (1 - grow) * (1 - grow);
+      sp.mesh.scaling.set(ease, ease, ease);
+      if (sp.age > sp.maxAge - 1.0) {
+        sp.mat.alpha = Math.max(0, sp.maxAge - sp.age);
+      }
+    }
+  }
+
+  private saplings: Array<{
+    mesh: Mesh;
+    mat: StandardMaterial;
+    age: number;
+    maxAge: number;
+  }> = [];
+
+  /** Spawn a rising burst of glowing orange forge embers above active Smelters & Smiths. */
+  spawnForgeSparks(bx: number, bz: number): void {
+    if (this.chips.length >= 42) return;
+    const wy = this.map.getHeightAt(bx, bz);
+    for (let i = 0; i < 3; i++) {
+      const m = MeshBuilder.CreateBox(`spark-${Date.now()}-${i}`, { size: 0.06 }, this.scene);
+      m.position.set(bx + 0.35 + (Math.random() - 0.5) * 0.25, wy + 1.9, bz - 0.15 + (Math.random() - 0.5) * 0.25);
+      m.isPickable = false;
+      const mat = new StandardMaterial(`spark-mat-${Date.now()}-${i}`, this.scene);
+      mat.diffuseColor = new Color3(1.0, 0.68, 0.15);
+      mat.emissiveColor = new Color3(1.0, 0.55, 0.10);
+      mat.disableLighting = true;
+      m.material = mat;
+
+      this.chips.push({
+        mesh: m,
+        mat,
+        vx: (Math.random() - 0.5) * 0.7,
+        vy: 1.9 + Math.random() * 1.3,
+        vz: (Math.random() - 0.5) * 0.7,
+        age: 0,
+        maxAge: 0.65,
+      });
+    }
+  }
+
+  /** Spawn a fresh young pine sapling popping up from the earth when a Forester plants. */
+  spawnPlantedSapling(x: number, z: number): void {
+    if (this.saplings.length >= 16) return;
+    const wy = this.map.getHeightAt(x, z);
+    const mat = new StandardMaterial(`sapling-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(0.24, 0.62, 0.22);
+    mat.specularColor = Color3.Black();
+
+    const cone = MeshBuilder.CreateCylinder(
+      `sapling-${Date.now()}`,
+      { diameterTop: 0.04, diameterBottom: 0.42, height: 0.72, tessellation: 5 },
+      this.scene,
+    );
+    cone.position.set(x, wy + 0.36, z);
+    cone.scaling.set(0.05, 0.05, 0.05);
+    cone.material = mat;
+    cone.isPickable = false;
+
+    this.saplings.push({ mesh: cone, mat, age: 0, maxAge: 8.0 });
   }
 
   private fallingTrees: Array<{
@@ -448,12 +544,14 @@ export class EffectsRenderer {
       ft.canopyMat.dispose();
     }
     for (const c of this.chips) { c.mesh.dispose(); c.mat.dispose(); }
+    for (const sp of this.saplings) { sp.mesh.dispose(); sp.mat.dispose(); }
     this.pulses = [];
     this.arrows = [];
     this.puffs = [];
     this.labels = [];
     this.fallingTrees = [];
     this.chips = [];
+    this.saplings = [];
     this.arrowMat.dispose();
   }
 }

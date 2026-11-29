@@ -21,6 +21,7 @@ import { BuildingData } from '../game/Economy';
 import { buildProceduralBuilding, buildScaffoldingMesh } from './AssetRegistry';
 import { GlbAssetCache, resolveBuildingGlbUrl } from './GlbAssetCache';
 import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
+import { attachBuildingAnimation, updateBuildingAnimation, BuildingAnimRig } from './BuildingAnimations';
 
 interface RenderedBuilding {
   node: TransformNode;
@@ -29,6 +30,7 @@ interface RenderedBuilding {
   windowGlow: TransformNode | null;
   doorPanel: Mesh | null;
   doorSpill: Mesh | null;
+  animRig: BuildingAnimRig | null;
 }
 
 export class BuildingRenderer {
@@ -59,6 +61,23 @@ export class BuildingRenderer {
         existing.node.dispose();
         this.spawnVisual(b, true, 4);
       }
+    }
+  }
+
+  /** Advance 60 FPS animated 3D building mechanisms (mill sails, furnace glow, saws, wheels, banners). */
+  update(dt: number, timeSec: number, buildings: BuildingData[]): void {
+    for (const b of buildings) {
+      if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
+      const entry = this.entries.get(b.index);
+      if (!entry?.animRig || !entry.node.isEnabled()) continue;
+      updateBuildingAnimation(
+        entry.animRig,
+        dt,
+        timeSec,
+        b.isActive,
+        Boolean(b.workerInside),
+        b.index * 1.7,
+      );
     }
   }
 
@@ -138,6 +157,7 @@ export class BuildingRenderer {
     let windowGlow: TransformNode | null = null;
     let doorPanel: Mesh | null = null;
     let doorSpill: Mesh | null = null;
+    let animRig: BuildingAnimRig | null = null;
 
     if (isComplete) {
       const shadow = MeshBuilder.CreateDisc(`${prefix}-shadow`, { radius: 1.55, tessellation: 12 }, this.scene);
@@ -191,6 +211,8 @@ export class BuildingRenderer {
       doorSpill.isPickable = false;
       doorSpill.isVisible = false;
       doorSpill.parent = node;
+
+      animRig = attachBuildingAnimation(b.kind, owner, node, prefix, this.scene);
     }
 
     const visibleToPlayer =
@@ -204,6 +226,7 @@ export class BuildingRenderer {
       windowGlow,
       doorPanel,
       doorSpill,
+      animRig,
     });
   }
 

@@ -344,12 +344,15 @@ export class GameController {
     for (const ev of this.gameLoop.workerAI.drainVisualEvents()) {
       if (ev.type === 'tree_fall') {
         this.effectsRenderer.spawnFallingTree(ev.x, ev.y);
+      } else if (ev.type === 'tree_plant') {
+        this.effectsRenderer.spawnPlantedSapling(ev.x, ev.y);
       } else if (ev.type === 'work_chips') {
         this.effectsRenderer.spawnWorkChips(ev.x, ev.y, ev.kind);
       }
     }
     this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
+    this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,

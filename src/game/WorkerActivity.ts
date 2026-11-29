@@ -23,7 +23,7 @@ import { BuildingType, ResourceType } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
 
 export interface WorkerVisualEvent {
-  type: 'tree_fall' | 'work_chips';
+  type: 'tree_fall' | 'tree_plant' | 'work_chips';
   x: number;
   y: number;
   kind?: 'wood' | 'stone' | 'grain';
@@ -31,12 +31,13 @@ export interface WorkerVisualEvent {
 
 interface FieldJobSpec {
   tool: 'axe' | 'pickaxe' | 'scythe' | 'rod';
-  resource: ResourceType;
+  resource: ResourceType | null;
   targetTerrain: Terrain;
   chipKind: 'wood' | 'stone' | 'grain';
   searchRadius: number;
   insideTicks: number;
   workTicks: number;
+  plantsTree?: boolean;
 }
 
 const FIELD_JOBS: Partial<Record<BuildingType, FieldJobSpec>> = {
@@ -48,6 +49,16 @@ const FIELD_JOBS: Partial<Record<BuildingType, FieldJobSpec>> = {
     searchRadius: 12,
     insideTicks: 22,
     workTicks: 28,
+  },
+  [BuildingType.Forester]: {
+    tool: 'axe',
+    resource: null,
+    targetTerrain: Terrain.Grass,
+    chipKind: 'wood',
+    searchRadius: 10,
+    insideTicks: 24,
+    workTicks: 18,
+    plantsTree: true,
   },
   [BuildingType.Stonecutter]: {
     tool: 'pickaxe',
@@ -76,6 +87,33 @@ const FIELD_JOBS: Partial<Record<BuildingType, FieldJobSpec>> = {
     insideTicks: 20,
     workTicks: 24,
   },
+  [BuildingType.Vineyard]: {
+    tool: 'scythe',
+    resource: ResourceType.Wine,
+    targetTerrain: Terrain.Grass,
+    chipKind: 'grain',
+    searchRadius: 6,
+    insideTicks: 22,
+    workTicks: 22,
+  },
+  [BuildingType.AgaveFarm]: {
+    tool: 'scythe',
+    resource: ResourceType.Grain,
+    targetTerrain: Terrain.Grass,
+    chipKind: 'grain',
+    searchRadius: 6,
+    insideTicks: 22,
+    workTicks: 22,
+  },
+  [BuildingType.MushroomFarm]: {
+    tool: 'scythe',
+    resource: ResourceType.Grain,
+    targetTerrain: Terrain.Grass,
+    chipKind: 'grain',
+    searchRadius: 6,
+    insideTicks: 22,
+    workTicks: 22,
+  },
   [BuildingType.Fisherman]: {
     tool: 'rod',
     resource: ResourceType.Fish,
@@ -84,6 +122,15 @@ const FIELD_JOBS: Partial<Record<BuildingType, FieldJobSpec>> = {
     searchRadius: 10,
     insideTicks: 20,
     workTicks: 26,
+  },
+  [BuildingType.Waterworks]: {
+    tool: 'rod',
+    resource: ResourceType.Water,
+    targetTerrain: Terrain.Water,
+    chipKind: 'grain',
+    searchRadius: 10,
+    insideTicks: 20,
+    workTicks: 20,
   },
 };
 
@@ -160,15 +207,45 @@ export function tickWorkerActivity(
   const doorX = building.x;
   const doorY = Math.min(map.height - 2, building.y + 1.25);
 
-  // ── Non-field indoor craft buildings (Sawmill, Bakery, Smelter, etc.) ──
+  // ── Non-field indoor craft buildings (Sawmill, Mill, Bakery, Smelters, Smiths, etc.) ──
   if (!job) {
     const dist = Math.hypot(unit.x - building.x, unit.y - building.y);
+    if (unit.workPhase === 'depositing') {
+      // Brief step-out to front doorway to place finished goods, then re-enter
+      unit.isInsideBuilding = false;
+      building.workerInside = false;
+      unit.x = doorX;
+      unit.y = doorY;
+      unit.state = UnitState.Working;
+      if (unit.workTimer > 0) {
+        unit.workTimer--;
+        return true;
+      }
+      unit.isInsideBuilding = true;
+      building.workerInside = true;
+      building.doorOpenTimer = 8;
+      unit.workPhase = 'inside';
+      return true;
+    }
+
     if (dist <= 1.85) {
       unit.isInsideBuilding = true;
       unit.workPhase = 'inside';
       unit.workTool = null;
       unit.state = UnitState.Working;
       building.workerInside = true;
+
+      // Whenever an indoor workshop just finished a production cycle, briefly step out the door!
+      if (building.isActive && building.productionCounter === 1) {
+        unit.isInsideBuilding = false;
+        building.workerInside = false;
+        building.doorOpenTimer = 10;
+        unit.workPhase = 'depositing';
+        unit.workTimer = 9;
+        unit.workTool = 'hammer';
+        unit.x = doorX;
+        unit.y = doorY;
+      }
     } else {
       unit.isInsideBuilding = false;
       building.workerInside = false;
@@ -311,13 +388,15 @@ export function tickWorkerActivity(
       return true;
     }
 
-    // Done chopping! Trigger falling tree for Woodcutter, pick up 3D resource!
+    // Done chopping / planting! Trigger falling tree or planted sapling, then pick up 3D resource
     if (building.kind === BuildingType.Woodcutter) {
       events.push({ type: 'tree_fall', x: tx, y: ty });
+    } else if (job.plantsTree) {
+      events.push({ type: 'tree_plant', x: tx, y: ty });
     }
 
     unit.workTool = null;
-    unit.carrying = { resource: job.resource, amount: 1 };
+    unit.carrying = job.resource !== null ? { resource: job.resource, amount: 1 } : null;
     unit.workPhase = 'returning';
 
     const path = Pathfinder.findPath(
