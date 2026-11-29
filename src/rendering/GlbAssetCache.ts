@@ -136,6 +136,8 @@ export function resolveUnitGlbUrl(kind: UnitKind, nation: PlayableNation = 'roma
       return REQUIRED_ASSETS.specialists.thief;
     case UnitKind.Gardener:
       return REQUIRED_ASSETS.specialists.gardener;
+    case UnitKind.Shaman:
+      return REQUIRED_ASSETS.models.dark.units.bowman;
     default:
       return u.settler;
   }

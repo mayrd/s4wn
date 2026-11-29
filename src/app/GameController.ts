@@ -127,6 +127,7 @@ export class GameController {
   private playbackReplay: ReplayLog | null = null;
   private minimapRgba: Uint8ClampedArray | null = null;
   private lastMinimapTick = -100;
+  private lastBlightVersion = -1;
   private workAreaFlag: TransformNode | null = null;
   private weatherRenderer!: WeatherRenderer;
   private dayDuskCycle = false;
@@ -342,6 +343,18 @@ export class GameController {
             this.effectsRenderer.spawnArrow(u.x, u.y, u.projectileTargetX, u.projectileTargetY);
           }
         }
+      }
+      if (this.gameLoop.darkBlight.version !== this.lastBlightVersion) {
+        this.lastBlightVersion = this.gameLoop.darkBlight.version;
+        this.terrainRenderer.updateBlight(this.gameLoop.darkBlight.getBlightData());
+        for (const ev of this.gameLoop.darkBlight.consumePurifications()) {
+          this.effectsRenderer.spawnPurifySparkle(ev.x, ev.y);
+          soundManager.play('build', 0.25);
+        }
+        for (const ev of this.gameLoop.darkBlight.recentSpreads) {
+          this.effectsRenderer.spawnBlightPuff(ev.x, ev.y);
+        }
+        this.gameLoop.darkBlight.recentSpreads = [];
       }
       this.territoryRenderer.refresh();
       this.fogRenderer.refresh();

@@ -92,6 +92,15 @@ const UNIT_STATS: Record<UnitKind, UnitStats> = {
     canWork: true,
     canFight: false,
   },
+  [UnitKind.Shaman]: {
+    maxHp: 115,
+    speed: 0.85,
+    attackDamage: 16,
+    attackRange: 4,
+    attackInterval: 55,
+    canWork: false,
+    canFight: true,
+  },
 };
 
 export class Unit {

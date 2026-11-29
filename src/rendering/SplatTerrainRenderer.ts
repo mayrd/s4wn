@@ -205,6 +205,14 @@ void main() {
   float shoreWet = smoothstep(0.42, 0.04, vWorldPos.y) * (1.0 - wB.g * 0.5);
   col = mix(col, col * vec3(0.68, 0.65, 0.58), shoreWet * 0.58);
 
+  // Dark Tribe Blight (splatB.a): scorched obsidian soil with eerie violet fissures
+  float blight = wB.a;
+  if (blight > 0.02) {
+    float vein = smoothstep(0.14, 0.21, edgeNoise);
+    vec3 darkSoil = mix(vec3(0.11, 0.08, 0.15), vec3(0.30, 0.14, 0.42), vein * 0.65);
+    col = mix(col, darkSoil, clamp(blight * 0.92, 0.0, 0.92));
+  }
+
   // Directional sun + warm Mediterranean sky hemisphere + subtle valley AO & ridge warmth
   vec3 sDir = normalize(sunDir);
   float ndl = max(dot(bump, sDir), 0.0);
@@ -372,6 +380,18 @@ export class SplatTerrainRenderer {
     this.material?.setVector3('uCliffTint', new Vector3(theme.cliffTint[0], theme.cliffTint[1], theme.cliffTint[2]));
   }
 
+  private splatBData: Uint8Array | null = null;
+
+  /** Update splatB alpha channel in-place with live Dark Tribe Blight intensity (0..255). */
+  updateBlight(blightData: Uint8Array): void {
+    if (!this.splatBData || this.splatTextures.length < 2) return;
+    const count = Math.min(blightData.length, this.splatBData.length / 4);
+    for (let i = 0; i < count; i++) {
+      this.splatBData[i * 4 + 3] = blightData[i];
+    }
+    this.splatTextures[1].update(this.splatBData);
+  }
+
   private createSplatTextures(): [RawTexture, RawTexture] {
     const w = this.map.width;
     const h = this.map.height;
@@ -404,6 +424,7 @@ export class SplatTerrainRenderer {
       }
     }
 
+    this.splatBData = dataB;
     const splatA = RawTexture.CreateRGBATexture(dataA, w, h, this.scene, false, false, Texture.BILINEAR_SAMPLINGMODE, Engine.TEXTURETYPE_UNSIGNED_BYTE);
     const splatB = RawTexture.CreateRGBATexture(dataB, w, h, this.scene, false, false, Texture.BILINEAR_SAMPLINGMODE, Engine.TEXTURETYPE_UNSIGNED_BYTE);
     splatA.wrapU = Texture.CLAMP_ADDRESSMODE;

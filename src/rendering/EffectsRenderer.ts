@@ -114,6 +114,42 @@ export class EffectsRenderer {
     this.pulses.push({ mesh, mat, age: 0, maxAge: 0.65 });
   }
 
+  /** Emerald/gold expanding ring + sparkle when a Gardener purifies Dark Land. */
+  spawnPurifySparkle(x: number, z: number): void {
+    const mesh = MeshBuilder.CreateTorus(
+      `purify-ring-${Date.now()}`,
+      { diameter: 1.2, thickness: 0.1, tessellation: 18 },
+      this.scene,
+    );
+    mesh.position.set(x, this.map.getHeightAt(x, z) + 0.18, z);
+    mesh.isPickable = false;
+    const mat = new StandardMaterial(`purify-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(0.28, 0.96, 0.56);
+    mat.emissiveColor = new Color3(0.22, 0.85, 0.45);
+    mat.disableLighting = true;
+    mat.alpha = 0.92;
+    mesh.material = mat;
+    this.pulses.push({ mesh, mat, age: 0, maxAge: 0.9 });
+  }
+
+  /** Eerie violet spore puff when Dark Tribe Blight corrupts a new tile. */
+  spawnBlightPuff(x: number, z: number): void {
+    const mesh = MeshBuilder.CreateSphere(
+      `blight-puff-${Date.now()}`,
+      { diameter: 0.45, segments: 6 },
+      this.scene,
+    );
+    mesh.position.set(x, this.map.getHeightAt(x, z) + 0.25, z);
+    mesh.isPickable = false;
+    const mat = new StandardMaterial(`blight-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(0.35, 0.14, 0.52);
+    mat.emissiveColor = new Color3(0.28, 0.1, 0.45);
+    mat.disableLighting = true;
+    mat.alpha = 0.72;
+    mesh.material = mat;
+    this.puffs.push({ mesh, mat, age: 0, maxAge: 1.4, driftX: 0.15, driftZ: -0.1 });
+  }
+
   /** Spawn a flying parabolic arrow bolt from (fromX, fromZ) to (toX, toZ). */
   spawnArrow(fromX: number, fromZ: number, toX: number, toZ: number): void {
     const mesh = MeshBuilder.CreateBox('arrow-bolt', { width: 0.08, height: 0.08, depth: 0.45 }, this.scene);

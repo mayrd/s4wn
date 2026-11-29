@@ -78,22 +78,34 @@ export class EnemyAI {
     ) {
       const castle = enemyBuildings.find(b => b.kind === BuildingType.Castle);
       if (castle) {
-        const hasMountain = this.hasMountainNearby(castle.x, castle.y, 12);
-        const nextKind = pickNextAIBuilding(enemyBuildings, hasMountain);
+        const hasDarkTemple = enemyBuildings.some(b => b.kind === BuildingType.DarkTemple);
+        const hasMushroom = enemyBuildings.some(b => b.kind === BuildingType.MushroomFarm);
+        let nextKind: BuildingType | null = null;
+        if (enemyBuildings.length >= 3 && !hasMushroom) {
+          nextKind = BuildingType.MushroomFarm;
+        } else if (enemyBuildings.length >= 4 && !hasDarkTemple) {
+          nextKind = BuildingType.DarkTemple;
+        } else {
+          const hasMountain = this.hasMountainNearby(castle.x, castle.y, 12);
+          nextKind = pickNextAIBuilding(enemyBuildings, hasMountain);
+        }
         if (nextKind !== null) {
           this.expandSettlement(castle, nextKind);
         }
       }
     }
 
-    // 4. Mixed unit reinforcement (faster when Enemy has a Barracks)
+    // 4. Mixed unit reinforcement (faster when Enemy has a Barracks; includes Dark Shamans)
     const hasBarracks = enemyBuildings.some(b => b.kind === BuildingType.Barracks);
     const reinforceEvery = hasBarracks ? 260 : EnemyAI.REINFORCE_INTERVAL;
     if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < EnemyAI.MAX_GARRISON) {
       const spawnFrom = enemyBuildings.find(b => b.kind === BuildingType.Barracks)
+        ?? enemyBuildings.find(b => b.kind === BuildingType.DarkTemple)
         ?? enemyBuildings.find(b => b.kind === BuildingType.Castle);
       if (spawnFrom) {
-        const kind = this.recruitToggle % 3 === 2 ? UnitKind.Bowman : UnitKind.Swordsman;
+        const mod = this.recruitToggle % 4;
+        const kind =
+          mod === 3 ? UnitKind.Shaman : mod === 2 ? UnitKind.Bowman : UnitKind.Swordsman;
         this.recruitToggle++;
         const u = this.unitManager.spawnUnit(kind, spawnFrom.x - 2, spawnFrom.y - 2);
         u.ownerId = EnemyAI.ENEMY_OWNER;
