@@ -3,9 +3,17 @@
  *
  * Loaded lazily ONLY when ?explorer=1 is present in the URL.
  * Completely independent of GameController and the main game UI.
+ *
+ * Features:
+ * - All 5 nations' buildings (including _v2 variations) & units, 3 specialists,
+ *   19 3D resources, 11 sculpted Anno-1800 nature GLBs, and world props.
+ * - Full EN / DE / FR / ES translation inspector card + sidebar locale toggle.
+ * - True Settlers-IV Production Animation Diorama for buildings (e.g., Woodcutter
+ *   exits lit hut through opening door, walks to pine tree, chops it down, carries
+ *   3D wood back, stacks it outside, and enters the hut again).
  */
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   Engine,
   Scene,
@@ -16,6 +24,7 @@ import {
   Color3,
   Color4,
   SceneLoader,
+  Mesh,
   MeshBuilder,
   StandardMaterial,
   PBRMaterial,
@@ -37,33 +46,14 @@ import {
   versionedAssetUrl,
 } from '../app/AssetManifest';
 import { PROCEDURAL_MODEL_CATALOG, ProceduralModelEntry } from './ProceduralPropsCatalog';
-import { BuildingType } from '../economy/types';
 import {
-  BuildingAnimRig,
-  attachBuildingAnimation,
-  updateBuildingAnimation,
-} from '../rendering/BuildingAnimations';
+  getExplorerTranslations,
+  resolveExplorerBuildingType,
+  resolveExplorerNation,
+} from './ExplorerTranslations';
+import { ProductionDemoRig } from './ProductionDemoRig';
 import { useTranslation } from '../i18n/i18n';
-
-function resolveExplorerBuildingType(id: string): BuildingType | null {
-  const key = id.toLowerCase();
-  if (key.includes('castle')) return BuildingType.Castle;
-  if (key.includes('guard_tower')) return BuildingType.GuardTower;
-  if (key.includes('barracks')) return BuildingType.Barracks;
-  if (key.includes('woodcutter')) return BuildingType.Woodcutter;
-  if (key.includes('sawmill')) return BuildingType.Sawmill;
-  if (key.includes('farm')) return BuildingType.Farm;
-  if (key.includes('mill') && !key.includes('sawmill')) return BuildingType.Mill;
-  if (key.includes('bakery')) return BuildingType.Bakery;
-  if (key.includes('mine')) return BuildingType.CoalMine;
-  if (key.includes('smelter')) return BuildingType.IronSmelter;
-  if (key.includes('weaponsmith')) return BuildingType.Weaponsmith;
-  if (key.includes('apiary')) return BuildingType.Apiary;
-  if (key.includes('mead_maker') || key.includes('distillery') || key.includes('oil_press')) return BuildingType.MeadMaker;
-  if (key.includes('storage')) return BuildingType.StorageYard;
-  if (key.includes('residence')) return BuildingType.SmallResidence;
-  return null;
-}
+import { Locale } from '../i18n/types';
 
 interface ModelStats {
   meshes: number;
@@ -124,8 +114,15 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
   })),
 ];
 
+const LOCALE_BADGES: Array<{ code: Locale; flag: string; label: string }> = [
+  { code: 'en', flag: '🇬🇧', label: 'EN' },
+  { code: 'de', flag: '🇩🇪', label: 'DE' },
+  { code: 'fr', flag: '🇫🇷', label: 'FR' },
+  { code: 'es', flag: '🇪🇸', label: 'ES' },
+];
+
 export function AssetExplorerApp() {
-  const { t } = useTranslation();
+  const { locale, setLocale } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [filter, setFilter] = useState<ExplorerFilter>('all');
   const [selected, setSelected] = useState<ExplorerItem>(ALL_EXPLORER_ITEMS[0]);
@@ -133,16 +130,25 @@ export function AssetExplorerApp() {
   const [enemyTint, setEnemyTint] = useState(false);
   const [animated, setAnimated] = useState(true);
   const [stats, setStats] = useState<ModelStats>({ meshes: 0, vertices: 0, status: 'Loading...' });
+  const [demoPhase, setDemoPhase] = useState<string | null>(null);
 
   const filteredModels = filter === 'all'
     ? ALL_EXPLORER_ITEMS
     : ALL_EXPLORER_ITEMS.filter((m) => m.filterGroup === filter);
 
+  const selectedTranslations = useMemo(
+    () => getExplorerTranslations(selected.id, selected.label),
+    [selected],
+  );
+
   const sceneRef = useRef<Scene | null>(null);
+  const cameraRef = useRef<ArcRotateCamera | null>(null);
+  const pedestalRef = useRef<Mesh | null>(null);
+  const pedMatRef = useRef<StandardMaterial | null>(null);
   const animatedRef = useRef(true);
   animatedRef.current = animated;
   const loadedDisposablesRef = useRef<Array<{ dispose(): void }>>([]);
-  const buildingRigRef = useRef<BuildingAnimRig | null>(null);
+  const prodDemoRef = useRef<ProductionDemoRig | null>(null);
   const unitJointsRef = useRef<Record<string, TransformNode>>({});
 
   // Boot standalone Babylon.js turntable scene once
@@ -155,35 +161,47 @@ export function AssetExplorerApp() {
     scene.clearColor = new Color4(0.11, 0.13, 0.16, 1.0);
     sceneRef.current = scene;
 
-    const cam = new ArcRotateCamera('explorer-cam', Math.PI / 4, 1.05, 5.5, new Vector3(0, 1, 0), scene);
+    const cam = new ArcRotateCamera('explorer-cam', Math.PI * 0.36, 1.04, 6.2, new Vector3(0, 0.9, 0.2), scene);
     cam.attachControl(canvas, true);
     cam.lowerRadiusLimit = 1.5;
-    cam.upperRadiusLimit = 18;
+    cam.upperRadiusLimit = 20;
     cam.wheelPrecision = 20;
+    cameraRef.current = cam;
 
     const hemi = new HemisphericLight('exp-hemi', new Vector3(0, 1, 0), scene);
-    hemi.intensity = 0.85;
+    hemi.intensity = 0.88;
     const dir = new DirectionalLight('exp-dir', new Vector3(-0.5, -1, -0.4), scene);
-    dir.intensity = 0.9;
+    dir.intensity = 0.92;
 
-    const pedestal = MeshBuilder.CreateCylinder('pedestal', { diameter: 3.6, height: 0.12, tessellation: 32 }, scene);
+    const pedestal = MeshBuilder.CreateCylinder('pedestal', { diameter: 3.8, height: 0.12, tessellation: 40 }, scene);
     pedestal.position.y = -0.06;
     const pedMat = new StandardMaterial('pedestal-mat', scene);
     pedMat.diffuseColor = new Color3(0.24, 0.26, 0.30);
     pedMat.specularColor = Color3.Black();
     pedestal.material = pedMat;
+    pedestalRef.current = pedestal;
+    pedMatRef.current = pedMat;
 
     const onResize = () => engine.resize();
     window.addEventListener('resize', onResize);
 
     let elapsed = 0;
+    let lastPhaseReported = '';
     engine.runRenderLoop(() => {
       const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
       if (animatedRef.current) {
         elapsed += dt;
-        cam.alpha += 0.004;
-        if (buildingRigRef.current) {
-          updateBuildingAnimation(buildingRigRef.current, dt, elapsed, true, true, 0);
+        const demo = prodDemoRef.current;
+        if (demo) {
+          demo.update(dt, elapsed);
+          const nextPhase = demo.getPhaseText();
+          if (nextPhase !== lastPhaseReported) {
+            lastPhaseReported = nextPhase;
+            setDemoPhase(nextPhase);
+          }
+        } else {
+          // Non-building items gently rotate on turntable
+          cam.alpha += 0.004;
         }
         const joints = unitJointsRef.current;
         if (joints.leg_l && joints.leg_r) {
@@ -200,23 +218,50 @@ export function AssetExplorerApp() {
 
     return () => {
       window.removeEventListener('resize', onResize);
+      prodDemoRef.current?.dispose();
+      prodDemoRef.current = null;
       scene.dispose();
       engine.dispose();
       sceneRef.current = null;
+      cameraRef.current = null;
     };
   }, []);
 
-  // Load selected .glb or procedural 3D prop into turntable scene
+  // Load selected .glb or procedural 3D prop (and stage Production Diorama for buildings when animated)
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     let cancelled = false;
 
+    prodDemoRef.current?.dispose();
+    prodDemoRef.current = null;
     for (const d of loadedDisposablesRef.current) d.dispose();
     loadedDisposablesRef.current = [];
-    buildingRigRef.current = null;
     unitJointsRef.current = {};
+    setDemoPhase(null);
     setStats({ meshes: 0, vertices: 0, status: 'Loading...' });
+
+    const bType = selected.kind === 'glb' ? resolveExplorerBuildingType(selected.id) : null;
+    const isBuildingDemo = bType !== null && animated;
+
+    // Adjust turntable pedestal & camera framing for full production diorama vs solo model
+    if (pedestalRef.current && pedMatRef.current) {
+      if (isBuildingDemo) {
+        pedestalRef.current.scaling.set(1.95, 1, 1.95);
+        pedMatRef.current.diffuseColor.set(0.28, 0.44, 0.20);
+      } else {
+        pedestalRef.current.scaling.set(1, 1, 1);
+        pedMatRef.current.diffuseColor.set(0.24, 0.26, 0.30);
+      }
+    }
+    if (cameraRef.current) {
+      cameraRef.current.radius = isBuildingDemo ? 7.6 : 5.4;
+      cameraRef.current.setTarget(isBuildingDemo ? new Vector3(0.35, 0.85, 0.35) : new Vector3(0, 0.9, 0));
+      if (isBuildingDemo) {
+        cameraRef.current.alpha = Math.PI * 0.42;
+        cameraRef.current.beta = 1.02;
+      }
+    }
 
     if (selected.kind === 'procedural') {
       const built = selected.entry.build(scene);
@@ -245,18 +290,31 @@ export function AssetExplorerApp() {
           return;
         }
         container.addAllToScene();
-        const disposables: Array<{ dispose(): void }> = [...container.meshes];
-
-        // Attach live production animation rig for buildings when animated mode is active
-        const bType = resolveExplorerBuildingType(selected.id);
-        if (bType !== null) {
-          const animRoot = new TransformNode('explorer-anim-root', scene);
-          const rig = attachBuildingAnimation(bType, 1, animRoot, 'exp-anim', scene);
-          buildingRigRef.current = rig;
-          disposables.push(animRoot);
+        const modelRoot = new TransformNode('explorer-model-root', scene);
+        for (const rn of container.rootNodes) {
+          rn.parent = modelRoot;
+        }
+        if (isBuildingDemo) {
+          modelRoot.position.set(-0.65, 0, -0.25);
         }
 
-        // Collect articulated unit joints for walk/work animation preview
+        const disposables: Array<{ dispose(): void }> = [modelRoot, ...container.meshes, ...container.transformNodes];
+
+        // Stage full live Settlers-IV Production Cycle Diorama for buildings when Animated mode is ON
+        if (isBuildingDemo && bType !== null) {
+          const nation = resolveExplorerNation(selected.id);
+          const demo = new ProductionDemoRig(
+            scene,
+            bType,
+            nation,
+            modelRoot,
+            [...container.transformNodes, ...container.meshes],
+          );
+          prodDemoRef.current = demo;
+          setDemoPhase(demo.getPhaseText());
+        }
+
+        // Collect articulated unit joints for solo unit walk preview
         const joints: Record<string, TransformNode> = {};
         for (const n of [...container.transformNodes, ...container.meshes]) {
           const lower = n.name.toLowerCase();
@@ -293,16 +351,33 @@ export function AssetExplorerApp() {
     return () => {
       cancelled = true;
     };
-  }, [selected, wireframe, enemyTint]);
+  }, [selected, wireframe, enemyTint, animated]);
 
   return (
     <div style={{ display: 'flex', width: '100vw', height: '100vh', background: '#12161b', color: '#f4ead5', pointerEvents: 'auto' }} data-testid="asset-explorer">
-      <aside style={{ width: '280px', borderRight: '1px solid #b88b4a', padding: '14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <aside style={{ width: '300px', borderRight: '1px solid #b88b4a', padding: '14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <strong style={{ fontFamily: 'Georgia, serif', color: '#e6b85c' }}>Asset Explorer</strong>
           <a href="/" style={{ color: '#c2b294', fontSize: '0.8rem' }}>← Game</a>
         </div>
-        <div style={{ fontSize: '0.75rem', color: '#c2b294' }}>{filteredModels.length} 3D models</div>
+
+        {/* Language switcher for browsing sidebar labels */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
+          <span style={{ fontSize: '0.75rem', color: '#c2b294' }}>{filteredModels.length} 3D models</span>
+          <div style={{ display: 'flex', gap: '3px' }}>
+            {LOCALE_BADGES.map((loc) => (
+              <button
+                key={loc.code}
+                class={`btn btn-sm ${locale === loc.code ? 'btn-active' : ''}`}
+                style={{ padding: '2px 6px', fontSize: '0.7rem' }}
+                onClick={() => setLocale(loc.code)}
+                title={loc.label}
+              >
+                {loc.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
           <button class={`btn btn-sm ${filter === 'all' ? 'btn-active' : ''}`} onClick={() => setFilter('all')}>
@@ -327,7 +402,7 @@ export function AssetExplorerApp() {
             data-testid="btn-toggle-anim"
             onClick={() => setAnimated(!animated)}
           >
-            {animated ? t('explorer.animOn') : t('explorer.animOff')}
+            {animated ? '🎬 Production Demo' : '⏸ Still Model'}
           </button>
           <button class={`btn btn-sm ${wireframe ? 'btn-active' : ''}`} onClick={() => setWireframe(!wireframe)}>
             Wireframe
@@ -338,22 +413,80 @@ export function AssetExplorerApp() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
-          {filteredModels.map((item) => (
-            <button
-              key={item.id}
-              data-testid={`explorer-item-${item.id}`}
-              class={`build-item ${selected.id === item.id ? 'selected' : ''}`}
-              onClick={() => setSelected(item)}
-            >
-              <span class="build-name">{item.label}</span>
-              <span class="build-cost">{item.subtitle}</span>
-            </button>
-          ))}
+          {filteredModels.map((item) => {
+            const tr = getExplorerTranslations(item.id, item.label);
+            return (
+              <button
+                key={item.id}
+                data-testid={`explorer-item-${item.id}`}
+                class={`build-item ${selected.id === item.id ? 'selected' : ''}`}
+                onClick={() => setSelected(item)}
+              >
+                <span class="build-name">{locale === 'en' ? item.label : tr[locale]}</span>
+                <span class="build-cost">{item.subtitle}</span>
+              </button>
+            );
+          })}
         </div>
       </aside>
 
       <main style={{ flex: 1, position: 'relative' }}>
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+
+        {/* Multi-Language Translations Inspector Card (EN / DE / FR / ES) */}
+        <div
+          data-testid="explorer-translations"
+          style={{
+            position: 'absolute',
+            top: '14px',
+            right: '14px',
+            background: 'rgba(18,22,27,0.90)',
+            border: '1px solid #b88b4a',
+            borderRadius: '8px',
+            padding: '10px 14px',
+            fontSize: '0.82rem',
+            minWidth: '240px',
+            boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+          }}
+        >
+          <div style={{ color: '#e6b85c', fontWeight: 700, marginBottom: '6px', fontSize: '0.78rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+            🌍 Translations (EN / DE / FR / ES)
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', alignItems: 'center' }}>
+            {LOCALE_BADGES.map((loc) => (
+              <>
+                <span key={`${loc.code}-k`} style={{ color: locale === loc.code ? '#e6b85c' : '#9ca3af', fontWeight: 600 }}>
+                  {loc.flag} {loc.label}
+                </span>
+                <span key={`${loc.code}-v`} style={{ color: locale === loc.code ? '#fff8e7' : '#e2d9c5' }}>
+                  {selectedTranslations[loc.code]}
+                </span>
+              </>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Production Cycle Phase Badge (when demonstrating a building's production loop) */}
+        {demoPhase && (
+          <div
+            data-testid="explorer-phase"
+            style={{
+              position: 'absolute',
+              top: '14px',
+              left: '14px',
+              background: 'rgba(20,30,22,0.90)',
+              border: '1px solid #63b56c',
+              borderRadius: '8px',
+              padding: '8px 14px',
+              fontSize: '0.84rem',
+              color: '#d8f5d2',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
+            }}
+          >
+            🎬 <strong>Production Loop:</strong> {demoPhase}
+          </div>
+        )}
+
         <div style={{ position: 'absolute', bottom: '14px', left: '14px', background: 'rgba(18,22,27,0.88)', border: '1px solid #b88b4a', borderRadius: '6px', padding: '8px 12px', fontSize: '0.8rem', fontFamily: 'monospace' }} data-testid="explorer-stats">
           {selected.label} · {stats.status} · Meshes: {stats.meshes} · Verts: {stats.vertices}
         </div>
