@@ -14,6 +14,8 @@ describe('VisualThemes', () => {
       expect(t.label.length).toBeGreaterThan(0);
       expect(t.skyColor).toHaveLength(3);
       expect(t.terrainTint).toHaveLength(3);
+      expect(t.gritTint).toHaveLength(3);
+      expect(t.cliffTint).toHaveLength(3);
       expect(t.fogDensity).toBeGreaterThan(0);
     }
   });

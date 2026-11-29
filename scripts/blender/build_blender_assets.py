@@ -85,10 +85,40 @@ NATION_THEMES = {
 # ── Scene & Material Helpers ─────────────────────────────────────────
 
 _IMAGE_CACHE = {}
+_SOCKET_COUNTS = {}
 
 
 def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    _IMAGE_CACHE.clear()
+    _SOCKET_COUNTS.clear()
+
+
+def add_socket(name, loc, rot=(0, 0, 0)):
+    """Create a lightweight named Empty socket node preserved by glTF 2.0 export."""
+    empty = bpy.data.objects.new(name, None)
+    empty.empty_display_type = "PLAIN_AXES"
+    empty.empty_display_size = 0.2
+    empty.location = Vector(loc)
+    empty.rotation_euler = Euler(rot, "XYZ")
+    bpy.context.collection.objects.link(empty)
+    return empty
+
+
+def add_indexed_socket(prefix, loc, rot=(0, 0, 0)):
+    idx = _SOCKET_COUNTS.get(prefix, 0)
+    _SOCKET_COUNTS[prefix] = idx + 1
+    return add_socket(f"{prefix}_{idx}", loc, rot)
+
+
+def get_gltf_material_output_group():
+    """Return or create the standard Blender glTF 2.0 'glTF Material Output' group for Occlusion."""
+    name = "glTF Material Output"
+    if name in bpy.data.node_groups:
+        return bpy.data.node_groups[name]
+    group = bpy.data.node_groups.new(name=name, type="ShaderNodeTree")
+    group.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return group
 
 
 def load_image(path, colorspace="sRGB"):
@@ -133,6 +163,21 @@ def get_pbr_tex_mat(name, tex_key, roughness=0.82, metallic=0.0, normal_strength
         nmap.inputs["Strength"].default_value = normal_strength
         nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
         nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+    # Packed glTF 2.0 ORM texture (R=Occlusion, G=Roughness, B=Metallic)
+    orm_path = os.path.join(TEX_DIR, f"{tex_key}_orm.jpg")
+    if os.path.exists(orm_path):
+        otex = nt.nodes.new("ShaderNodeTexImage")
+        otex.image = load_image(orm_path, "Non-Color")
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        sep.mode = "RGB"
+        nt.links.new(otex.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+        gltf_out = nt.nodes.new("ShaderNodeGroup")
+        gltf_out.node_tree = get_gltf_material_output_group()
+        nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
 
     return mat
 
@@ -272,6 +317,25 @@ def add_box(name, size, loc, mat, rot=(0, 0, 0), bevel=0.03, uv_scale=0.55):
     return finish_mesh(mesh, name, mat, loc=loc, rot=rot, uv_scale=uv_scale)
 
 
+def add_foundation_skirt(w, d, mat, loc_xy=(0, 0), depth=0.46, uv_scale=0.55):
+    """
+    Extend a slightly flared retaining-wall stone foundation below Z=0 (Anno-style slope grounding)
+    so rigid level buildings never reveal floating corners on hillsides.
+    """
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        # Flare slightly wider at the buried base (1.05x) for grounded masonry silhouette
+        s = 1.00 if v.co.z > 0 else 1.05
+        v.co.x *= w * s
+        v.co.y *= d * s
+        v.co.z = 0.02 if v.co.z > 0 else -depth
+    mesh = bpy.data.meshes.new("foundation_skirt")
+    bm.to_mesh(mesh)
+    bm.free()
+    return finish_mesh(mesh, "foundation_skirt", mat, loc=(loc_xy[0], loc_xy[1], 0.0), uv_scale=uv_scale)
+
+
 def add_tapered_box(name, w, d, h, top_scale, loc, mat, bevel=0.03, uv_scale=0.55):
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
@@ -292,7 +356,11 @@ def add_tapered_box(name, w, d, h, top_scale, loc, mat, bevel=0.03, uv_scale=0.5
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
-    return finish_mesh(mesh, name, mat, loc=loc, uv_scale=uv_scale)
+    obj = finish_mesh(mesh, name, mat, loc=loc, uv_scale=uv_scale)
+    # Automatically attach underground foundation skirt to ground-level building bases
+    if abs(loc[2]) < 1e-4 and name in ("plinth", "pyr_0", "rock_mound"):
+        add_foundation_skirt(w, d, mat, loc_xy=(loc[0], loc[1]), depth=0.46, uv_scale=uv_scale)
+    return obj
 
 
 def add_cylinder(name, r1, r2, h, loc, mat, segs=12, rot=(0, 0, 0), uv_scale=0.55, smooth=True):
@@ -417,28 +485,31 @@ def add_gable_roof(name, w, d, roof_h, base_z, mat, trim_mat, loc_xy=(0, 0), ove
     finish_mesh(mesh, f"{name}_gable", gable_mat, loc=(cx, cy, base_z), rot=(0, 0, rot_z), uv_scale=0.55)
 
 
-def add_windows_and_door(prefix, w, d, base_z, wall_h, mats, loc_xy=(0, 0)):
+def add_windows_and_door(prefix, w, d, base_z, wall_h, mats, loc_xy=(0, 0), include_door=True):
     """Add recessed oak doorway with stone lintel, iron hinges, doorstep + shuttered mullioned windows with flower boxes."""
     cx, cy = loc_xy
     flower_red = get_color_mat("flower_red", (0.72, 0.08, 0.10, 1.0), roughness=0.75)
     flower_yel = get_color_mat("flower_yel", (0.85, 0.62, 0.05, 1.0), roughness=0.75)
     shutter_mat = mats["banner"]
 
-    # Front framed oak doorway (-Y face) + stone lintel + iron hinges + cobble doorstep
-    door_h = min(wall_h * 0.68, 0.95)
-    door_w = min(w * 0.28, 0.54)
     dy = cy - d * 0.5
-    add_box(f"{prefix}_door_frame", (door_w + 0.14, 0.12, door_h + 0.08), (cx, dy - 0.02, base_z + door_h * 0.5), mats["dark_wood"], bevel=0.015)
-    add_box(f"{prefix}_door_lintel", (door_w + 0.26, 0.16, 0.12), (cx, dy - 0.03, base_z + door_h + 0.08), mats["stone"], bevel=0.02)
-    add_box(f"{prefix}_door", (door_w, 0.08, door_h), (cx, dy - 0.04, base_z + door_h * 0.5), mats["door"], bevel=0.01)
-    # Forged iron strap hinges + brass ring handle
-    for hz in (base_z + door_h * 0.25, base_z + door_h * 0.72):
-        add_box(f"{prefix}_hinge_{hz:.2f}", (door_w * 0.45, 0.03, 0.04), (cx - door_w * 0.22, dy - 0.09, hz), mats["iron"])
-    add_sphere(f"{prefix}_knob", 0.035, (cx + door_w * 0.30, dy - 0.10, base_z + door_h * 0.46), mats["accent"], segs=8, rings=6)
-    # Cobble doorstep flagstone
-    add_box(f"{prefix}_step", (door_w + 0.32, 0.36, 0.09), (cx, dy - 0.18, max(0.05, base_z - 0.04)), mats["stone"], bevel=0.02)
+    if include_door:
+        # Front framed oak doorway (-Y face) + stone lintel + iron hinges + cobble doorstep
+        door_h = min(wall_h * 0.68, 0.95)
+        door_w = min(w * 0.28, 0.54)
+        add_box(f"{prefix}_door_frame", (door_w + 0.14, 0.12, door_h + 0.08), (cx, dy - 0.02, base_z + door_h * 0.5), mats["dark_wood"], bevel=0.015)
+        add_box(f"{prefix}_door_lintel", (door_w + 0.26, 0.16, 0.12), (cx, dy - 0.03, base_z + door_h + 0.08), mats["stone"], bevel=0.02)
+        add_box(f"{prefix}_door", (door_w, 0.08, door_h), (cx, dy - 0.04, base_z + door_h * 0.5), mats["door"], bevel=0.01)
+        # Forged iron strap hinges + brass ring handle
+        for hz in (base_z + door_h * 0.25, base_z + door_h * 0.72):
+            add_box(f"{prefix}_hinge_{hz:.2f}", (door_w * 0.45, 0.03, 0.04), (cx - door_w * 0.22, dy - 0.09, hz), mats["iron"])
+        add_sphere(f"{prefix}_knob", 0.035, (cx + door_w * 0.30, dy - 0.10, base_z + door_h * 0.46), mats["accent"], segs=8, rings=6)
+        # Cobble doorstep flagstone
+        add_box(f"{prefix}_step", (door_w + 0.32, 0.36, 0.09), (cx, dy - 0.18, max(0.05, base_z - 0.04)), mats["stone"], bevel=0.02)
+        if base_z < 0.85 and "socket_door" not in bpy.data.objects:
+            add_socket("socket_door", (cx, dy - 0.08, base_z + door_h * 0.5))
 
-    def build_window(tag, wx, wy, wz, along_y):
+    def build_window(tag, wx, wy, wz, along_y, facing):
         if along_y:
             add_box(f"{tag}_fr", (0.10, 0.46, 0.48), (wx, wy, wz), mats["dark_wood"], bevel=0)
             add_box(f"{tag}_gl", (0.12, 0.34, 0.36), (wx, wy, wz), mats["window"], bevel=0)
@@ -451,6 +522,7 @@ def add_windows_and_door(prefix, w, d, base_z, wall_h, mats, loc_xy=(0, 0)):
             add_sphere(f"{tag}_bl2", 0.048, (wx + (0.09 if wx > cx else -0.09), wy + 0.10, wz - 0.19), flower_yel, segs=5, rings=4)
             for sgn in (-1, 1):
                 add_box(f"{tag}_sh_{sgn}", (0.04, 0.17, 0.42), (wx + (0.05 if wx > cx else -0.05), wy + sgn * 0.31, wz), shutter_mat, bevel=0)
+            add_indexed_socket(f"socket_window_{facing}", (wx + (0.08 if facing == "right" else -0.08), wy, wz))
         else:
             add_box(f"{tag}_fr", (0.42, 0.10, 0.44), (wx, wy, wz), mats["dark_wood"], bevel=0)
             add_box(f"{tag}_gl", (0.30, 0.12, 0.32), (wx, wy, wz), mats["window"], bevel=0)
@@ -463,13 +535,16 @@ def add_windows_and_door(prefix, w, d, base_z, wall_h, mats, loc_xy=(0, 0)):
             add_sphere(f"{tag}_bl2", 0.045, (wx + 0.09, wy - 0.10, wz - 0.17), flower_yel, segs=5, rings=4)
             for sgn in (-1, 1):
                 add_box(f"{tag}_sh_{sgn}", (0.15, 0.04, 0.40), (wx + sgn * 0.28, wy - 0.05, wz), shutter_mat, bevel=0)
+            add_indexed_socket(f"socket_window_{facing}", (wx, wy - 0.08, wz))
 
     win_z = base_z + wall_h * 0.56
-    build_window(f"{prefix}_winL", cx - w * 0.5 - 0.02, cy, win_z, True)
-    build_window(f"{prefix}_winR", cx + w * 0.5 + 0.02, cy, win_z, True)
+    build_window(f"{prefix}_winL", cx - w * 0.5 - 0.02, cy, win_z, True, "left")
+    build_window(f"{prefix}_winR", cx + w * 0.5 + 0.02, cy, win_z, True, "right")
     if w >= 2.0:
-        build_window(f"{prefix}_winFL", cx - w * 0.28, dy - 0.02, win_z, False)
-        build_window(f"{prefix}_winFR", cx + w * 0.28, dy - 0.02, win_z, False)
+        build_window(f"{prefix}_winFL", cx - w * 0.28, dy - 0.02, win_z, False, "front")
+        build_window(f"{prefix}_winFR", cx + w * 0.28, dy - 0.02, win_z, False, "front")
+    elif not include_door:
+        build_window(f"{prefix}_winFC", cx, dy - 0.02, win_z, False, "front")
 
 
 def add_corner_posts(prefix, w, d, base_z, wall_h, mat, loc_xy=(0, 0)):
@@ -489,11 +564,15 @@ def add_banner(prefix, x, y, base_z, mats, height=1.35):
     add_cylinder(f"{prefix}_pole", 0.03, 0.025, height, (x, y, base_z + height * 0.5), mats["dark_wood"], segs=6)
     add_box(f"{prefix}_flag", (0.42, 0.04, 0.55), (x + 0.21, y, base_z + height - 0.32), mats["banner"], bevel=0.008)
     add_sphere(f"{prefix}_finial", 0.06, (x, y, base_z + height + 0.04), mats["accent"], segs=8, rings=6)
+    if "socket_banner" not in bpy.data.objects:
+        add_socket("socket_banner", (x, y, base_z + height - 0.20))
 
 
 def add_chimney(prefix, x, y, base_z, height, mats):
     add_box(f"{prefix}_chim", (0.36, 0.36, height), (x, y, base_z + height * 0.5), mats["stone"], bevel=0.02, uv_scale=0.8)
     add_box(f"{prefix}_chim_cap", (0.46, 0.46, 0.10), (x, y, base_z + height + 0.05), mats["stone"], bevel=0.02, uv_scale=0.8)
+    if "socket_chimney" not in bpy.data.objects:
+        add_socket("socket_chimney", (x, y, base_z + height + 0.14))
 
 
 def add_barrel(prefix, x, y, z, mats):
@@ -531,6 +610,7 @@ def build_castle(nation, mats):
         # Summit sanctuary temple
         add_box("sanctuary", (1.45, 1.30, 1.15), (0, 0, 2.50 + 0.575), mats["stone"], bevel=0.03)
         add_box("sanctuary_door", (0.55, 0.12, 0.72), (0, -0.66, 2.50 + 0.36), mats["cave"])
+        add_socket("socket_door", (0, -0.74, 2.86))
         add_box("crest_base", (1.65, 1.48, 0.24), (0, 0, 3.72), mats["accent"], bevel=0.02)
         add_box("crest_top", (1.15, 0.22, 0.72), (0, 0.15, 4.18), mats["stone"], bevel=0.02)
         add_sphere("sun_disc", 0.30, (0, -0.02, 4.35), mats["accent"], scale=(1, 0.35, 1))
@@ -572,6 +652,7 @@ def build_castle(nation, mats):
             add_cylinder(f"tw_{i}", 0.55, 0.34, 2.6, (sx, sy, 1.3), mats["stone"], segs=6)
             add_cylinder(f"sp_{i}", 0.48, 0.04, 1.5, (sx, sy, 3.35), mats["roof"], segs=6)
         add_box("gate", (0.95, 0.22, 1.25), (0, -1.25, 1.18), mats["cave"])
+        add_socket("socket_door", (0, -1.36, 1.18))
         add_box("gate_glow", (0.32, 0.10, 0.65), (0, -1.32, 2.25), mats["crystal"])
         add_banner("bL", -1.0, -1.9, 0.55, mats, height=1.6)
         add_banner("bR", 1.0, -1.9, 0.55, mats, height=1.6)
@@ -588,6 +669,7 @@ def build_castle(nation, mats):
     add_box("gate_R", (1.35, 0.55, 1.75), (1.25, -1.75, 1.32), mats["stone"], bevel=0.02)
     add_box("gate_top", (1.45, 0.62, 0.65), (0, -1.75, 2.02), mats["stone"], bevel=0.02)
     add_box("gate_arch_bg", (1.05, 0.26, 1.25), (0, -1.68, 1.07), mats["cave"])
+    add_socket("socket_door", (0, -1.88, 1.07))
     for gx in (-0.36, -0.18, 0.0, 0.18, 0.36):
         add_cylinder(f"port_v_{gx}", 0.03, 0.03, 1.22, (gx, -1.82, 1.07), mats["iron"], segs=6)
     for gz in (0.72, 1.05, 1.38):
@@ -631,7 +713,9 @@ def build_guard_tower(nation, mats):
         add_cylinder("roof", 1.04, 0.05, 1.25, (0, 0, 3.95), mats["roof"], segs=10)
         add_sphere("finial", 0.10, (0, 0, 4.62), mats["accent"], segs=8, rings=6)
     add_box("door", (0.48, 0.12, 0.85), (0, -0.82, 0.82), mats["door"], bevel=0.01)
+    add_socket("socket_door", (0, -0.88, 0.82))
     add_box("slit", (0.14, 0.14, 0.45), (0, -0.78, 2.15), mats["window"])
+    add_indexed_socket("socket_window_front", (0, -0.86, 2.15))
     add_banner("b1", 0.88, -0.65, 0.40, mats, height=1.6)
 
 
@@ -665,6 +749,25 @@ def build_woodcutter(nation, mats):
     add_box("axe_blade", (0.04, 0.16, 0.12), (0.85, -0.62, 0.65), mats["metal"], rot=(0.35, 0.2, 0))
 
 
+def build_woodcutter_v2(nation, mats):
+    """Variation 2: Mirrored timber cabin with open side log-drying lean-to & twin chopping stumps."""
+    add_tapered_box("plinth", 2.75, 2.35, 0.24, 0.96, (0, 0, 0), mats["stone"], bevel=0.03)
+    add_box("cabin", (1.68, 1.60, 1.12), (0.32, 0.18, 0.24 + 0.56), mats["wood"], bevel=0.025)
+    add_corner_posts("cab2", 1.68, 1.60, 0.24, 1.12, mats["dark_wood"], loc_xy=(0.32, 0.18))
+    add_gable_roof("rf2", 1.68, 1.60, 0.96, 1.36, mats["roof"], mats["dark_wood"], loc_xy=(0.32, 0.18), overhang=0.25)
+    add_windows_and_door("cab2", 1.68, 1.60, 0.24, 1.12, mats, loc_xy=(0.32, 0.18))
+    add_chimney("ch2", 0.82, 0.58, 1.42, 0.92, mats)
+    # Timber lean-to shed on -X shielding freshly cut timber
+    for sy in (-0.42, 0.72):
+        add_box(f"leanto_p_{sy}", (0.11, 0.11, 0.95), (-1.12, sy, 0.24 + 0.475), mats["dark_wood"])
+    add_box("leanto_rf", (0.90, 1.34, 0.08), (-0.82, 0.15, 1.24), mats["roof"], rot=(0, -0.26, 0), bevel=0.015)
+    add_log_pile("logs_a", -0.82, 0.25, 0.24, mats)
+    add_barrel("wc_bar", -0.95, -0.78, 0.24, mats)
+    add_cylinder("stump_a", 0.22, 0.19, 0.40, (-0.38, -0.85, 0.24 + 0.20), mats["wood"], segs=9)
+    add_box("axe_h2", (0.04, 0.04, 0.42), (-0.35, -0.85, 0.80), mats["dark_wood"], rot=(0.32, -0.22, 0))
+    add_box("axe_b2", (0.04, 0.16, 0.12), (-0.38, -0.79, 0.67), mats["metal"], rot=(0.32, -0.22, 0))
+
+
 def build_forester(nation, mats):
     add_tapered_box("plinth", 2.5, 2.3, 0.22, 0.96, (0, 0, 0), mats["stone"], bevel=0.03)
     add_box("lodge", (1.65, 1.45, 1.10), (-0.25, 0.20, 0.22 + 0.55), mats["wall"], bevel=0.025)
@@ -688,6 +791,7 @@ def build_sawmill(nation, mats):
     for sy in (-0.75, 0.95):
         add_box(f"shed_p_{sy}", (0.14, 0.14, 1.25), (1.28, sy, 0.26 + 0.625), mats["dark_wood"])
     add_cylinder("saw_wheel", 0.46, 0.46, 0.08, (0.78, 0.10, 0.85), mats["metal"], segs=16, rot=(0, math.pi * 0.5, 0))
+    add_socket("socket_saw", (0.96, 0.10, 0.72))
     add_log_pile("planks", 0.85, -0.78, 0.26, mats)
 
 
@@ -704,13 +808,35 @@ def build_farm(nation, mats):
     add_cylinder("hay2", 0.25, 0.25, 0.45, (1.28, -0.52, 0.45), mats["hay"], segs=10, rot=(0, math.pi * 0.5, -0.3))
 
 
+def build_farm_v2(nation, mats):
+    """Variation 2: Mirrored farmhouse with stone silo on -X, timber hay wagon & stone trough."""
+    add_tapered_box("plinth", 3.5, 2.8, 0.24, 0.96, (0, 0, 0), mats["stone"], bevel=0.03)
+    add_box("barn2", (2.15, 1.85, 1.28), (0.40, 0.18, 0.24 + 0.64), mats["wall"], bevel=0.03)
+    add_corner_posts("bn2", 2.15, 1.85, 0.24, 1.28, mats["dark_wood"], loc_xy=(0.40, 0.18))
+    add_gable_roof("rf2", 2.15, 1.85, 1.18, 1.52, mats["farm_roof"], mats["dark_wood"], loc_xy=(0.40, 0.18), overhang=0.28)
+    add_windows_and_door("bn2", 2.15, 1.85, 0.24, 1.28, mats, loc_xy=(0.40, 0.18))
+    add_chimney("fch2", 1.15, 0.55, 1.52, 0.95, mats)
+    # Stone grain silo on -X
+    add_cylinder("silo2", 0.54, 0.50, 2.05, (-1.12, 0.38, 0.24 + 1.025), mats["stone"], segs=12)
+    add_cylinder("silo2_rf", 0.65, 0.04, 0.74, (-1.12, 0.38, 2.66), mats["farm_roof"], segs=12)
+    # Timber hay cart with wheels in the front yard
+    add_box("cart_bed", (0.78, 0.48, 0.24), (-0.88, -0.82, 0.54), mats["dark_wood"], bevel=0.02)
+    add_box("cart_hay", (0.66, 0.40, 0.24), (-0.88, -0.82, 0.74), mats["hay"], bevel=0.04)
+    for wx in (-1.14, -0.62):
+        for wy in (-1.08, -0.56):
+            add_cylinder(f"wh_{wx:.1f}_{wy:.1f}", 0.16, 0.16, 0.05, (wx, wy, 0.40), mats["dark_wood"], segs=8, rot=(math.pi * 0.5, 0, 0))
+    add_cylinder("hay3", 0.26, 0.26, 0.46, (1.22, -0.92, 0.46), mats["hay"], segs=8, rot=(0, math.pi * 0.5, 0.4))
+
+
 def build_mill(nation, mats):
     add_tapered_box("plinth", 2.6, 2.6, 0.32, 0.94, (0, 0, 0), mats["stone"], bevel=0.03)
     add_cylinder("tower", 0.96, 0.68, 2.45, (0, 0, 0.32 + 1.225), mats["stone"], segs=12)
     add_cylinder("cap", 0.80, 0.06, 0.92, (0, 0, 3.22), mats["roof"], segs=12)
     add_box("door", (0.48, 0.12, 0.85), (0, -0.92, 0.75), mats["door"], bevel=0.01)
+    add_socket("socket_door", (0, -0.98, 0.75))
     # Windmill hub + 4 wooden lattice sails on -Y face
     add_cylinder("hub", 0.14, 0.14, 0.45, (0, -0.82, 2.48), mats["dark_wood"], segs=8, rot=(math.pi * 0.5, 0, 0))
+    add_socket("socket_rotor", (0, -1.06, 2.48))
     for i in range(4):
         ang = i * (math.pi * 0.5) + 0.42
         sx = math.cos(ang) * 0.92
@@ -728,6 +854,7 @@ def build_bakery(nation, mats):
     # Brick bread-oven dome + tall chimney + firewood
     add_sphere("oven", 0.62, (0.95, 0.15, 0.68), mats["stone"], segs=12, rings=8, scale=(1, 1, 0.85))
     add_box("oven_glow", (0.28, 0.16, 0.24), (0.95, -0.42, 0.58), mats["glow_forge"])
+    add_socket("socket_hearth", (0.95, -0.50, 0.58))
     add_chimney("ch", 0.95, 0.30, 1.05, 1.45, mats)
     add_log_pile("fw", -0.30, -0.95, 0.26, mats)
 
@@ -739,6 +866,7 @@ def build_mine(nation, mats):
     add_box("beam_R", (0.18, 0.20, 1.25), (0.58, -0.95, 0.62), mats["dark_wood"])
     add_box("beam_T", (1.42, 0.24, 0.20), (0, -0.95, 1.26), mats["dark_wood"])
     add_box("mouth", (0.98, 0.35, 1.08), (0, -0.82, 0.54), mats["cave"])
+    add_socket("socket_door", (0, -1.04, 0.54))
     # Wooden ore cart & iron rails
     for ox in (-0.28, 0.28):
         add_box(f"rail_{ox}", (0.06, 1.25, 0.04), (ox, -1.35, 0.04), mats["iron"])
@@ -754,7 +882,9 @@ def build_smelter(nation, mats):
     # Tall blast furnace stack + glowing molten mouth
     add_cylinder("furnace", 0.62, 0.38, 2.55, (0.88, 0.15, 0.28 + 1.275), mats["stone"], segs=10)
     add_cylinder("furnace_rim", 0.46, 0.44, 0.16, (0.88, 0.15, 2.86), mats["iron"], segs=10)
+    add_socket("socket_chimney", (0.88, 0.15, 2.98))
     add_box("hearth", (0.42, 0.20, 0.38), (0.88, -0.45, 0.62), mats["glow_forge"])
+    add_socket("socket_hearth", (0.88, -0.54, 0.62))
 
 
 def build_weaponsmith(nation, mats):
@@ -766,6 +896,7 @@ def build_weaponsmith(nation, mats):
     # Forge hearth + iron anvil under awning
     add_box("forge_b", (0.68, 0.65, 0.65), (0.88, 0.35, 0.26 + 0.325), mats["stone"], bevel=0.02)
     add_box("forge_f", (0.44, 0.44, 0.14), (0.88, 0.35, 0.94), mats["glow_forge"])
+    add_socket("socket_hearth", (0.88, 0.18, 0.98))
     add_box("anvil_b", (0.28, 0.24, 0.32), (0.95, -0.45, 0.42), mats["dark_wood"])
     add_box("anvil_t", (0.42, 0.18, 0.16), (0.95, -0.45, 0.64), mats["iron"], bevel=0.02)
 
@@ -794,9 +925,26 @@ def build_residence(nation, mats):
     add_box("upper", (2.32, 2.08, 1.05), (0, 0, 1.33 + 0.525), mats["wall"], bevel=0.025)
     add_corner_posts("up", 2.32, 2.08, 1.33, 1.05, mats["dark_wood"])
     add_gable_roof("rf", 2.32, 2.08, 1.15, 2.38, mats["roof"], mats["dark_wood"], overhang=0.28)
-    add_windows_and_door("g", 2.05, 1.85, 0.28, 1.05, mats)
-    add_windows_and_door("u", 2.32, 2.08, 1.33, 1.05, mats)
+    add_windows_and_door("g", 2.05, 1.85, 0.28, 1.05, mats, include_door=True)
+    add_windows_and_door("u", 2.32, 2.08, 1.33, 1.05, mats, include_door=False)
     add_chimney("ch", 0.68, 0.48, 2.35, 1.15, mats)
+
+
+def build_residence_v2(nation, mats):
+    """Variation 2: Side-winged courtyard cottage with timber porch annex & front yard barrels."""
+    add_tapered_box("plinth", 2.95, 2.45, 0.26, 0.96, (0, 0, 0), mats["stone"], bevel=0.03)
+    add_box("main_g", (1.95, 1.80, 1.12), (-0.30, 0.08, 0.26 + 0.56), mats["wall"], bevel=0.025)
+    add_corner_posts("m2g", 1.95, 1.80, 0.26, 1.12, mats["dark_wood"], loc_xy=(-0.30, 0.08))
+    add_box("main_u", (2.05, 1.90, 0.85), (-0.30, 0.08, 1.38 + 0.425), mats["wall"], bevel=0.025)
+    add_gable_roof("rf2", 2.08, 1.92, 1.10, 2.23, mats["roof"], mats["dark_wood"], loc_xy=(-0.30, 0.08), overhang=0.26, rot_z=math.pi * 0.5)
+    add_windows_and_door("g2", 1.95, 1.80, 0.26, 1.12, mats, loc_xy=(-0.30, 0.08), include_door=True)
+    add_windows_and_door("u2", 2.05, 1.90, 1.38, 0.85, mats, loc_xy=(-0.30, 0.08), include_door=False)
+    # Cozy single-story stone & timber side annex on +X
+    add_box("annex", (0.95, 1.35, 0.98), (1.02, 0.22, 0.26 + 0.49), mats["stone"], bevel=0.025)
+    add_gable_roof("annex_rf", 0.98, 1.38, 0.62, 1.24, mats["roof"], mats["dark_wood"], loc_xy=(1.02, 0.22), overhang=0.18)
+    add_chimney("ch2", -0.88, 0.52, 2.22, 1.12, mats)
+    add_barrel("res_b1", 0.92, -0.78, 0.26, mats)
+    add_log_pile("res_fw", 0.92, -0.98, 0.26, mats)
 
 
 def build_special(nation, kind, mats):
@@ -879,9 +1027,11 @@ BUILDING_BUILDERS = {
     "guard_tower": build_guard_tower,
     "barracks": build_barracks,
     "woodcutter": build_woodcutter,
+    "woodcutter_v2": build_woodcutter_v2,
     "forester": build_forester,
     "sawmill": build_sawmill,
     "farm": build_farm,
+    "farm_v2": build_farm_v2,
     "mill": build_mill,
     "bakery": build_bakery,
     "mine": build_mine,
@@ -889,7 +1039,10 @@ BUILDING_BUILDERS = {
     "weaponsmith": build_weaponsmith,
     "storage_yard": build_storage_yard,
     "residence": build_residence,
+    "residence_v2": build_residence_v2,
 }
+
+VARIATION_BUILDINGS = ["residence_v2", "farm_v2", "woodcutter_v2"]
 
 NATION_BUILDINGS = {
     "romans": ["castle", "guard_tower", "barracks", "woodcutter", "forester", "sawmill", "farm", "mill", "bakery", "mine", "smelter", "weaponsmith", "storage_yard", "residence"],
@@ -903,7 +1056,7 @@ UNITS = ["swordsman", "bowman", "settler", "pioneer"]
 
 
 def apply_vertex_grounding():
-    """Bake per-vertex ground-contact moss & vertical AO gradient into COLOR_0 for crisp tiled PBR shading."""
+    """Bake per-vertex ground-contact moss, buried-skirt subsoil shading & vertical AO into COLOR_0."""
     for obj in bpy.context.scene.objects:
         if obj.type != "MESH":
             continue
@@ -919,9 +1072,9 @@ def apply_vertex_grounding():
             for li in poly.loop_indices:
                 v = mesh.vertices[mesh.loops[li].vertex_index]
                 wp = world_mat @ v.co
-                # Ground-contact earthy moss darkening from Z=0.0 to Z=0.55m
-                g_t = max(0.0, min(1.0, wp.z / 0.55))
-                ground_shade = 0.64 + 0.36 * g_t
+                # Ground-contact earthy moss & dark damp retaining subsoil below Z=0
+                g_t = max(0.0, min(1.0, (wp.z + 0.18) / 0.73))
+                ground_shade = 0.56 + 0.44 * g_t
                 # Downward-facing underside (under roof eaves/overhangs) crevice darkening
                 under_shade = 0.62 if wn.z < -0.25 else (1.03 if wn.z > 0.75 else 0.96)
                 r = min(1.0, ground_shade * under_shade * (0.94 + 0.06 * g_t))
@@ -931,7 +1084,7 @@ def apply_vertex_grounding():
 
 
 def join_static_building():
-    """Merge static building sub-meshes into 1 multi-material mesh (keeps J_* unit rigs intact)."""
+    """Merge static building sub-meshes into 1 multi-material mesh (preserves EMPTY sockets & J_* unit rigs)."""
     has_joints = any(o.name.startswith("J_") for o in bpy.context.scene.objects)
     if has_joints:
         return
@@ -1045,7 +1198,8 @@ def main():
     total = 0
     max_kb = 0.0
     for nation, b_list in NATION_BUILDINGS.items():
-        for kind in b_list:
+        full_list = list(b_list) + VARIATION_BUILDINGS
+        for kind in full_list:
             reset_scene()
             mats = make_nation_mats(nation)
             if kind in BUILDING_BUILDERS:
@@ -1058,6 +1212,7 @@ def main():
             max_kb = max(max_kb, kb)
             total += 1
         if buildings_only:
+            print(f"[Blender] Generated {nation}: {len(full_list)} buildings incl. variations (max so far: {max_kb:.1f} KB)")
             continue
         for uk in UNITS:
             reset_scene()
@@ -1068,7 +1223,7 @@ def main():
             kb = os.path.getsize(out) / 1024.0
             max_kb = max(max_kb, kb)
             total += 1
-        print(f"[Blender] Generated {nation}: {len(b_list)} buildings + {len(UNITS)} units (max so far: {max_kb:.1f} KB)")
+        print(f"[Blender] Generated {nation}: {len(full_list)} buildings + {len(UNITS)} units (max so far: {max_kb:.1f} KB)")
 
     print(f"\n✅ Blender generated {total} PBR-textured .glb models (max size: {max_kb:.1f} KB)")
 

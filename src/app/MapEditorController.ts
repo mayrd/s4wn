@@ -190,7 +190,7 @@ export class MapEditorController {
     const changed = applyMapBrush(this.map, pos.tx, pos.tz, this.tool, this.radius);
     if (changed > 0) {
       this.terrainRenderer.rebuild();
-      this.terrainRenderer.applyThemeTint(getVisualTheme(this.themeId).terrainTint);
+      this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
     }
   }
 
@@ -209,7 +209,7 @@ export class MapEditorController {
     this.scene.fogColor = new Color3(theme.fogColor[0], theme.fogColor[1], theme.fogColor[2]);
     this.hemiLight.intensity = theme.hemiIntensity;
     this.sunLight.intensity = theme.sunIntensity;
-    this.terrainRenderer.applyThemeTint(theme.terrainTint);
+    this.terrainRenderer.applyTheme(theme);
     this.waterRenderer.applyTheme(theme);
     this.envRenderer.applyTheme(theme);
   }

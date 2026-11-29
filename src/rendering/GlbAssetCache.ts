@@ -16,6 +16,7 @@ import {
 import '@babylonjs/loaders/glTF';
 import { BuildingType, ResourceType } from '../economy/types';
 import { UnitKind } from '../game/types';
+import { selectBuildingVariantIndex } from '../game/BuildingSockets';
 import { REQUIRED_ASSETS, PlayableNation, versionedAssetUrl } from '../app/AssetManifest';
 
 export function resolveResourceGlbUrl(type: ResourceType): string {
@@ -44,8 +45,21 @@ export function resolveResourceGlbUrl(type: ResourceType): string {
   }
 }
 
-export function resolveBuildingGlbUrl(kind: BuildingType, nation: PlayableNation = 'romans'): string {
+export function resolveBuildingGlbUrl(
+  kind: BuildingType,
+  nation: PlayableNation = 'romans',
+  buildingIndex?: number,
+  x = 0,
+  y = 0,
+): string {
   const pack = REQUIRED_ASSETS.models[nation].buildings as Record<string, string>;
+  const variants = REQUIRED_ASSETS.buildingVariants[nation];
+
+  const pickVariant = (key: keyof typeof variants, fallback: string): string => {
+    const list = variants[key];
+    if (buildingIndex === undefined || !list || list.length <= 1) return fallback;
+    return list[selectBuildingVariantIndex(buildingIndex, x, y, list.length)] ?? fallback;
+  };
 
   switch (kind) {
     case BuildingType.Castle:
@@ -58,14 +72,14 @@ export function resolveBuildingGlbUrl(kind: BuildingType, nation: PlayableNation
     case BuildingType.DemonGate:
       return pack.barracks;
     case BuildingType.Woodcutter:
-      return pack.woodcutter;
+      return pickVariant('woodcutter', pack.woodcutter);
     case BuildingType.Forester:
       return pack.forester;
     case BuildingType.Sawmill:
       return pack.sawmill;
     case BuildingType.Farm:
     case BuildingType.TrojanFarm:
-      return pack.farm;
+      return pickVariant('farm', pack.farm);
     case BuildingType.Mill:
       return pack.mill ?? pack.farm;
     case BuildingType.Bakery:
@@ -103,7 +117,7 @@ export function resolveBuildingGlbUrl(kind: BuildingType, nation: PlayableNation
     case BuildingType.Storehouse:
       return pack.storage_yard;
     default:
-      return pack.residence;
+      return pickVariant('residence', pack.residence);
   }
 }
 
@@ -129,13 +143,17 @@ export class GlbAssetCache {
 
   constructor(private scene: Scene) {}
 
-  /** Preload only the specified nations + shared 3D resource GLBs. */
+  /** Preload only the specified nations (including architectural variations) + shared 3D resource/nature GLBs. */
   async preloadNations(nations: PlayableNation[]): Promise<void> {
     const urls = new Set<string>();
     for (const nation of nations) {
       const pack = REQUIRED_ASSETS.models[nation];
       for (const u of Object.values(pack.buildings)) urls.add(u);
       for (const u of Object.values(pack.units)) urls.add(u);
+      const variants = REQUIRED_ASSETS.buildingVariants[nation];
+      for (const list of Object.values(variants)) {
+        for (const u of list) urls.add(u);
+      }
     }
     for (const u of Object.values(REQUIRED_ASSETS.resources)) {
       urls.add(u);

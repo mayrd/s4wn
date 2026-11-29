@@ -24,6 +24,8 @@ export interface VisualTheme {
   hemiIntensity: number;
   hemiGround: RGB;
   terrainTint: RGB;
+  gritTint: RGB;
+  cliffTint: RGB;
   pineColor: RGB;
   oakColor: RGB;
   bushColor: RGB;
@@ -47,6 +49,8 @@ export const VISUAL_THEMES: Record<ThemeId, VisualTheme> = {
     hemiIntensity: 0.78,
     hemiGround: [0.32, 0.30, 0.22],
     terrainTint: [1.0, 1.0, 1.0],
+    gritTint: [0.66, 0.58, 0.45],
+    cliffTint: [0.96, 0.93, 0.86],
     pineColor: [0.18, 0.44, 0.16],
     oakColor: [0.28, 0.56, 0.20],
     bushColor: [0.22, 0.48, 0.18],
@@ -66,6 +70,8 @@ export const VISUAL_THEMES: Record<ThemeId, VisualTheme> = {
     hemiIntensity: 0.74,
     hemiGround: [0.40, 0.28, 0.18],
     terrainTint: [1.08, 0.93, 0.78],
+    gritTint: [0.72, 0.54, 0.36],
+    cliffTint: [1.04, 0.88, 0.72],
     pineColor: [0.24, 0.38, 0.16],
     oakColor: [0.82, 0.42, 0.14],
     bushColor: [0.68, 0.34, 0.14],
@@ -85,6 +91,8 @@ export const VISUAL_THEMES: Record<ThemeId, VisualTheme> = {
     hemiIntensity: 0.88,
     hemiGround: [0.58, 0.66, 0.76],
     terrainTint: [1.14, 1.18, 1.24],
+    gritTint: [0.68, 0.72, 0.78],
+    cliffTint: [0.84, 0.90, 0.98],
     pineColor: [0.30, 0.48, 0.44],
     oakColor: [0.78, 0.84, 0.90],
     bushColor: [0.64, 0.74, 0.82],
@@ -104,6 +112,8 @@ export const VISUAL_THEMES: Record<ThemeId, VisualTheme> = {
     hemiIntensity: 0.58,
     hemiGround: [0.18, 0.14, 0.24],
     terrainTint: [0.76, 0.72, 0.88],
+    gritTint: [0.36, 0.32, 0.42],
+    cliffTint: [0.62, 0.58, 0.76],
     pineColor: [0.16, 0.24, 0.26],
     oakColor: [0.36, 0.20, 0.42],
     bushColor: [0.26, 0.18, 0.34],

@@ -227,7 +227,7 @@ export class GameController {
     this.envRenderer.setUseGlbMeshes(this.postFx.getTier() !== 'low');
     if (this.postFx.getTier() !== 'low') {
       this.terrainRenderer.setSubdivision(2);
-      this.terrainRenderer.applyThemeTint(getVisualTheme(this.themeId).terrainTint);
+      this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
     }
 
     this.buildingRenderer = new BuildingRenderer(
@@ -502,7 +502,7 @@ export class GameController {
     }
     soundManager.updateAmbience(dt);
 
-    this.effectsRenderer.update(dt, this.gameLoop.economy.buildings);
+    this.effectsRenderer.update(dt, this.gameLoop.economy.buildings, this.buildingRenderer);
     this.buildingRenderer.sync(this.gameLoop.economy.buildings);
     this.buildingRenderer.update(dt, this.elapsedSec, this.gameLoop.economy.buildings);
     this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
@@ -749,7 +749,7 @@ export class GameController {
     this.hemiLight.groundColor = new Color3(...t.hemiGround);
     this.sunLight.diffuse = new Color3(...t.sunColor);
     this.sunLight.intensity = t.sunIntensity;
-    this.terrainRenderer.applyThemeTint(t.terrainTint);
+    this.terrainRenderer.applyTheme(t);
     this.waterRenderer.applyTheme(t);
     this.envRenderer.applyTheme(t);
   }
@@ -819,7 +819,7 @@ export class GameController {
     );
     if (changed > 0) {
       this.terrainRenderer.rebuild();
-      this.terrainRenderer.applyThemeTint(getVisualTheme(this.themeId).terrainTint);
+      this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
       this.setStatus(`Painted ${changed} tiles (${this.editorState.tool})`);
       this.pushSnapshot();
     }
