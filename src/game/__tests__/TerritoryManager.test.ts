@@ -84,4 +84,20 @@ describe('TerritoryManager', () => {
 
     expect(map.get(20, 20)!.territory).toBe(0);
   });
+
+  test('claimTerritoryAt permanently claims tiles even after Pioneer leaves', () => {
+    const map = makeOpenMap(40, 40);
+    const um = new UnitManager();
+    const economy = new Economy();
+    const tm = new TerritoryManager(map, um, economy);
+
+    const claimed = tm.claimTerritoryAt(20, 20, 1, 5);
+    expect(claimed).toBeGreaterThan(0);
+    expect(map.get(20, 20)!.territory).toBe(1);
+
+    // Updating territory with no Pioneer present keeps the claimed anchor
+    tm.updateTerritory();
+    expect(map.get(20, 20)!.territory).toBe(1);
+    expect(map.get(23, 20)!.territory).toBe(1);
+  });
 });

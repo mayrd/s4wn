@@ -79,15 +79,41 @@ export class Pathfinder {
     goal: PathPoint,
     unitKind: UnitKind | null
   ): Path | undefined {
-    // Check if start/goal are valid
-    if (!Pathfinder.isPassableFor(map, start.x, start.y, unitKind) ||
-        !Pathfinder.isPassableFor(map, goal.x, goal.y, unitKind)) {
+    // If goal is blocked by a building (e.g. carrier delivering to building center),
+    // snap goal to the nearest passable adjacent tile so units walk to the doorway, not inside.
+    let resolvedGoal = goal;
+    if (map.isBlockedByBuilding(goal.x, goal.y)) {
+      let best: PathPoint | null = null;
+      let bestScore = Infinity;
+      for (let r = 1; r <= 2 && !best; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+            const nx = goal.x + dx;
+            const ny = goal.y + dy;
+            if (!Pathfinder.isPassableFor(map, nx, ny, unitKind)) continue;
+            const d = Math.hypot(nx - start.x, ny - start.y);
+            if (d < bestScore) {
+              bestScore = d;
+              best = { x: nx, y: ny };
+            }
+          }
+        }
+      }
+      if (!best) return undefined;
+      resolvedGoal = best;
+    }
+
+    // Check if start/goal are valid (allow leaving a tile if a building was just placed on top of start)
+    const startOk = Pathfinder.isPassableFor(map, start.x, start.y, unitKind) || map.isBlockedByBuilding(start.x, start.y);
+    if (!startOk || !Pathfinder.isPassableFor(map, resolvedGoal.x, resolvedGoal.y, unitKind)) {
       return undefined;
     }
 
-    if (start.x === goal.x && start.y === goal.y) {
+    if (start.x === resolvedGoal.x && start.y === resolvedGoal.y) {
       return Path.new([start]);
     }
+    goal = resolvedGoal;
 
     const width = map.width;
     const height = map.height;
@@ -179,6 +205,7 @@ export class Pathfinder {
   static isPassableFor(map: GameMap, x: number, y: number, unitKind: UnitKind | null): boolean {
     const tile = map.get(x, y);
     if (!tile) return false;
+    if (map.isBlockedByBuilding(x, y)) return false;
 
     // Mountains are impassable for most units, but traversable for specialists
     if (tile.terrain === Terrain.Mountain) {

@@ -16,7 +16,7 @@ import {
 import '@babylonjs/loaders/glTF';
 import { BuildingType } from '../economy/types';
 import { UnitKind } from '../game/types';
-import { REQUIRED_ASSETS, PlayableNation } from '../app/AssetManifest';
+import { REQUIRED_ASSETS, PlayableNation, versionedAssetUrl } from '../app/AssetManifest';
 
 export function resolveBuildingGlbUrl(kind: BuildingType, nation: PlayableNation = 'romans'): string {
   const pack = REQUIRED_ASSETS.models[nation].buildings as Record<string, string>;
@@ -114,9 +114,9 @@ export class GlbAssetCache {
         if (this.containers.has(url)) return;
         const slash = url.lastIndexOf('/');
         const rootUrl = url.slice(0, slash + 1);
-        const filename = url.slice(slash + 1);
+        const filename = versionedAssetUrl(url.slice(slash + 1));
         try {
-          const container = await SceneLoader.LoadAssetContainerAsync(rootUrl, filename, this.scene);
+          const container = await SceneLoader.LoadAssetContainerAsync(rootUrl, filename, this.scene, undefined, '.glb');
           this.containers.set(url, container);
         } catch (err) {
           console.warn(`[GlbAssetCache] Failed to preload ${url}:`, err);

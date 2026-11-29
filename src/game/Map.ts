@@ -97,6 +97,30 @@ export class Map {
     return true;
   }
 
+  private buildingBlockers = new Set<string>();
+
+  /** Sync impassable building footprints into the map obstacle set. */
+  syncBuildingBlockers(buildings: ReadonlyArray<{ x: number; y: number; hp: number; radius?: number }>): void {
+    this.buildingBlockers.clear();
+    for (const b of buildings) {
+      if (b.hp <= 0) continue;
+      const r = b.radius ?? 0;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = Math.round(b.x) + dx;
+          const ty = Math.round(b.y) + dy;
+          if (tx >= 0 && tx < this.width && ty >= 0 && ty < this.height) {
+            this.buildingBlockers.add(`${tx},${ty}`);
+          }
+        }
+      }
+    }
+  }
+
+  isBlockedByBuilding(x: number, y: number): boolean {
+    return this.buildingBlockers.has(`${Math.round(x)},${Math.round(y)}`);
+  }
+
   isBuildable(x: number, y: number): boolean {
     const tile = this.get(x, y);
     if (!tile) return false;
@@ -108,6 +132,7 @@ export class Map {
   isPassable(x: number, y: number): boolean {
     const tile = this.get(x, y);
     if (!tile) return false;
+    if (this.isBlockedByBuilding(x, y)) return false;
     // Mountains and Snow are not passable
     return tile.terrain !== Terrain.Mountain && tile.terrain !== Terrain.Snow;
   }

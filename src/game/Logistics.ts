@@ -16,6 +16,8 @@ export interface ResourceDemand {
   y: number;
   /** Whether this is a StorageYard (central storage) demand */
   isStorageYard?: boolean;
+  /** Optional minimum squared distance from demand to item (prevents Castle pickup loops) */
+  minItemDistSq?: number;
 }
 
 /** Maximum items per tile at StorageYards (8-stack logistics pattern) */
@@ -128,8 +130,16 @@ export class LogisticsManager {
 
   // ── Demand Tracking ──────────────────────────────────
 
-  registerDemand(buildingIndex: number, type: ResourceType, amount: number, x: number, y: number, isStorageYard = false): void {
-    this.demands.push({ buildingIndex, type, amount, x, y, isStorageYard });
+  registerDemand(
+    buildingIndex: number,
+    type: ResourceType,
+    amount: number,
+    x: number,
+    y: number,
+    isStorageYard = false,
+    minItemDistSq = 0,
+  ): void {
+    this.demands.push({ buildingIndex, type, amount, x, y, isStorageYard, minItemDistSq });
   }
 
   clearDemands(): void {
@@ -146,20 +156,38 @@ export class LogisticsManager {
    * the 8-stack logistics pattern where carriers deliver to central storage.
    */
   matchDemand(predicate?: (demand: ResourceDemand) => boolean): { demand: ResourceDemand; item: ResourceItem } | null {
-    // Priority 1: StorageYard demands (sort by distance to nearest available item)
+    const findItemFor = (demand: ResourceDemand): ResourceItem | null => {
+      const minSq = demand.minItemDistSq ?? 0;
+      let bestItem: ResourceItem | null = null;
+      let bestDistSq = Infinity;
+      for (const item of this.items) {
+        if (item.type !== demand.type || item.isReserved) continue;
+        const dx = item.x - demand.x;
+        const dy = item.y - demand.y;
+        const distSq = dx * dx + dy * dy;
+        if (minSq > 0 && distSq < minSq) continue;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestItem = item;
+        }
+      }
+      return bestItem;
+    };
+
+    // Priority 1: StorageYard demands
     const storageYardDemands = this.demands.filter(d => d.isStorageYard && (!predicate || predicate(d)));
     for (const demand of storageYardDemands) {
-      const item = this.getUnreservedItem(demand.type, demand.x, demand.y);
+      const item = findItemFor(demand);
       if (item) {
         return { demand, item };
       }
     }
 
-    // Priority 2: Non-StorageYard demands
+    // Priority 2: Non-StorageYard demands (construction sites, production consumers, castles)
     for (const demand of this.demands) {
       if (demand.isStorageYard) continue;
       if (predicate && !predicate(demand)) continue;
-      const item = this.getUnreservedItem(demand.type, demand.x, demand.y);
+      const item = findItemFor(demand);
       if (item) {
         return { demand, item };
       }

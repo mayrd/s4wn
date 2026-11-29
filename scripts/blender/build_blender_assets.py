@@ -344,15 +344,41 @@ def add_gable_roof(name, w, d, roof_h, base_z, mat, trim_mat, loc_xy=(0, 0), ove
         bevel=0.02,
         uv_scale=0.65,
     )
-    # Wooden ridge beam along the crest
+    # Sculpted ridge cap tiles along the crest
     add_box(
         f"{name}_ridge",
-        (0.14, d + overhang * 2.25, 0.14),
-        offset_rot(0, 0, base_z + roof_h + 0.02),
+        (0.16, d + overhang * 2.30, 0.14),
+        offset_rot(0, 0, base_z + roof_h + 0.03),
         trim_mat,
         rot=(0, 0, rot_z),
-        bevel=0.02,
+        bevel=0.025,
     )
+    ridge_count = max(3, int((d + overhang * 2.0) / 0.36))
+    for ri in range(ridge_count):
+        ry = -(d * 0.5 + overhang * 0.85) + (ri / max(1, ridge_count - 1)) * (d + overhang * 1.7)
+        add_cylinder(
+            f"{name}_rtile_{ri}",
+            0.09,
+            0.085,
+            0.28,
+            offset_rot(0, ry, base_z + roof_h + 0.08),
+            mat,
+            segs=8,
+            rot=(math.pi * 0.5, 0, rot_z),
+        )
+
+    # Angled timber knee-braces supporting the overhanging roof eaves
+    for sy in (-d * 0.5 + 0.08, d * 0.5 - 0.08):
+        for sx, sgn in ((-w * 0.5 - 0.06, -1), (w * 0.5 + 0.06, 1)):
+            add_box(
+                f"{name}_brace_{sx:.1f}_{sy:.1f}",
+                (0.08, 0.08, 0.34),
+                offset_rot(sx, sy, base_z - 0.12),
+                trim_mat,
+                rot=(0, sgn * 0.65, rot_z),
+                bevel=0.01,
+            )
+
     # Front and back triangular gable infill panels
     bm = bmesh.new()
     gw = w * 0.5
@@ -377,23 +403,58 @@ def add_gable_roof(name, w, d, roof_h, base_z, mat, trim_mat, loc_xy=(0, 0), ove
 
 
 def add_windows_and_door(prefix, w, d, base_z, wall_h, mats, loc_xy=(0, 0)):
-    """Add recessed oak doorway with frame + glowing warm mullioned windows with wooden shutters."""
+    """Add recessed oak doorway with stone lintel, iron hinges, doorstep + shuttered mullioned windows with flower boxes."""
     cx, cy = loc_xy
-    # Front arched/framed oak door (-Y face)
+    flower_red = get_color_mat("flower_red", (0.72, 0.08, 0.10, 1.0), roughness=0.75)
+    flower_yel = get_color_mat("flower_yel", (0.85, 0.62, 0.05, 1.0), roughness=0.75)
+    shutter_mat = mats["banner"]
+
+    # Front framed oak doorway (-Y face) + stone lintel + iron hinges + cobble doorstep
     door_h = min(wall_h * 0.68, 0.95)
     door_w = min(w * 0.28, 0.54)
-    add_box(f"{prefix}_door_frame", (door_w + 0.12, 0.10, door_h + 0.08), (cx, cy - d * 0.5 - 0.02, base_z + door_h * 0.5), mats["dark_wood"], bevel=0.015)
-    add_box(f"{prefix}_door", (door_w, 0.08, door_h), (cx, cy - d * 0.5 - 0.04, base_z + door_h * 0.5), mats["door"], bevel=0.01)
+    dy = cy - d * 0.5
+    add_box(f"{prefix}_door_frame", (door_w + 0.14, 0.12, door_h + 0.08), (cx, dy - 0.02, base_z + door_h * 0.5), mats["dark_wood"], bevel=0.015)
+    add_box(f"{prefix}_door_lintel", (door_w + 0.26, 0.16, 0.12), (cx, dy - 0.03, base_z + door_h + 0.08), mats["stone"], bevel=0.02)
+    add_box(f"{prefix}_door", (door_w, 0.08, door_h), (cx, dy - 0.04, base_z + door_h * 0.5), mats["door"], bevel=0.01)
+    # Forged iron strap hinges + brass ring handle
+    for hz in (base_z + door_h * 0.25, base_z + door_h * 0.72):
+        add_box(f"{prefix}_hinge_{hz:.2f}", (door_w * 0.45, 0.03, 0.04), (cx - door_w * 0.22, dy - 0.09, hz), mats["iron"])
+    add_sphere(f"{prefix}_knob", 0.035, (cx + door_w * 0.30, dy - 0.10, base_z + door_h * 0.46), mats["accent"], segs=8, rings=6)
+    # Cobble doorstep flagstone
+    add_box(f"{prefix}_step", (door_w + 0.32, 0.36, 0.09), (cx, dy - 0.18, max(0.05, base_z - 0.04)), mats["stone"], bevel=0.02)
 
-    # Warm glowing mullioned windows on left, right, and front
+    def build_window(tag, wx, wy, wz, along_y):
+        if along_y:
+            add_box(f"{tag}_fr", (0.10, 0.46, 0.48), (wx, wy, wz), mats["dark_wood"], bevel=0)
+            add_box(f"{tag}_gl", (0.12, 0.34, 0.36), (wx, wy, wz), mats["window"], bevel=0)
+            add_box(f"{tag}_mv", (0.13, 0.035, 0.38), (wx, wy, wz), mats["dark_wood"], bevel=0)
+            add_box(f"{tag}_mh", (0.13, 0.36, 0.035), (wx, wy, wz), mats["dark_wood"], bevel=0)
+            add_box(f"{tag}_sill", (0.16, 0.54, 0.07), (wx, wy, wz - 0.25), mats["stone"], bevel=0)
+            add_box(f"{tag}_fbox", (0.15, 0.42, 0.11), (wx + (0.04 if wx > cx else -0.04), wy, wz - 0.30), mats["dark_wood"], bevel=0)
+            add_sphere(f"{tag}_leaf", 0.11, (wx + (0.06 if wx > cx else -0.06), wy, wz - 0.22), mats["foliage"], segs=6, rings=4, scale=(0.65, 1.7, 0.65))
+            add_sphere(f"{tag}_bl1", 0.05, (wx + (0.09 if wx > cx else -0.09), wy - 0.10, wz - 0.19), flower_red, segs=5, rings=4)
+            add_sphere(f"{tag}_bl2", 0.048, (wx + (0.09 if wx > cx else -0.09), wy + 0.10, wz - 0.19), flower_yel, segs=5, rings=4)
+            for sgn in (-1, 1):
+                add_box(f"{tag}_sh_{sgn}", (0.04, 0.17, 0.42), (wx + (0.05 if wx > cx else -0.05), wy + sgn * 0.31, wz), shutter_mat, bevel=0)
+        else:
+            add_box(f"{tag}_fr", (0.42, 0.10, 0.44), (wx, wy, wz), mats["dark_wood"], bevel=0)
+            add_box(f"{tag}_gl", (0.30, 0.12, 0.32), (wx, wy, wz), mats["window"], bevel=0)
+            add_box(f"{tag}_mv", (0.035, 0.13, 0.34), (wx, wy, wz), mats["dark_wood"], bevel=0)
+            add_box(f"{tag}_mh", (0.32, 0.13, 0.035), (wx, wy, wz), mats["dark_wood"], bevel=0)
+            add_box(f"{tag}_sill", (0.50, 0.16, 0.07), (wx, wy - 0.02, wz - 0.23), mats["stone"], bevel=0)
+            add_box(f"{tag}_fbox", (0.38, 0.15, 0.11), (wx, wy - 0.06, wz - 0.28), mats["dark_wood"], bevel=0)
+            add_sphere(f"{tag}_leaf", 0.10, (wx, wy - 0.07, wz - 0.20), mats["foliage"], segs=6, rings=4, scale=(1.6, 0.65, 0.65))
+            add_sphere(f"{tag}_bl1", 0.048, (wx - 0.09, wy - 0.10, wz - 0.17), flower_red, segs=5, rings=4)
+            add_sphere(f"{tag}_bl2", 0.045, (wx + 0.09, wy - 0.10, wz - 0.17), flower_yel, segs=5, rings=4)
+            for sgn in (-1, 1):
+                add_box(f"{tag}_sh_{sgn}", (0.15, 0.04, 0.40), (wx + sgn * 0.28, wy - 0.05, wz), shutter_mat, bevel=0)
+
     win_z = base_z + wall_h * 0.56
-    for side, sx in (("L", -w * 0.5 - 0.02), ("R", w * 0.5 + 0.02)):
-        add_box(f"{prefix}_winF_{side}", (0.10, 0.44, 0.48), (cx + sx, cy, win_z), mats["dark_wood"], bevel=0.01)
-        add_box(f"{prefix}_winG_{side}", (0.12, 0.32, 0.36), (cx + sx, cy, win_z), mats["window"], bevel=0.005)
+    build_window(f"{prefix}_winL", cx - w * 0.5 - 0.02, cy, win_z, True)
+    build_window(f"{prefix}_winR", cx + w * 0.5 + 0.02, cy, win_z, True)
     if w >= 2.0:
-        for side, ox in (("FL", -w * 0.28), ("FR", w * 0.28)):
-            add_box(f"{prefix}_winF_{side}", (0.40, 0.10, 0.44), (cx + ox, cy - d * 0.5 - 0.02, win_z), mats["dark_wood"], bevel=0.01)
-            add_box(f"{prefix}_winG_{side}", (0.30, 0.12, 0.32), (cx + ox, cy - d * 0.5 - 0.02, win_z), mats["window"], bevel=0.005)
+        build_window(f"{prefix}_winFL", cx - w * 0.28, dy - 0.02, win_z, False)
+        build_window(f"{prefix}_winFR", cx + w * 0.28, dy - 0.02, win_z, False)
 
 
 def add_corner_posts(prefix, w, d, base_z, wall_h, mat, loc_xy=(0, 0)):
@@ -439,7 +500,7 @@ def add_crenellations(prefix, cx, cy, z, r, count, mat):
         ang = (i / count) * math.pi * 2
         mx = cx + math.cos(ang) * r
         my = cy + math.sin(ang) * r
-        add_box(f"{prefix}_merl_{i}", (0.24, 0.18, 0.28), (mx, my, z + 0.14), mat, rot=(0, 0, ang), bevel=0.015)
+        add_box(f"{prefix}_merl_{i}", (0.24, 0.18, 0.28), (mx, my, z + 0.14), mat, rot=(0, 0, ang), bevel=0)
 
 
 # ── Building Archetype Builders ──────────────────────────────────────
@@ -826,13 +887,60 @@ NATION_BUILDINGS = {
 UNITS = ["swordsman", "bowman", "settler", "pioneer"]
 
 
+def apply_vertex_grounding():
+    """Bake per-vertex ground-contact moss & vertical AO gradient into COLOR_0 for crisp tiled PBR shading."""
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH":
+            continue
+        mesh = obj.data
+        if len(mesh.vertices) == 0:
+            continue
+        col_attr = mesh.color_attributes.get("Col")
+        if col_attr is None:
+            col_attr = mesh.color_attributes.new(name="Col", type="BYTE_COLOR", domain="CORNER")
+        world_mat = obj.matrix_world
+        for poly in mesh.polygons:
+            wn = (world_mat.to_3x3() @ poly.normal).normalized()
+            for li in poly.loop_indices:
+                v = mesh.vertices[mesh.loops[li].vertex_index]
+                wp = world_mat @ v.co
+                # Ground-contact earthy moss darkening from Z=0.0 to Z=0.55m
+                g_t = max(0.0, min(1.0, wp.z / 0.55))
+                ground_shade = 0.64 + 0.36 * g_t
+                # Downward-facing underside (under roof eaves/overhangs) crevice darkening
+                under_shade = 0.62 if wn.z < -0.25 else (1.03 if wn.z > 0.75 else 0.96)
+                r = min(1.0, ground_shade * under_shade * (0.94 + 0.06 * g_t))
+                g = min(1.0, ground_shade * under_shade * (1.02 - 0.02 * g_t))
+                b = min(1.0, ground_shade * under_shade * (0.88 + 0.12 * g_t))
+                col_attr.data[li].color = (r, g, b, 1.0)
+
+
+def join_static_building():
+    """Merge static building sub-meshes into 1 multi-material mesh (keeps J_* unit rigs intact)."""
+    has_joints = any(o.name.startswith("J_") for o in bpy.context.scene.objects)
+    if has_joints:
+        return
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if len(meshes) <= 1:
+        return
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.join()
+    bpy.context.view_layer.objects.active.name = "BuildingMesh"
+
+
 def export_glb(out_path):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    join_static_building()
+    apply_vertex_grounding()
     bpy.ops.export_scene.gltf(
         filepath=out_path,
         export_format="GLB",
         export_texcoords=True,
         export_normals=True,
+        export_colors=True,
         export_materials="EXPORT",
         export_image_format="JPEG",
         export_jpeg_quality=65,

@@ -9,7 +9,7 @@ import { Economy, BuildingData } from './Economy';
 import { UnitManager } from './UnitManager';
 import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
-import { buildingInputs, requiresSettler } from '../economy/types';
+import { BuildingType, buildingInputs, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
 
 export class WorkerAI {
@@ -90,7 +90,13 @@ export class WorkerAI {
         }
 
         const dist = Math.sqrt((unit.x - building.x) ** 2 + (unit.y - building.y) ** 2);
-        if (dist < 1.5) {
+        const arrivalDist =
+          building.kind === BuildingType.Castle ||
+          building.kind === BuildingType.Fortress ||
+          building.kind === BuildingType.DarkFortress
+            ? 2.4
+            : 1.8;
+        if (dist < arrivalDist) {
           // Deliver resource
           const res = unit.carrying.resource;
           building.inputBuffer[res as number] += unit.carrying.amount;

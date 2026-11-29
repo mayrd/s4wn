@@ -27,7 +27,7 @@ import {
 import { Map as GameMap } from '../game/Map';
 import { Terrain } from '../game/types';
 import { VisualTheme } from '../game/VisualThemes';
-import { REQUIRED_ASSETS } from '../app/AssetManifest';
+import { REQUIRED_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
 import { createWindMaterial, createCutoutWindMaterial } from './WindMaterial';
 
 interface CloudEntry {
@@ -275,7 +275,7 @@ export class EnvironmentRenderer {
   }
 
   private loadFoliageTex(url: string): Texture {
-    const tex = new Texture(url, this.scene);
+    const tex = new Texture(versionedAssetUrl(url), this.scene);
     tex.hasAlpha = true;
     tex.wrapU = Texture.CLAMP_ADDRESSMODE;
     tex.wrapV = Texture.CLAMP_ADDRESSMODE;

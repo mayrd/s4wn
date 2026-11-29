@@ -33,6 +33,24 @@ export interface SelectionBox {
   y2: number;
 }
 
+export interface ConstructionMaterialStatus {
+  resource: ResourceType;
+  needed: number;
+  delivered: number;
+}
+
+export interface BuildingInputStatus {
+  resource: ResourceType;
+  required: number;
+  buffered: number;
+}
+
+export interface BuildingOutputStatus {
+  resource: ResourceType;
+  amount: number;
+  waitingOnGround: number;
+}
+
 export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
@@ -42,17 +60,33 @@ export interface SelectedBuildingSnapshot {
   hp: number;
   maxHp: number;
   constructionProgress: number;
+  constructionPhase: 'digging' | 'materials' | 'building' | 'complete';
+  constructionMaterials: ConstructionMaterialStatus[];
+  diggerAssigned: number | null;
+  builderAssigned: number | null;
   isActive: boolean;
+  inputs: BuildingInputStatus[];
+  outputs: BuildingOutputStatus[];
+  productionProgress: number;
+  assignedSettlers: number;
+  maxSettlers: number;
+  requiresSettler: boolean;
 }
 
 export interface SelectedUnitSnapshot {
   id: number;
   kind: UnitKind;
   ownerId: number;
+  x: number;
+  y: number;
   hp: number;
   maxHp: number;
   state: UnitState;
   stance: UnitStance;
+  role: 'Carrier' | 'Digger' | 'Builder' | 'Worker' | 'Pioneer' | 'Soldier' | 'Idle';
+  carrying: { resource: ResourceType; amount: number } | null;
+  taskSummary: string;
+  onOwnedTile: boolean;
 }
 
 export interface MinimapSnapshot {
@@ -132,6 +166,7 @@ export interface GameCommands {
   toggleBuildingPause: (buildingIndex: number) => void;
   demolishBuilding: (buildingIndex: number) => void;
   setSelectedUnitsStance: (stance: UnitStance) => void;
+  pioneerExpandHere: () => void;
   focusCamera: (x: number, z: number) => void;
   skipTutorialStep: () => void;
   closeTutorial: () => void;

@@ -98,6 +98,7 @@ store.commands = {
   toggleBuildingPause: (idx) => controller?.toggleBuildingPause(idx),
   demolishBuilding: (idx) => controller?.demolishBuilding(idx),
   setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),
+  pioneerExpandHere: () => controller?.pioneerExpandHere(),
   focusCamera: (x, z) => controller?.focusCamera(x, z),
   skipTutorialStep: () => controller?.skipTutorialStep(),
   closeTutorial: () => controller?.closeTutorial(),

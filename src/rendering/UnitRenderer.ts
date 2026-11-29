@@ -1,8 +1,10 @@
 /**
- * S4WN v2 — Unit Renderer
+ * S4WN v2 — Playful Articulated Unit Renderer
  *
- * Renders distinct stylized Roman units snapped to Map.getHeightAt(),
- * with selection rings, floating HP bars, and walk/combat animations.
+ * Renders stylized 3D medieval units snapped to Map.getHeightAt(), driving
+ * real hierarchical joint pivots (J_Pelvis, J_Torso, J_Head, J_ShoulderL/R,
+ * J_HipL/R) for playful walking gaits, raised-arm crate carrying, bend-down
+ * pickup/putdown animations, enthusiastic working swings, and combat slashes.
  */
 
 import {
@@ -13,6 +15,7 @@ import {
   StandardMaterial,
   Color3,
   AnimationGroup,
+  Vector3,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
@@ -24,9 +27,21 @@ import { getResourceColor } from './ResourceRenderer';
 
 type AnimClip = 'idle' | 'walk' | 'work' | 'attack' | 'death';
 
+interface UnitJoints {
+  pelvis?: TransformNode;
+  torso?: TransformNode;
+  head?: TransformNode;
+  armL?: TransformNode;
+  armR?: TransformNode;
+  hipL?: TransformNode;
+  hipR?: TransformNode;
+  pelvisBaseY: number;
+}
+
 interface RenderedUnit {
   root: TransformNode;
   body: TransformNode;
+  joints: UnitJoints;
   animMap: Partial<Record<AnimClip, AnimationGroup>>;
   activeClip: AnimClip | null;
   ring: Mesh;
@@ -35,6 +50,28 @@ interface RenderedUnit {
   hpFillMat: StandardMaterial;
   carryBox: Mesh;
   carryMat: StandardMaterial;
+  wasCarrying: boolean;
+  pickupAnimEndSec: number;
+  facingYaw: number;
+}
+
+function setNodeEuler(node: TransformNode | undefined, rx: number, ry: number, rz: number): void {
+  if (!node) return;
+  if (node.rotationQuaternion) {
+    node.rotationQuaternion = null;
+  }
+  node.rotation.set(rx, ry, rz);
+}
+
+function findJoint(root: TransformNode, suffix: string): TransformNode | undefined {
+  const lower = suffix.toLowerCase();
+  for (const tn of root.getChildTransformNodes(false)) {
+    if (tn.name.toLowerCase().endsWith(lower)) return tn;
+  }
+  for (const m of root.getChildMeshes(false)) {
+    if (m.name.toLowerCase().endsWith(lower)) return m;
+  }
+  return undefined;
 }
 
 export class UnitRenderer {
@@ -103,16 +140,29 @@ export class UnitRenderer {
       const wy = this.map.getHeightAt(u.x, u.y);
       entry.root.position.set(u.x, wy, u.y);
 
-      // Face movement target smoothly
+      // Smoothly turn toward movement target
       if (u.state === UnitState.Moving && u.targetX !== null && u.targetY !== null) {
         const dx = u.targetX - u.x;
         const dz = u.targetY - u.y;
         if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) {
-          entry.body.rotation.y = Math.atan2(dx, dz);
+          const desired = Math.atan2(dx, dz);
+          let diff = desired - entry.facingYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          entry.facingYaw += diff * 0.25;
+          entry.body.rotation.y = entry.facingYaw;
         }
       }
 
-      // Drive skeletal glTF AnimationGroups when present, else lively procedural motion
+      // Trigger playful bend-down pickup / putdown animation on carrying transition
+      const isCarrying = Boolean(u.carrying);
+      if (isCarrying !== entry.wasCarrying) {
+        entry.wasCarrying = isCarrying;
+        entry.pickupAnimEndSec = timeSec + 0.45;
+      }
+      const inPickupBend = timeSec < entry.pickupAnimEndSec;
+      const pickupPhase = inPickupBend ? Math.sin(((entry.pickupAnimEndSec - timeSec) / 0.45) * Math.PI) : 0;
+
       const targetClip: AnimClip =
         u.dyingTimer !== null
           ? 'death'
@@ -126,38 +176,10 @@ export class UnitRenderer {
 
       const hasSkeletal = this.playClip(entry, targetClip);
       if (!hasSkeletal) {
-        if (targetClip === 'death') {
-          entry.body.rotation.x = Math.PI / 2;
-          entry.body.rotation.z = 0;
-          entry.body.position.y = 0.15;
-          entry.body.scaling.y = 1;
-        } else if (targetClip === 'walk') {
-          const stride = timeSec * 11 + u.id * 1.7;
-          entry.body.rotation.x = 0.08;
-          entry.body.rotation.z = Math.sin(stride) * 0.09;
-          entry.body.position.y = Math.abs(Math.sin(stride)) * 0.11;
-          entry.body.scaling.y = 1;
-        } else if (targetClip === 'attack') {
-          const swing = Math.sin(timeSec * 14 + u.id);
-          entry.body.rotation.x = swing * 0.26;
-          entry.body.rotation.z = Math.cos(timeSec * 14 + u.id) * 0.10;
-          entry.body.position.y = Math.max(0, swing) * 0.06;
-          entry.body.scaling.y = 1;
-        } else if (targetClip === 'work') {
-          entry.body.rotation.x = Math.sin(timeSec * 7.5 + u.id) * 0.22;
-          entry.body.rotation.z = 0;
-          entry.body.position.y = 0;
-          entry.body.scaling.y = 1;
-        } else {
-          // Subtle idle breathing pulse
-          entry.body.rotation.x = 0;
-          entry.body.rotation.z = 0;
-          entry.body.position.y = 0;
-          entry.body.scaling.y = 1 + Math.sin(timeSec * 2.4 + u.id * 0.9) * 0.025;
-        }
+        this.animateJoints(entry, targetClip, isCarrying, pickupPhase, timeSec, u.id);
       }
 
-      // Carried resource bundle
+      // Carried resource bundle cradled in front of torso/hands
       if (u.carrying) {
         entry.carryBox.isVisible = true;
         entry.carryMat.diffuseColor = getResourceColor(u.carrying.resource);
@@ -194,6 +216,131 @@ export class UnitRenderer {
     }
   }
 
+  private animateJoints(
+    entry: RenderedUnit,
+    clip: AnimClip,
+    isCarrying: boolean,
+    pickupPhase: number,
+    timeSec: number,
+    unitId: number,
+  ): void {
+    const j = entry.joints;
+    const hasArticulated = Boolean(j.pelvis && j.torso && j.armL && j.armR && j.hipL && j.hipR);
+
+    if (!hasArticulated) {
+      // Fallback procedural body motion for non-articulated meshes
+      const stride = timeSec * 11 + unitId * 1.7;
+      if (clip === 'death') {
+        entry.body.rotation.x = Math.PI / 2;
+        entry.body.position.y = 0.15;
+      } else if (clip === 'walk') {
+        entry.body.rotation.x = 0.08 + pickupPhase * 0.55;
+        entry.body.rotation.z = Math.sin(stride) * 0.09;
+        entry.body.position.y = Math.abs(Math.sin(stride)) * 0.11;
+      } else {
+        entry.body.rotation.x = pickupPhase * 0.6;
+        entry.body.rotation.z = 0;
+        entry.body.position.y = 0;
+      }
+      return;
+    }
+
+    entry.body.rotation.x = 0;
+    entry.body.rotation.z = 0;
+    entry.body.position.y = 0;
+
+    if (clip === 'death') {
+      entry.body.rotation.x = Math.PI / 2;
+      entry.body.position.y = 0.16;
+      setNodeEuler(j.torso, 0.2, 0, 0);
+      setNodeEuler(j.armL, -0.4, 0, -0.6);
+      setNodeEuler(j.armR, -0.4, 0, 0.6);
+      setNodeEuler(j.hipL, 0.2, 0, 0);
+      setNodeEuler(j.hipR, -0.1, 0, 0);
+      return;
+    }
+
+    // Playful bend-down crouch during pickup / putdown
+    if (pickupPhase > 0.02) {
+      j.pelvis!.position.y = j.pelvisBaseY - pickupPhase * 0.16;
+      setNodeEuler(j.torso, pickupPhase * 0.85, 0, 0);
+      setNodeEuler(j.head, -pickupPhase * 0.35, 0, 0);
+      setNodeEuler(j.armL, -pickupPhase * 1.45, 0, 0.18);
+      setNodeEuler(j.armR, -pickupPhase * 1.45, 0, -0.18);
+      setNodeEuler(j.hipL, -pickupPhase * 0.45, 0, 0);
+      setNodeEuler(j.hipR, -pickupPhase * 0.45, 0, 0);
+      return;
+    }
+
+    if (clip === 'walk') {
+      const freq = isCarrying ? 10.5 : 12.0;
+      const t = timeSec * freq + unitId * 1.9;
+      const swing = Math.sin(t);
+      const bounce = Math.abs(Math.cos(t));
+
+      // Bouncy playful Settlers stride
+      j.pelvis!.position.y = j.pelvisBaseY + bounce * 0.075;
+      setNodeEuler(j.pelvis, 0, swing * 0.08, swing * 0.06);
+      setNodeEuler(j.torso, isCarrying ? 0.14 : 0.08, -swing * 0.10, -swing * 0.07);
+      setNodeEuler(j.head, -0.05 + bounce * 0.06, Math.sin(t * 0.5) * 0.08, 0);
+
+      // Opposite leg stride
+      setNodeEuler(j.hipL, swing * 0.64, 0, 0);
+      setNodeEuler(j.hipR, -swing * 0.64, 0, 0);
+
+      if (isCarrying) {
+        // Arms raised forward cradling the cargo crate with playful waddle
+        setNodeEuler(j.armL, -1.25 + bounce * 0.08, 0.22, 0.15);
+        setNodeEuler(j.armR, -1.25 + bounce * 0.08, -0.22, -0.15);
+      } else {
+        // Lively counter-swinging arms
+        setNodeEuler(j.armL, -swing * 0.58, 0, 0.08);
+        setNodeEuler(j.armR, swing * 0.58, 0, -0.08);
+      }
+    } else if (clip === 'work') {
+      // Enthusiastic hammering / chopping / digging motion
+      const t = timeSec * 8.5 + unitId * 1.3;
+      const chop = Math.sin(t);
+      j.pelvis!.position.y = j.pelvisBaseY - Math.max(0, chop) * 0.05;
+      setNodeEuler(j.pelvis, 0, 0, 0);
+      setNodeEuler(j.torso, 0.18 + chop * 0.28, -0.12, 0);
+      setNodeEuler(j.head, chop * 0.14, 0, 0);
+      setNodeEuler(j.armR, -1.35 + chop * 0.95, 0, -0.15);
+      setNodeEuler(j.armL, -0.75 + chop * 0.45, 0.18, 0.15);
+      setNodeEuler(j.hipL, 0.14, 0, 0);
+      setNodeEuler(j.hipR, -0.14, 0, 0);
+    } else if (clip === 'attack') {
+      // Dynamic sword slash / bow lunge
+      const t = timeSec * 12.5 + unitId;
+      const slash = Math.sin(t);
+      j.pelvis!.position.y = j.pelvisBaseY + Math.max(0, slash) * 0.05;
+      setNodeEuler(j.pelvis, 0, slash * 0.18, 0);
+      setNodeEuler(j.torso, 0.14 + slash * 0.22, -slash * 0.35, 0);
+      setNodeEuler(j.head, 0, slash * 0.22, 0);
+      setNodeEuler(j.armR, -1.35 + slash * 1.15, -0.2, -0.25);
+      setNodeEuler(j.armL, -0.95 - slash * 0.25, 0.35, 0.15);
+      setNodeEuler(j.hipL, 0.28, 0, 0);
+      setNodeEuler(j.hipR, -0.28, 0, 0);
+    } else {
+      // Playful idle breathing & curious look-around
+      const breath = Math.sin(timeSec * 2.6 + unitId * 0.9);
+      const look = Math.sin(timeSec * 0.9 + unitId * 2.3);
+      j.pelvis!.position.y = j.pelvisBaseY + breath * 0.014;
+      setNodeEuler(j.pelvis, 0, 0, 0);
+      setNodeEuler(j.torso, breath * 0.03, 0, 0);
+      setNodeEuler(j.head, breath * 0.03, look * 0.26, 0);
+      setNodeEuler(j.hipL, 0, 0, 0);
+      setNodeEuler(j.hipR, 0, 0, 0);
+      if (isCarrying) {
+        setNodeEuler(j.armL, -1.22, 0.22, 0.15);
+        setNodeEuler(j.armR, -1.22, -0.22, -0.15);
+      } else {
+        setNodeEuler(j.armL, breath * 0.05, 0, 0.08);
+        setNodeEuler(j.armR, -breath * 0.05, 0, -0.08);
+      }
+    }
+  }
+
   private createVisual(u: Unit): RenderedUnit {
     const root = new TransformNode(`unit-root-${u.id}`, this.scene);
     const owner = u.ownerId || 1;
@@ -205,6 +352,18 @@ export class UnitRenderer {
     );
     const body = glb?.root ?? buildProceduralUnit(this.scene, u.kind, owner, prefix);
     body.parent = root;
+
+    const pelvis = findJoint(body, 'j_pelvis');
+    const joints: UnitJoints = {
+      pelvis,
+      torso: findJoint(body, 'j_torso'),
+      head: findJoint(body, 'j_head'),
+      armL: findJoint(body, 'j_shoulderl'),
+      armR: findJoint(body, 'j_shoulderr'),
+      hipL: findJoint(body, 'j_hipl'),
+      hipR: findJoint(body, 'j_hipr'),
+      pelvisBaseY: pelvis ? pelvis.position.y : 0.44,
+    };
 
     const animMap: Partial<Record<AnimClip, AnimationGroup>> = {};
     if (glb) {
@@ -230,45 +389,60 @@ export class UnitRenderer {
     ring.isPickable = false;
     ring.isVisible = false;
 
-    const hpBg = MeshBuilder.CreatePlane(`unit-hpbg-${u.id}`, { width: 0.74, height: 0.1 }, this.scene);
+    const hpBg = MeshBuilder.CreatePlane(`unit-hp-bg-${u.id}`, { width: 0.72, height: 0.1 }, this.scene);
     hpBg.parent = root;
-    hpBg.position.y = 1.48;
+    hpBg.position.y = 1.68;
     hpBg.billboardMode = Mesh.BILLBOARDMODE_ALL;
     hpBg.material = this.hpBgMat;
     hpBg.isPickable = false;
     hpBg.isVisible = false;
 
-    const hpFillMat = new StandardMaterial(`unit-hpfill-mat-${u.id}`, this.scene);
+    const hpFillMat = new StandardMaterial(`unit-hp-fill-mat-${u.id}`, this.scene);
     hpFillMat.diffuseColor = new Color3(0.25, 0.85, 0.3);
     hpFillMat.disableLighting = true;
 
-    const hpFill = MeshBuilder.CreatePlane(`unit-hpfill-${u.id}`, { width: 0.7, height: 0.07 }, this.scene);
-    hpFill.parent = root;
-    hpFill.position.y = 1.48;
+    const hpFill = MeshBuilder.CreatePlane(`unit-hp-fill-${u.id}`, { width: 0.7, height: 0.075 }, this.scene);
+    hpFill.parent = hpBg;
     hpFill.position.z = -0.01;
-    hpFill.billboardMode = Mesh.BILLBOARDMODE_ALL;
     hpFill.material = hpFillMat;
     hpFill.isPickable = false;
     hpFill.isVisible = false;
 
+    // Visible carried resource crate cradled right between the settler's raised hands!
     const carryMat = new StandardMaterial(`unit-carry-mat-${u.id}`, this.scene);
-    carryMat.diffuseColor = new Color3(0.76, 0.56, 0.30);
-    const carryBox = MeshBuilder.CreateBox(`unit-carry-${u.id}`, { width: 0.24, height: 0.20, depth: 0.24 }, this.scene);
-    carryBox.parent = body;
-    carryBox.position.set(0, 0.56, 0.28);
+    carryMat.diffuseColor = new Color3(0.8, 0.65, 0.35);
+    const carryBox = MeshBuilder.CreateBox(`unit-carry-${u.id}`, { width: 0.34, height: 0.24, depth: 0.28 }, this.scene);
+    if (joints.torso) {
+      carryBox.parent = joints.torso;
+      carryBox.position = new Vector3(0, 0.26, 0.34);
+    } else {
+      carryBox.parent = body;
+      carryBox.position = new Vector3(0, 0.82, 0.32);
+    }
     carryBox.material = carryMat;
     carryBox.isPickable = false;
     carryBox.isVisible = false;
 
-    return { root, body, animMap, activeClip: null, ring, hpBg, hpFill, hpFillMat, carryBox, carryMat };
+    return {
+      root,
+      body,
+      joints,
+      animMap,
+      activeClip: null,
+      ring,
+      hpBg,
+      hpFill,
+      hpFillMat,
+      carryBox,
+      carryMat,
+      wasCarrying: false,
+      pickupAnimEndSec: 0,
+      facingYaw: 0,
+    };
   }
 
   dispose(): void {
-    for (const entry of this.entries.values()) {
-      for (const ag of Object.values(entry.animMap)) ag?.dispose();
-      entry.root.dispose();
-    }
-    this.entries.clear();
+    this.rebuildAll();
     this.ringMat.dispose();
     this.hpBgMat.dispose();
   }

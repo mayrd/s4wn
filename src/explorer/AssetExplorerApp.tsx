@@ -22,7 +22,7 @@ import {
   AbstractMesh,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { MODEL_CATALOG, ModelCatalogEntry, ALL_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
+import { MODEL_CATALOG, ModelCatalogEntry, ALL_NATIONS, NATION_META, PlayableNation, versionedAssetUrl } from '../app/AssetManifest';
 
 interface ModelStats {
   meshes: number;
@@ -101,9 +101,9 @@ export function AssetExplorerApp() {
 
     const slash = selected.url.lastIndexOf('/');
     const rootUrl = selected.url.slice(0, slash + 1);
-    const filename = selected.url.slice(slash + 1);
+    const filename = versionedAssetUrl(selected.url.slice(slash + 1));
 
-    SceneLoader.LoadAssetContainerAsync(rootUrl, filename, scene)
+    SceneLoader.LoadAssetContainerAsync(rootUrl, filename, scene, undefined, '.glb')
       .then((container) => {
         if (cancelled) {
           container.dispose();

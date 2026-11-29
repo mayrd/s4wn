@@ -253,4 +253,30 @@ describe('WorkerAI — Logistics Carrier AI', () => {
     expect(builder.assignedBuilding).toBeNull();
     expect(woodcutter.assignedSettlers).toHaveLength(0);
   });
+
+  test('Sawmill demands Wood on every tick so carriers immediately pick up Woodcutter outputs', () => {
+    const map = makeOpenMap(25, 25, 1);
+    const economy = new Economy();
+    const um = new UnitManager();
+
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 14, 14, map, 1)!;
+    for (let i = 0; i < 35; i++) economy.tick(1.0);
+    sawmill.assignedSettlers.push(999);
+    sawmill.productionCounter = 1; // Mid-cycle (not at interval)
+
+    // Loose Wood crate sitting outside a Woodcutter 8 tiles away
+    const woodCrate = economy.logistics.spawnItem(ResourceType.Wood, 6, 14)!;
+
+    // Single economy tick mid-cycle must still register Sawmill's Wood demand
+    economy.tick(1.0);
+    const carrier = um.spawnUnit(UnitKind.Settler, 8, 14);
+    carrier.ownerId = 1;
+
+    const ai = new WorkerAI(economy, um, map);
+    ai.logisticsTick();
+
+    expect(woodCrate.isReserved).toBe(true);
+    expect(carrier.logisticsTargetItemId).toBe(woodCrate.id);
+    expect(carrier.logisticsTargetBuildingIndex).toBe(sawmill.index);
+  });
 });

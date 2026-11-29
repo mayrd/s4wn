@@ -5,6 +5,12 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
+export const ASSET_VERSION = 'detailed-v2';
+
+export function versionedAssetUrl(url: string): string {
+  return `${url}?v=${ASSET_VERSION}`;
+}
+
 export type PlayableNation = 'romans' | 'vikings' | 'mayans' | 'trojans' | 'dark';
 
 export const ALL_NATIONS: readonly PlayableNation[] = [

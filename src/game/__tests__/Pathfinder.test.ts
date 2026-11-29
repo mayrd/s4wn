@@ -120,4 +120,28 @@ describe('Pathfinder.findPath', () => {
     const path = Pathfinder.findPath(map, { x: 0, y: 0 }, { x: 5, y: 5 });
     expect(path).toBeUndefined();
   });
+
+  test('routes around building footprints instead of walking through buildings', () => {
+    const map = makeOpenMap(12, 12);
+    // 3x3 Castle footprint centered at (5, 5) blocks tiles [4..6, 4..6]
+    map.syncBuildingBlockers([{ x: 5, y: 5, hp: 100, radius: 1 }]);
+
+    const path = Pathfinder.findPath(map, { x: 2, y: 5 }, { x: 8, y: 5 });
+    expect(path).toBeDefined();
+    for (const tile of path!.getTiles()) {
+      expect(map.isBlockedByBuilding(tile.x, tile.y)).toBe(false);
+    }
+    expect(path!.goal()).toEqual({ x: 8, y: 5 });
+  });
+
+  test('snaps path goal to nearest passable adjacent tile when targeting a building center', () => {
+    const map = makeOpenMap(12, 12);
+    map.syncBuildingBlockers([{ x: 6, y: 6, hp: 100, radius: 0 }]);
+
+    const path = Pathfinder.findPath(map, { x: 2, y: 6 }, { x: 6, y: 6 });
+    expect(path).toBeDefined();
+    const goal = path!.goal()!;
+    expect(map.isBlockedByBuilding(goal.x, goal.y)).toBe(false);
+    expect(Math.hypot(goal.x - 6, goal.y - 6)).toBeLessThanOrEqual(1.5);
+  });
 });

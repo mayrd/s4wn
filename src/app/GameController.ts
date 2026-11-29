@@ -17,7 +17,16 @@ import {
 import { GameLoop } from '../game/GameLoop';
 import { createRomanSkirmish, recruitPlayerUnit, checkMatchOutcome, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
 import { TutorialTracker } from '../game/TutorialSteps';
-import { BuildingType, buildingName, buildingOutputs, resourceName } from '../economy/types';
+import {
+  BuildingType,
+  buildCost,
+  buildingInputs,
+  buildingName,
+  buildingOutputs,
+  productionInterval,
+  requiresSettler,
+  resourceName,
+} from '../economy/types';
 import { UnitKind, UnitStance } from '../game/types';
 import { SaveManager } from '../core/SaveManager';
 import { soundManager } from '../audio/SoundManager';
@@ -644,9 +653,33 @@ export class GameController {
     this.statusTimer = 3.2;
   }
 
+  pioneerExpandHere(): void {
+    const selIds = this.inputController.getSelectedUnitIds();
+    const pioneers = this.gameLoop.unitManager
+      .getAliveUnits()
+      .filter(u => selIds.has(u.id) && u.ownerId === PLAYER_ID && u.kind === UnitKind.Pioneer);
+    if (pioneers.length === 0) return;
+
+    let totalClaimed = 0;
+    for (const p of pioneers) {
+      totalClaimed += this.gameLoop.territoryManager.claimTerritoryAt(p.x, p.y, PLAYER_ID);
+      this.effectsRenderer.spawnConstructionBurst(p.x, p.y);
+    }
+    this.territoryRenderer.refresh();
+    soundManager.play('place', 0.6);
+    this.setStatus(
+      totalClaimed > 0
+        ? `Pioneer expanded your territory (+${totalClaimed} tiles)!`
+        : 'Territory border fortified around Pioneer.',
+    );
+    this.pushSnapshot();
+  }
+
   private pushSnapshot(): void {
     const eco = this.gameLoop.economy;
     const um = this.gameLoop.unitManager;
+    const cm = this.gameLoop.constructionManager;
+    const logisticsItems = eco.logistics.getItems();
     const alive = um.getAliveUnits();
     const playerUnits = alive.filter(u => u.ownerId === PLAYER_ID);
     const enemyUnits = alive.filter(u => u.ownerId === ENEMY_ID);
@@ -654,31 +687,142 @@ export class GameController {
     const selUnitIds = this.inputController.getSelectedUnitIds();
     const selectedUnits = playerUnits
       .filter(u => selUnitIds.has(u.id))
-      .map(u => ({
-        id: u.id,
-        kind: u.kind,
-        ownerId: u.ownerId,
-        hp: u.hp,
-        maxHp: u.getMaxHp(),
-        state: u.state,
-        stance: u.stance,
-      }));
+      .map(u => {
+        const ux = Math.round(u.x);
+        const uy = Math.round(u.y);
+        const tile = this.gameLoop.map.get(ux, uy);
+        const onOwnedTile = tile?.territory === PLAYER_ID;
+
+        let role: 'Carrier' | 'Digger' | 'Builder' | 'Worker' | 'Pioneer' | 'Soldier' | 'Idle' = 'Idle';
+        let taskSummary = 'Idle — awaiting task';
+
+        if (u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman) {
+          role = 'Soldier';
+          taskSummary = u.attackTargetId !== null
+            ? `Engaging enemy #${u.attackTargetId}`
+            : 'Ready — right-click ground to move or enemy to attack';
+        } else if (u.kind === UnitKind.Pioneer) {
+          role = 'Pioneer';
+          taskSummary = onOwnedTile
+            ? `Inside your border at (${ux}, ${uy}) — move toward the frontier to expand`
+            : `On frontier at (${ux}, ${uy}) — click Expand Territory Here to claim land`;
+        } else if (u.constructionRole === 'digger' && u.constructionTargetSite !== null) {
+          role = 'Digger';
+          const siteB = eco.getBuilding(u.constructionTargetSite);
+          taskSummary = siteB
+            ? `Leveling ground for ${buildingName(siteB.kind)} at (${siteB.x}, ${siteB.y})`
+            : 'Leveling construction site';
+        } else if (u.constructionRole === 'builder' && u.constructionTargetSite !== null) {
+          role = 'Builder';
+          const siteB = eco.getBuilding(u.constructionTargetSite);
+          taskSummary = siteB
+            ? `Constructing ${buildingName(siteB.kind)} at (${siteB.x}, ${siteB.y})`
+            : 'Constructing building';
+        } else if (u.carrying && u.logisticsTargetBuildingIndex !== null) {
+          role = 'Carrier';
+          const destB = eco.getBuilding(u.logisticsTargetBuildingIndex);
+          const itemLabel = `${u.carrying.amount}× ${resourceName(u.carrying.resource)}`;
+          taskSummary = destB
+            ? `Delivering ${itemLabel} → ${buildingName(destB.kind)} (${destB.x}, ${destB.y})`
+            : `Carrying ${itemLabel}`;
+        } else if (u.logisticsTargetItemId !== null) {
+          role = 'Carrier';
+          const item = logisticsItems.find(i => i.id === u.logisticsTargetItemId);
+          const destB = u.logisticsTargetBuildingIndex !== null
+            ? eco.getBuilding(u.logisticsTargetBuildingIndex)
+            : undefined;
+          if (item && destB) {
+            taskSummary = `Fetching ${resourceName(item.type)} at (${item.x}, ${item.y}) → ${buildingName(destB.kind)} (${destB.x}, ${destB.y})`;
+          } else if (item) {
+            taskSummary = `Heading to pick up ${resourceName(item.type)} at (${item.x}, ${item.y})`;
+          } else {
+            taskSummary = 'Heading to pick up resource crate';
+          }
+        } else if (u.assignedBuilding !== null) {
+          role = 'Worker';
+          const workB = eco.getBuilding(u.assignedBuilding);
+          if (u.carrying && workB) {
+            taskSummary = `Delivering ${u.carrying.amount}× ${resourceName(u.carrying.resource)} to ${buildingName(workB.kind)}`;
+          } else if (workB) {
+            taskSummary = `Assigned to ${buildingName(workB.kind)} at (${workB.x}, ${workB.y})`;
+          }
+        } else if (u.carrying) {
+          role = 'Carrier';
+          taskSummary = `Carrying ${u.carrying.amount}× ${resourceName(u.carrying.resource)}`;
+        }
+
+        return {
+          id: u.id,
+          kind: u.kind,
+          ownerId: u.ownerId,
+          x: ux,
+          y: uy,
+          hp: u.hp,
+          maxHp: u.getMaxHp(),
+          state: u.state,
+          stance: u.stance,
+          role,
+          carrying: u.carrying ? { resource: u.carrying.resource, amount: u.carrying.amount } : null,
+          taskSummary,
+          onOwnedTile,
+        };
+      });
 
     const selBIdx = this.inputController.getSelectedBuildingIndex();
     const rawB = selBIdx !== null ? eco.getBuilding(selBIdx) : undefined;
-    const selectedBuilding = rawB && rawB.hp > 0
-      ? {
-          index: rawB.index,
-          kind: rawB.kind,
-          ownerId: rawB.ownerId,
-          x: rawB.x,
-          y: rawB.y,
-          hp: rawB.hp,
-          maxHp: rawB.maxHp,
-          constructionProgress: rawB.constructionProgress,
-          isActive: rawB.isActive,
-        }
-      : null;
+    let selectedBuilding = null;
+    if (rawB && rawB.hp > 0) {
+      const site = cm.sites.get(rawB.index);
+      const isComplete = rawB.constructionProgress >= 1.0;
+      const reqCosts = site ? site.requiredMaterials : buildCost(rawB.kind);
+      const constructionMaterials = reqCosts.map(c => ({
+        resource: c.resource,
+        needed: c.amount,
+        delivered: isComplete ? c.amount : (rawB.inputBuffer[c.resource as number] ?? 0),
+      }));
+
+      const inputs = buildingInputs(rawB.kind).map(inp => ({
+        resource: inp.resource,
+        required: inp.amount,
+        buffered: rawB.inputBuffer[inp.resource as number] ?? 0,
+      }));
+
+      const outputs = buildingOutputs(rawB.kind).map(out => {
+        const waitingOnGround = logisticsItems.filter(
+          i => i.type === out.resource && Math.hypot(i.x - rawB.x, i.y - rawB.y) <= 2.2,
+        ).length;
+        return {
+          resource: out.resource,
+          amount: out.amount,
+          waitingOnGround,
+        };
+      });
+
+      const interval = productionInterval(rawB.kind);
+      const productionProgress = interval > 0 ? Math.min(1, rawB.productionCounter / interval) : 0;
+
+      selectedBuilding = {
+        index: rawB.index,
+        kind: rawB.kind,
+        ownerId: rawB.ownerId,
+        x: rawB.x,
+        y: rawB.y,
+        hp: rawB.hp,
+        maxHp: rawB.maxHp,
+        constructionProgress: rawB.constructionProgress,
+        constructionPhase: isComplete ? ('complete' as const) : (site?.phase ?? 'building'),
+        constructionMaterials,
+        diggerAssigned: site?.diggerAssigned ?? null,
+        builderAssigned: site?.builderAssigned ?? null,
+        isActive: rawB.isActive,
+        inputs,
+        outputs,
+        productionProgress,
+        assignedSettlers: rawB.assignedSettlers.length,
+        maxSettlers: rawB.maxSettlers,
+        requiresSettler: requiresSettler(rawB.kind),
+      };
+    }
 
     const cam = this.cameraController.getTargetXZ();
     const resCopy: Record<number, number> = {};

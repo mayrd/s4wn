@@ -97,6 +97,23 @@ export class GameLoop {
     const skipIndices = new Set(this.constructionManager.sites.keys());
     this.economy.tick(1.0, skipIndices);
 
+    // Keep building footprints blocked so settlers walk around buildings, never through them
+    if (typeof this.map.syncBuildingBlockers === 'function' && Array.isArray(this.economy.buildings)) {
+      this.map.syncBuildingBlockers(
+        this.economy.buildings.map(b => ({
+          x: b.x,
+          y: b.y,
+          hp: b.hp,
+          radius:
+            b.kind === BuildingType.Castle ||
+            b.kind === BuildingType.Fortress ||
+            b.kind === BuildingType.DarkFortress
+              ? 1
+              : 0, // Castle/Fortress 3x3, others 1x1
+        })),
+      );
+    }
+
     // Construction manager — handles digger, materials, builder phases
     this.constructionManager.tick(this.unitManager, this.economy, this.map);
 
