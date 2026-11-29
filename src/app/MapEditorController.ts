@@ -93,7 +93,10 @@ export class MapEditorController {
       Math.floor(this.map.height * 0.5),
     );
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
-    this.envRenderer.setLowQuality(this.postFx.getTier() === 'low');
+    const isLow = this.postFx.getTier() === 'low';
+    this.envRenderer.setLowQuality(isLow);
+    this.terrainRenderer.setLowQuality(isLow);
+    this.waterRenderer.setLowQuality(isLow);
     this.applyTheme(this.themeId);
 
     // Preload sculpted nature GLBs asynchronously
@@ -113,6 +116,7 @@ export class MapEditorController {
       if (this.disposed) return;
       const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
       this.cameraController.update(dt);
+      this.terrainRenderer.update(dt);
       this.waterRenderer.update(dt);
       this.envRenderer.update(dt);
       this.scenicRenderer.update(dt, []);
@@ -134,9 +138,11 @@ export class MapEditorController {
 
     const highQuality = this.postFx ? this.postFx.getTier() !== 'low' : false;
     this.terrainRenderer = new SplatTerrainRenderer(this.scene, this.map, highQuality ? 2 : 1);
+    this.terrainRenderer.setLowQuality(!highQuality);
     this.terrainRenderer.build();
 
     this.waterRenderer = new WaterRenderer(this.scene, this.map.width, this.map.height, this.map);
+    this.waterRenderer.setLowQuality(!highQuality);
     this.waterRenderer.build();
 
     this.envRenderer = new EnvironmentRenderer(this.scene, this.map, this.glbCache);
@@ -158,6 +164,8 @@ export class MapEditorController {
       } else if (info.type === PointerEventTypes.POINTERUP) {
         if (this.isPainting) {
           this.isPainting = false;
+          this.waterRenderer.rebuild();
+          this.waterRenderer.applyTheme(getVisualTheme(this.themeId));
         }
       }
     });

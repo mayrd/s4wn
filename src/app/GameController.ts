@@ -234,15 +234,15 @@ export class GameController {
     this.terrainRenderer = new SplatTerrainRenderer(this.scene, map);
     this.terrainRenderer.build();
 
-    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height, map);
+    this.fogRenderer = new FogOfWarRenderer(this.scene, map);
+    this.fogRenderer.build();
+    const fowTex = this.fogRenderer.getTexture();
+
+    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height, map, fowTex);
     this.waterRenderer.build();
 
     this.territoryRenderer = new TerritoryRenderer(this.scene, map);
     this.territoryRenderer.build();
-
-    this.fogRenderer = new FogOfWarRenderer(this.scene, map);
-    this.fogRenderer.build();
-    const fowTex = this.fogRenderer.getTexture();
 
     this.glbCache = new GlbAssetCache(this.scene);
 
@@ -271,6 +271,8 @@ export class GameController {
     const isLowTier = this.postFx.getTier() === 'low';
     this.envRenderer.setLowQuality(isLowTier);
     this.terrainRenderer.setLowQuality(isLowTier);
+    this.waterRenderer.setLowQuality(isLowTier);
+    this.waterRenderer.applyTheme(getVisualTheme(this.themeId));
     if (!isLowTier) {
       this.terrainRenderer.setSubdivision(2);
       this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
@@ -528,6 +530,7 @@ export class GameController {
     this.gameLoop.viewCuller.setCenter(camPos.x, camPos.z);
 
     this.gameLoop.update(dt);
+    this.terrainRenderer.update(dt);
     this.waterRenderer.update(dt);
     this.envRenderer.update(dt);
     this.wildlifeRenderer.update(dt);

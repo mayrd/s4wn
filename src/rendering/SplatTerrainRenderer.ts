@@ -74,6 +74,7 @@ uniform vec3 uThemeTint;
 uniform vec3 uGritTint;
 uniform vec3 uCliffTint;
 uniform float uLowQuality;
+uniform float uTime;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -201,9 +202,28 @@ void main() {
     }
   }
 
-  // Wet shoreline darkening & subtle coastal pebble tint near water level
-  float shoreWet = smoothstep(0.42, 0.04, vWorldPos.y) * (1.0 - wB.g * 0.5);
-  col = mix(col, col * vec3(0.68, 0.65, 0.58), shoreWet * 0.58);
+  // Sunlit coastal beach sand & wet shoreline darkening + underwater seabed caustics
+  float beachBand = smoothstep(0.32, -0.05, vWorldPos.y) * smoothstep(-0.75, -0.18, vWorldPos.y);
+  if (beachBand > 0.01) {
+    vec3 sandBed = texture2D(texDesert, uvFine * 1.15).rgb * vec3(0.92, 0.88, 0.78);
+    col = mix(col, sandBed, beachBand * 0.55);
+  }
+  float shoreWet = smoothstep(0.28, -0.06, vWorldPos.y) * smoothstep(-0.42, -0.12, vWorldPos.y);
+  col = mix(col, col * vec3(0.74, 0.70, 0.62), shoreWet * 0.48);
+
+  // Shimmering underwater sun caustics projected onto the submerged seabed (visible through see-through water!)
+  if (uLowQuality < 0.5 && vWorldPos.y < -0.20) {
+    float subDepth = clamp((-0.20 - vWorldPos.y) / 1.1, 0.0, 1.0);
+    float caustFade = smoothstep(0.0, 0.12, subDepth) * (1.0 - smoothstep(0.45, 1.0, subDepth));
+    if (caustFade > 0.01) {
+      vec2 cp1 = vWorldPos.xz * 1.55 + vec2(uTime * 0.24, -uTime * 0.17);
+      vec2 cp2 = vWorldPos.xz * 2.10 - vec2(uTime * 0.20, uTime * 0.26);
+      float cw1 = sin(cp1.x + sin(cp1.y * 1.25 + uTime * 0.6)) * cos(cp1.y + cos(cp1.x * 1.15 - uTime * 0.5));
+      float cw2 = sin(cp2.x * 1.1 - cos(cp2.y * 1.35 - uTime * 0.7)) * cos(cp2.y * 1.1 + sin(cp2.x * 1.25 + uTime * 0.5));
+      float caust = pow(clamp(1.0 - abs(cw1 + cw2) * 0.55, 0.0, 1.0), 4.0);
+      col += vec3(0.36, 0.74, 0.68) * (caust * caustFade * 0.65);
+    }
+  }
 
   // Dark Tribe Blight (splatB.a): scorched obsidian soil with eerie violet fissures
   float blight = wB.a;
@@ -233,9 +253,15 @@ export class SplatTerrainRenderer {
   private splatTextures: RawTexture[] = [];
   private subdiv: number;
   private lowQuality = false;
+  private elapsed = 0;
 
   constructor(private scene: Scene, private map: GameMap, subdiv = 1) {
     this.subdiv = Math.max(1, Math.min(2, subdiv));
+  }
+
+  update(dt: number): void {
+    this.elapsed += dt;
+    this.material?.setFloat('uTime', this.elapsed);
   }
 
   setSubdivision(subdiv: number): void {
@@ -312,6 +338,7 @@ export class SplatTerrainRenderer {
           'uGritTint',
           'uCliffTint',
           'uLowQuality',
+          'uTime',
         ],
         samplers: [
           'splatA', 'splatB',
@@ -349,6 +376,7 @@ export class SplatTerrainRenderer {
     mat.setVector3('uGritTint', new Vector3(0.66, 0.58, 0.45));
     mat.setVector3('uCliffTint', new Vector3(0.96, 0.93, 0.86));
     mat.setFloat('uLowQuality', this.lowQuality ? 1.0 : 0.0);
+    mat.setFloat('uTime', this.elapsed);
     mat.backFaceCulling = false;
 
     mesh.material = mat;
