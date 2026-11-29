@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { GameCommands, MapSizeOption } from '../app/GameStore';
-import { REQUIRED_ASSETS, ALL_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
+import { REQUIRED_ASSETS, HUMAN_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
 
 interface MainMenuProps {
@@ -27,17 +27,14 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
         <p class="menu-subtitle">Settlers IV · Web-Native v2</p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-          {ALL_NATIONS.map((id) => {
+          {HUMAN_NATIONS.map((id) => {
             const m = NATION_META[id];
             return (
               <button
                 key={id}
                 class={`btn btn-sm ${nation === id ? 'btn-active' : ''}`}
                 data-testid={`select-${id}`}
-                style={{
-                  borderLeft: `3px solid ${m.color}`,
-                  gridColumn: id === 'dark' ? 'span 2' : undefined,
-                }}
+                style={{ borderLeft: `3px solid ${m.color}` }}
                 onClick={() => setNation(id)}
               >
                 {m.label}
@@ -99,25 +96,35 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           </button>
         )}
 
-        <label class="btn" style={{ textAlign: 'center', cursor: 'pointer' }} data-testid="btn-watch-replay">
-          📽️ Watch Replay (.json)
-          <input
-            type="file"
-            accept=".json,application/json"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const file = (e.target as HTMLInputElement).files?.[0];
-              if (!file) return;
-              void file.text().then((text) => commands.watchReplay(text));
-            }}
-          />
-        </label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+          <button
+            class="btn"
+            data-testid="btn-open-editor"
+            onClick={() => commands.openMapEditor(mapSize, theme)}
+          >
+            🗺️ Map Editor
+          </button>
+
+          <label class="btn" style={{ textAlign: 'center', cursor: 'pointer' }} data-testid="btn-watch-replay">
+            📽️ Watch Replay
+            <input
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = (e.target as HTMLInputElement).files?.[0];
+                if (!file) return;
+                void file.text().then((text) => commands.watchReplay(text));
+              }}
+            />
+          </label>
+        </div>
 
         <div class="menu-hints">
           <strong>Controls</strong>
           <br />• WASD / Arrows: Pan · Wheel: Zoom close into meadows · Q/E: Rotate
           <br />• Left-click / Drag: Select · Right-click: Move or attack
-          <br />• Space: Pause · F3: Debug · <a href="/?explorer=1" style={{ color: '#e6b85c' }}>Asset Explorer</a>
+          <br />• Space: Pause · F3: Debug · <a href="/?explorer=1" style={{ color: '#e6b85c' }}>Asset Explorer</a> · <a href="/?editor=1" style={{ color: '#e6b85c' }}>Map Editor</a>
         </div>
       </div>
     </div>

@@ -223,6 +223,21 @@ def apply_box_uv(obj, uv_scale=0.55):
     bm.free()
 
 
+def material_uv_multiplier(mat):
+    if mat is None:
+        return 1.0
+    n = mat.name.lower()
+    if n.endswith("_wood") or n.endswith("_door"):
+        return 2.75
+    if n.endswith("_stone"):
+        return 2.65
+    if n.endswith("_roof") or n.endswith("_farm_roof"):
+        return 2.35
+    if n.endswith("_wall"):
+        return 1.85
+    return 1.0
+
+
 def finish_mesh(mesh, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), uv_scale=0.55, smooth=False):
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
@@ -234,7 +249,7 @@ def finish_mesh(mesh, name, mat, loc=(0, 0, 0), rot=(0, 0, 0), uv_scale=0.55, sm
         for p in obj.data.polygons:
             p.use_smooth = True
     bpy.context.view_layer.update()
-    apply_box_uv(obj, uv_scale=uv_scale)
+    apply_box_uv(obj, uv_scale=uv_scale * material_uv_multiplier(mat))
     return obj
 
 
@@ -1025,6 +1040,7 @@ def render_preview(out_path):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     do_preview = "--preview" in argv
+    buildings_only = "--buildings-only" in argv
 
     total = 0
     max_kb = 0.0
@@ -1041,6 +1057,8 @@ def main():
             kb = os.path.getsize(out) / 1024.0
             max_kb = max(max_kb, kb)
             total += 1
+        if buildings_only:
+            continue
         for uk in UNITS:
             reset_scene()
             mats = make_nation_mats(nation)

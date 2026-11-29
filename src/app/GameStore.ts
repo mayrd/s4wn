@@ -153,6 +153,7 @@ export interface GameCommands {
   startTutorial: () => void;
   loadSavedGame: () => void;
   watchReplay: (replayJson: string) => void;
+  openMapEditor: (mapSize?: MapSizeOption, theme?: ThemeId) => void;
   exitToMenu: () => void;
   togglePauseMenu: () => void;
   toggleEconomyPanel: () => void;

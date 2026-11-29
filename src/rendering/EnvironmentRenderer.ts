@@ -68,11 +68,14 @@ export class EnvironmentRenderer {
   build(): void {
     const pineTrunks: number[] = [];
     const pineCanopies: number[] = [];
+    const pineGlbMats: number[] = [];
     const treeShadows: number[] = [];
 
     const oakTrunks: number[] = [];
     const oakCrowns: number[] = [];
+    const oakGlbMats: number[] = [];
     const bushes: number[] = [];
+    const bushGlbMats: number[] = [];
     const ferns: number[] = [];
 
     const grassTufts: number[] = [];
@@ -122,10 +125,12 @@ export class EnvironmentRenderer {
             if (r2 > 0.24) {
               pushM(pineTrunks, new Vector3(wx, wy + 0.38 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28, tiltX, tiltZ);
               pushM(pineCanopies, new Vector3(wx, wy + 0.38 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28, tiltX, tiltZ);
+              pushM(pineGlbMats, new Vector3(wx, wy - 0.04, wz), new Vector3(sc * 1.12, sc * 1.12, sc * 1.12), r1 * 6.28, tiltX, tiltZ);
               pushM(treeShadows, new Vector3(wx + 0.16 * sc, wy + 0.04, wz + 0.12 * sc), new Vector3(sc * 0.95, 1, sc * 0.95));
             } else {
               pushM(oakTrunks, new Vector3(wx, wy + 0.45 * sc, wz), new Vector3(sc * 1.1, sc, sc * 1.1), r1 * 6.28, tiltX, tiltZ);
               pushM(oakCrowns, new Vector3(wx, wy + 1.32 * sc, wz), new Vector3(sc * 1.15, sc * 0.92, sc * 1.15), r2 * 6.28);
+              pushM(oakGlbMats, new Vector3(wx, wy - 0.04, wz), new Vector3(sc * 1.15, sc * 1.12, sc * 1.15), r1 * 6.28, tiltX, tiltZ);
               pushM(treeShadows, new Vector3(wx + 0.2 * sc, wy + 0.04, wz + 0.15 * sc), new Vector3(sc * 1.15, 1, sc * 1.15));
             }
           } else if (r3 > 0.52) {
@@ -137,6 +142,7 @@ export class EnvironmentRenderer {
               pushM(ferns, new Vector3(wx, wy + 0.24 * sc, wz), new Vector3(sc, sc, sc), r1 * 6.28);
             } else {
               pushM(bushes, new Vector3(wx, wy + 0.22 * sc, wz), new Vector3(sc * 1.15, sc * 0.78, sc), r1 * 6.28);
+              pushM(bushGlbMats, new Vector3(wx, wy - 0.02, wz), new Vector3(sc * 1.1, sc * 1.0, sc * 1.1), r1 * 6.28);
             }
           }
           continue;
@@ -186,6 +192,7 @@ export class EnvironmentRenderer {
             const sc = 0.85 + r2 * 0.4;
             pushM(oakTrunks, new Vector3(ox, oy + 0.45 * sc, oz), new Vector3(sc, sc, sc), r3 * 6.28);
             pushM(oakCrowns, new Vector3(ox, oy + 1.3 * sc, oz), new Vector3(sc * 1.15, sc * 0.9, sc * 1.15), r1 * 6.28);
+            pushM(oakGlbMats, new Vector3(ox, oy - 0.04, oz), new Vector3(sc * 1.15, sc * 1.12, sc * 1.15), r3 * 6.28);
             pushM(treeShadows, new Vector3(ox + 0.2 * sc, oy + 0.04, oz + 0.15 * sc), new Vector3(sc * 1.15, 1, sc * 1.15));
           } else if (!nearCastle && r1 < 0.06) {
             const bx = x + (r2 - 0.5) * 0.5;
@@ -193,6 +200,7 @@ export class EnvironmentRenderer {
             const by = this.map.getHeightAt(bx, bz);
             const sc = 0.65 + r2 * 0.45;
             pushM(bushes, new Vector3(bx, by + 0.22 * sc, bz), new Vector3(sc * 1.1, sc * 0.75, sc), r3 * 6.28);
+            pushM(bushGlbMats, new Vector3(bx, by - 0.02, bz), new Vector3(sc * 1.1, sc * 1.0, sc * 1.1), r3 * 6.28);
           }
           continue;
         }
@@ -238,7 +246,7 @@ export class EnvironmentRenderer {
 
     const pineGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.pine_tree,
-      new Float32Array(pineTrunks),
+      new Float32Array(pineGlbMats),
       'env-pine-glb',
     );
     if (pineGlb) {
@@ -258,7 +266,7 @@ export class EnvironmentRenderer {
 
     const oakGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.oak_tree,
-      new Float32Array(oakTrunks),
+      new Float32Array(oakGlbMats),
       'env-oak-glb',
     );
     if (oakGlb) {
@@ -270,7 +278,7 @@ export class EnvironmentRenderer {
 
     const bushGlb = glb?.createThinInstanceMeshes(
       REQUIRED_ASSETS.nature.meadow_bush,
-      new Float32Array(bushes),
+      new Float32Array(bushGlbMats),
       'env-bush-glb',
     );
     if (bushGlb) {

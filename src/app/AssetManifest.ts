@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v4';
+export const ASSET_VERSION = 'detailed-v5';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -19,6 +19,14 @@ export const ALL_NATIONS: readonly PlayableNation[] = [
   'mayans',
   'trojans',
   'dark',
+] as const;
+
+/** Human-playable factions (Dark Tribe is AI-only, matching Settlers IV). */
+export const HUMAN_NATIONS: readonly PlayableNation[] = [
+  'romans',
+  'vikings',
+  'mayans',
+  'trojans',
 ] as const;
 
 export interface NationMeta {
@@ -94,6 +102,7 @@ export const REQUIRED_ASSETS = {
     snow: '/terrain/terrain_snow.png',
     water: '/terrain/terrain_water.png',
     swamp: '/terrain/terrain_swamp.png',
+    detailNormal: '/terrain/terrain_detail_normal.png',
   },
   foliage: {
     grassTuft: '/textures/foliage/grass_tuft.png',
