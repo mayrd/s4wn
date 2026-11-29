@@ -68,6 +68,7 @@ async function startMatch(
   playbackReplay?: import('./core/ReplayLog').ReplayLog,
   scenario: import('./game/ScenarioPresets').ScenarioId = 'standard',
   customMap?: import('./game/ScenarioPresets').CustomMapPayload,
+  campaignMissionId?: string,
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -78,13 +79,32 @@ async function startMatch(
     throw new Error('Missing #renderCanvas element');
   }
   const { GameController } = await import('./app/GameController');
-  controller = new GameController(canvas, store, mode, nation, mapSize, theme, playbackReplay, scenario, customMap);
+  controller = new GameController(
+    canvas,
+    store,
+    mode,
+    nation,
+    mapSize,
+    theme,
+    playbackReplay,
+    scenario,
+    customMap,
+    campaignMissionId,
+  );
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
   startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring', scenario = 'standard') => {
     void startMatch('new', nation, mapSize, theme, undefined, scenario).catch((err) => errorHandler.handleError('StartMatch', err));
+  },
+  startCampaignMission: (missionId: string) => {
+    void (async () => {
+      const { CAMPAIGN_MISSIONS } = await import('./game/CampaignMissions');
+      const m = CAMPAIGN_MISSIONS.find((x) => x.id === missionId);
+      if (!m) return;
+      await startMatch('new', m.nation, m.mapSize, m.theme, undefined, m.scenario, undefined, m.id);
+    })().catch((err) => errorHandler.handleError('StartCampaign', err));
   },
   startCustomMap: (mapJson: string, nation = 'romans') => {
     void (async () => {
@@ -138,6 +158,7 @@ store.commands = {
       tutorial: null,
     });
   },
+  toggleDayDusk: () => controller?.toggleDayDusk(),
   togglePauseMenu: () => controller?.togglePauseMenu(),
   toggleEconomyPanel: () => controller?.toggleEconomyPanel(),
   setDistributionPriority: (r, b, p) => controller?.setDistributionPriority(r, b, p),

@@ -29,6 +29,8 @@ import {
   ResourceCatalogEntry,
   NATURE_MODEL_CATALOG,
   NatureCatalogEntry,
+  SPECIALIST_MODEL_CATALOG,
+  SpecialistCatalogEntry,
   ALL_NATIONS,
   NATION_META,
   PlayableNation,
@@ -72,7 +74,7 @@ interface ModelStats {
 type ExplorerFilter = 'all' | PlayableNation | 'resources' | 'world';
 
 type ExplorerItem =
-  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry }
+  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry }
   | { kind: 'procedural'; id: string; label: string; subtitle: string; filterGroup: 'world'; entry: ProceduralModelEntry };
 
 const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
@@ -82,6 +84,15 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
     label: entry.label,
     subtitle: `${entry.nation} · ${entry.category}`,
     filterGroup: entry.nation,
+    url: entry.url,
+    entry,
+  })),
+  ...SPECIALIST_MODEL_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'glb',
+    id: entry.id,
+    label: entry.label,
+    subtitle: 'specialist · unit .glb',
+    filterGroup: 'world',
     url: entry.url,
     entry,
   })),

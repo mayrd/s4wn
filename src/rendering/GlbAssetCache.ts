@@ -115,10 +115,13 @@ export function resolveUnitGlbUrl(kind: UnitKind, nation: PlayableNation = 'roma
     case UnitKind.Bowman:
       return u.bowman;
     case UnitKind.Pioneer:
-    case UnitKind.Geologist:
-    case UnitKind.Thief:
-    case UnitKind.Gardener:
       return u.pioneer;
+    case UnitKind.Geologist:
+      return REQUIRED_ASSETS.specialists.geologist;
+    case UnitKind.Thief:
+      return REQUIRED_ASSETS.specialists.thief;
+    case UnitKind.Gardener:
+      return REQUIRED_ASSETS.specialists.gardener;
     default:
       return u.settler;
   }
@@ -129,7 +132,7 @@ export class GlbAssetCache {
 
   constructor(private scene: Scene) {}
 
-  /** Preload only the specified nations + shared 3D resource GLBs. */
+  /** Preload only the specified nations + shared 3D resource, nature & specialist GLBs. */
   async preloadNations(nations: PlayableNation[]): Promise<void> {
     const urls = new Set<string>();
     for (const nation of nations) {
@@ -141,6 +144,9 @@ export class GlbAssetCache {
       urls.add(u);
     }
     for (const u of Object.values(REQUIRED_ASSETS.nature)) {
+      urls.add(u);
+    }
+    for (const u of Object.values(REQUIRED_ASSETS.specialists)) {
       urls.add(u);
     }
 

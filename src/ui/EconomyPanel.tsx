@@ -1,5 +1,8 @@
+import { useState } from 'preact/hooks';
 import { GameCommands, GameSnapshot } from '../app/GameStore';
-import { ResourceType, resourceName } from '../economy/types';
+import { ResourceType } from '../economy/types';
+import { useTranslation } from '../i18n/i18n';
+import { tBuildingName, tResourceName } from '../i18n/gameNames';
 
 interface EconomyPanelProps {
   snap: GameSnapshot;
@@ -28,89 +31,199 @@ const ALL_RESOURCE_TYPES: ResourceType[] = [
   ResourceType.Weapons,
 ];
 
+const CHART_RESOURCES: ResourceType[] = [
+  ResourceType.Wood,
+  ResourceType.Planks,
+  ResourceType.Stone,
+  ResourceType.Bread,
+  ResourceType.IronIngots,
+  ResourceType.Gold,
+  ResourceType.Weapons,
+];
+
+function Sparkline({ data }: { data: number[] }) {
+  const pts = data.length >= 2 ? data : [data[0] ?? 0, data[0] ?? 0];
+  const max = Math.max(1, ...pts);
+  const w = 120;
+  const h = 24;
+  const coords = pts
+    .map((v, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - (v / max) * (h - 4) - 2).toFixed(1)}`)
+    .join(' ');
+  return (
+    <svg width={w} height={h} style={{ display: 'block' }}>
+      <polyline fill="none" stroke="#e6b85c" strokeWidth="1.6" points={coords} />
+    </svg>
+  );
+}
+
+const STATUS_BADGE: Record<string, { label: string; color: string }> = {
+  working: { label: 'Working', color: '#81c784' },
+  full: { label: 'Full 8/8', color: '#ffb74d' },
+  paused: { label: 'Paused', color: '#90a4ae' },
+  no_worker: { label: 'No Worker', color: '#ef9a9a' },
+  building: { label: 'Building', color: '#64b5f6' },
+};
+
 export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
+  const { locale } = useTranslation();
+  const [tab, setTab] = useState<'stockpile' | 'overview'>('stockpile');
+
   return (
     <div class="outcome-backdrop" data-testid="economy-panel">
-      <div class="outcome-card" style={{ width: '540px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
+      <div class="outcome-card" style={{ width: '560px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
           <h2 class="selection-title" style={{ margin: 0 }}>
-            📊 Economy &amp; Goods Distribution
+            📊 Economy &amp; Settlement Overview
           </h2>
           <button class="btn btn-sm" onClick={() => commands.toggleEconomyPanel()}>
-            ✕ Close
+            ✕
           </button>
         </div>
 
-        <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
-          Global Stockpile ({snap.storageCapacity} max capacity)
-        </div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: '4px',
-            marginBottom: '14px',
-            fontSize: '0.72rem',
-          }}
-        >
-          {ALL_RESOURCE_TYPES.map((rt) => (
-            <div
-              key={rt}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '4px 6px',
-                background: 'rgba(20, 16, 12, 0.72)',
-                border: '1px solid rgba(212, 169, 92, 0.25)',
-                borderRadius: '4px',
-              }}
-            >
-              <span style={{ color: '#d8c9ab' }}>{resourceName(rt)}</span>
-              <strong style={{ color: '#ffe082' }}>{snap.resources[rt as number] ?? 0}</strong>
-            </div>
-          ))}
+        <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+          <button
+            class={`btn btn-sm ${tab === 'stockpile' ? 'btn-active' : ''}`}
+            onClick={() => setTab('stockpile')}
+          >
+            📦 Stockpile &amp; Priorities
+          </button>
+          <button
+            class={`btn btn-sm ${tab === 'overview' ? 'btn-active' : ''}`}
+            data-testid="eco-tab-overview"
+            onClick={() => setTab('overview')}
+          >
+            🏘️ Buildings ({snap.buildingOverview.length}) &amp; Charts
+          </button>
         </div>
 
-        <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
-          Goods Distribution Priorities (1 = Low · 5 = Urgent)
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginBottom: '12px' }}>
-          {snap.distributionRules.map((rule) => (
+        {tab === 'stockpile' ? (
+          <>
+            <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
+              Global Stockpile ({snap.storageCapacity} max) · ⚔️ Combat Bonus: +{snap.combatStrength}%
+            </div>
             <div
-              key={`${rule.resource}-${rule.building}`}
               style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '5px 8px',
-                background: 'rgba(20, 16, 12, 0.72)',
-                border: '1px solid rgba(212, 169, 92, 0.25)',
-                borderRadius: '5px',
-                fontSize: '0.74rem',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: '4px',
+                marginBottom: '14px',
+                fontSize: '0.72rem',
               }}
             >
-              <span style={{ color: '#e6dcc5' }}>{rule.label}</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input
-                  type="range"
-                  min="1"
-                  max="5"
-                  step="1"
-                  value={rule.priority}
-                  onInput={(e) =>
-                    commands.setDistributionPriority(
-                      rule.resource,
-                      rule.building,
-                      Number((e.target as HTMLInputElement).value),
-                    )
-                  }
-                />
-                <strong style={{ color: '#ffe082', minWidth: '18px', textAlign: 'right' }}>{rule.priority}</strong>
-              </div>
+              {ALL_RESOURCE_TYPES.map((rt) => (
+                <div
+                  key={rt}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '4px 6px',
+                    background: 'rgba(20, 16, 12, 0.72)',
+                    border: '1px solid rgba(212, 169, 92, 0.25)',
+                    borderRadius: '4px',
+                  }}
+                >
+                  <span style={{ color: '#d8c9ab' }}>{tResourceName(rt, locale)}</span>
+                  <strong style={{ color: '#ffe082' }}>{snap.resources[rt as number] ?? 0}</strong>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+
+            <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
+              Goods Distribution Priorities (1 = Low · 5 = Urgent)
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginBottom: '12px' }}>
+              {snap.distributionRules.map((rule) => (
+                <div
+                  key={`${rule.resource}-${rule.building}`}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '5px 8px',
+                    background: 'rgba(20, 16, 12, 0.72)',
+                    border: '1px solid rgba(212, 169, 92, 0.25)',
+                    borderRadius: '5px',
+                    fontSize: '0.74rem',
+                  }}
+                >
+                  <span style={{ color: '#e6dcc5' }}>{rule.label}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <input
+                      type="range"
+                      min="1"
+                      max="5"
+                      step="1"
+                      value={rule.priority}
+                      onInput={(e) =>
+                        commands.setDistributionPriority(
+                          rule.resource,
+                          rule.building,
+                          Number((e.target as HTMLInputElement).value),
+                        )
+                      }
+                    />
+                    <strong style={{ color: '#ffe082', minWidth: '18px', textAlign: 'right' }}>{rule.priority}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
+              Production History Sparklines
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '12px' }}>
+              {CHART_RESOURCES.map((rt) => (
+                <div
+                  key={rt}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '4px 8px',
+                    background: 'rgba(20, 16, 12, 0.72)',
+                    border: '1px solid rgba(212, 169, 92, 0.25)',
+                    borderRadius: '5px',
+                    fontSize: '0.72rem',
+                  }}
+                >
+                  <span>
+                    {tResourceName(rt, locale)}:{' '}
+                    <strong style={{ color: '#ffe082' }}>{snap.resources[rt] ?? 0}</strong>
+                  </span>
+                  <Sparkline data={snap.resourceHistory[rt] ?? [snap.resources[rt] ?? 0]} />
+                </div>
+              ))}
+            </div>
+
+            <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
+              Settlement Buildings (click to jump camera)
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '220px', overflowY: 'auto' }}>
+              {snap.buildingOverview.map((b) => {
+                const badge = STATUS_BADGE[b.status] ?? STATUS_BADGE.working;
+                return (
+                  <button
+                    key={b.index}
+                    class="btn btn-sm"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left' }}
+                    onClick={() => {
+                      commands.focusCamera(b.x, b.y);
+                      commands.toggleEconomyPanel();
+                    }}
+                  >
+                    <span>
+                      {tBuildingName(b.kind, locale)} ({b.x}, {b.y})
+                    </span>
+                    <span style={{ color: badge.color, fontWeight: 600 }}>{badge.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
