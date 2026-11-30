@@ -133,6 +133,7 @@ export class AtmosphereRenderer {
   setLowQuality(low: boolean): void {
     this.lowQuality = low;
     this.skyMat?.setFloat('uLowQuality', low ? 1.0 : 0.0);
+    this.skyDome?.setEnabled(!low);
     if (low) {
       this.disposeIbl();
     } else if (!this.envCube && this.lastTheme) {
@@ -172,7 +173,7 @@ export class AtmosphereRenderer {
         ],
       },
     );
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.disableDepthWrite = true;
     mat.setColor3('uSkyZenith', new Color3(0.32, 0.58, 0.88));
     mat.setColor3('uHorizonColor', new Color3(0.74, 0.84, 0.94));
@@ -184,6 +185,7 @@ export class AtmosphereRenderer {
     mat.setFloat('uLowQuality', this.lowQuality ? 1.0 : 0.0);
 
     dome.material = mat;
+    dome.setEnabled(!this.lowQuality);
     this.skyDome = dome;
     this.skyMat = mat;
   }

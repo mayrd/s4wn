@@ -169,7 +169,7 @@ export class RoadRenderer {
     mesh.isPickable = false;
     mesh.alwaysSelectAsActiveMesh = true;
 
-    this.fillBuffer(roads);
+    const hasAnyRoad = this.fillBuffer(roads);
     const maskTex = RawTexture.CreateRGBATexture(
       this.buffer,
       w,
@@ -217,6 +217,7 @@ export class RoadRenderer {
     mat.setColor3('uThemeTint', new Color3(1, 1, 1));
 
     mesh.material = mat;
+    mesh.setEnabled(hasAnyRoad);
     this.mesh = mesh;
     this.maskTex = maskTex;
     this.cobbleTex = cobbleTex;
@@ -231,18 +232,23 @@ export class RoadRenderer {
 
   refreshIfDirty(roads: RoadNetwork): void {
     if (!this.maskTex || !roads.consumeDirty()) return;
-    this.fillBuffer(roads);
-    this.maskTex.update(this.buffer);
+    const hasAnyRoad = this.fillBuffer(roads);
+    this.mesh?.setEnabled(hasAnyRoad);
+    if (hasAnyRoad) {
+      this.maskTex.update(this.buffer);
+    }
   }
 
-  private fillBuffer(roads: RoadNetwork): void {
+  private fillBuffer(roads: RoadNetwork): boolean {
     const w = this.map.width;
     const h = this.map.height;
+    let hasAny = false;
     for (let z = 0; z < h; z++) {
       for (let x = 0; x < w; x++) {
         const idx = (z * w + x) * 4;
         const stone = roads.hasStoneRoad(x, z);
         const dirt = roads.getWear(x, z);
+        if (stone || dirt > 0.04) hasAny = true;
 
         this.buffer[idx] = Math.round(Math.min(1, dirt) * 255);
         this.buffer[idx + 1] = stone ? 255 : 0;
@@ -250,6 +256,7 @@ export class RoadRenderer {
         this.buffer[idx + 3] = 255;
       }
     }
+    return hasAny;
   }
 
   dispose(): void {
