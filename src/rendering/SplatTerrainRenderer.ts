@@ -18,7 +18,10 @@ import {
   Effect,
   Texture,
   RawTexture,
+  BaseTexture,
   Engine,
+  Matrix,
+  Vector2,
   Vector3,
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
@@ -35,16 +38,19 @@ attribute vec2 uv;
 
 uniform mat4 worldViewProjection;
 uniform mat4 world;
+uniform mat4 uShadowMatrix;
 
 varying vec2 vUV;
 varying vec3 vWorldPos;
 varying vec3 vNormal;
+varying vec4 vShadowPos;
 
 void main() {
   vUV = uv;
   vec4 wp = world * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vNormal = normalize((world * vec4(normal, 0.0)).xyz);
+  vShadowPos = uShadowMatrix * wp;
   gl_Position = worldViewProjection * vec4(position, 1.0);
 }
 `;
@@ -55,9 +61,10 @@ precision highp float;
 varying vec2 vUV;
 varying vec3 vWorldPos;
 varying vec3 vNormal;
+varying vec4 vShadowPos;
 
 uniform sampler2D splatA; // R=grass, G=forest, B=desert, A=mountain
-uniform sampler2D splatB; // R=snow,  G=water,  B=swamp,  A=unused
+uniform sampler2D splatB; // R=snow,  G=water,  B=swamp,  A=blight
 
 uniform sampler2D texGrass;
 uniform sampler2D texForest;
@@ -67,6 +74,7 @@ uniform sampler2D texSnow;
 uniform sampler2D texWater;
 uniform sampler2D texSwamp;
 uniform sampler2D texDetailNormal;
+uniform sampler2D uShadowMap;
 
 uniform vec3 sunDir;
 uniform float tileRepeat;
@@ -75,6 +83,10 @@ uniform vec3 uGritTint;
 uniform vec3 uCliffTint;
 uniform float uLowQuality;
 uniform float uTime;
+uniform float uHasShadow;
+uniform float uShadowFloat;
+uniform float uShadowMapSize;
+uniform vec2 uShadowDepthValues;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -233,15 +245,58 @@ void main() {
     col = mix(col, darkSoil, clamp(blight * 0.92, 0.0, 0.92));
   }
 
-  // Directional sun + warm Mediterranean sky hemisphere + subtle valley AO & ridge warmth
+  // Directional sun + warm Mediterranean sky hemisphere + real soft sun shadows + drifting cloud shadows
   vec3 sDir = normalize(sunDir);
   float ndl = max(dot(bump, sDir), 0.0);
   float valleyAO = clamp(0.84 + vWorldPos.y * 0.055, 0.84, 1.06);
   float ridgeWarm = smoothstep(1.2, 3.8, vWorldPos.y) * ndl * 0.08;
-  vec3 skyTint = mix(vec3(0.85, 0.90, 0.97), vec3(1.07, 1.02, 0.92), ndl);
-  float light = (0.48 + 0.56 * ndl) * valleyAO;
 
-  vec3 finalCol = col * uThemeTint * skyTint * light + vec3(ridgeWarm, ridgeWarm * 0.85, ridgeWarm * 0.45);
+  // Real 4-tap Poisson directional shadow map lookup (buildings, towers, units, trees -> terrain!)
+  float sunVis = 1.0;
+  if (uLowQuality < 0.5 && uHasShadow > 0.5) {
+    vec3 clip = vShadowPos.xyz / max(vShadowPos.w, 0.0001);
+    vec2 suv = clip.xy * 0.5 + 0.5;
+    if (suv.x > 0.01 && suv.x < 0.99 && suv.y > 0.01 && suv.y < 0.99) {
+      float pixelDepth = clamp((vShadowPos.z + uShadowDepthValues.x) / uShadowDepthValues.y, 0.0, 1.0) - 0.0032;
+      float texel = 1.25 / max(256.0, uShadowMapSize);
+      vec4 bitShift = vec4(1.0 / (255.0 * 255.0 * 255.0), 1.0 / (255.0 * 255.0), 1.0 / 255.0, 1.0);
+      vec2 p0 = suv + vec2(-0.94201624, -0.39906216) * texel;
+      vec2 p1 = suv + vec2( 0.94558609, -0.76890725) * texel;
+      vec2 p2 = suv + vec2(-0.09418410, -0.92938870) * texel;
+      vec2 p3 = suv + vec2( 0.34495938,  0.29387760) * texel;
+      vec4 s0 = texture2D(uShadowMap, p0);
+      vec4 s1 = texture2D(uShadowMap, p1);
+      vec4 s2 = texture2D(uShadowMap, p2);
+      vec4 s3 = texture2D(uShadowMap, p3);
+      float d0 = mix(dot(s0, bitShift), s0.x, uShadowFloat);
+      float d1 = mix(dot(s1, bitShift), s1.x, uShadowFloat);
+      float d2 = mix(dot(s2, bitShift), s2.x, uShadowFloat);
+      float d3 = mix(dot(s3, bitShift), s3.x, uShadowFloat);
+      float occ = 0.0;
+      occ += step(d0, pixelDepth);
+      occ += step(d1, pixelDepth);
+      occ += step(d2, pixelDepth);
+      occ += step(d3, pixelDepth);
+      // Smooth frustum edge falloff so shadow boundary never pops abruptly
+      float edgeFade = smoothstep(0.78, 0.99, max(abs(clip.x), abs(clip.y)));
+      sunVis = mix(1.0 - (occ * 0.25) * 0.62, 1.0, edgeFade);
+    }
+  }
+
+  // Gentle drifting cumulus cloud shadows sweeping over sunlit hills & meadows (Anno 1800 atmosphere)
+  float cloudLight = 1.0;
+  if (uLowQuality < 0.5) {
+    vec2 cUV = vWorldPos.xz * 0.036 + vec2(uTime * 0.013, uTime * 0.007);
+    float cNoise = smoothNoise(cUV) * 0.65 + smoothNoise(cUV * 2.1 + 7.4) * 0.35;
+    float cloudShade = smoothstep(0.56, 0.80, cNoise);
+    cloudLight = 1.0 - cloudShade * 0.16;
+  }
+
+  float effectiveSun = ndl * sunVis * cloudLight;
+  vec3 skyTint = mix(vec3(0.76, 0.83, 0.94), vec3(1.08, 1.02, 0.91), effectiveSun);
+  float light = (0.46 + 0.58 * effectiveSun) * valleyAO;
+
+  vec3 finalCol = col * uThemeTint * skyTint * light + vec3(ridgeWarm, ridgeWarm * 0.85, ridgeWarm * 0.45) * sunVis;
   gl_FragColor = vec4(finalCol, 1.0);
 }
 `;
@@ -254,9 +309,39 @@ export class SplatTerrainRenderer {
   private subdiv: number;
   private lowQuality = false;
   private elapsed = 0;
+  private shadowTex: BaseTexture | null = null;
+  private shadowMapSize = 1024;
+  private shadowFloat = false;
 
   constructor(private scene: Scene, private map: GameMap, subdiv = 1) {
     this.subdiv = Math.max(1, Math.min(2, subdiv));
+  }
+
+  /** Bind the directional ShadowGenerator's shadow map so buildings & trees cast real soft shadows on terrain. */
+  setShadowSource(
+    shadowTex: BaseTexture | null,
+    mapSize: number,
+    isFloat: boolean,
+  ): void {
+    this.shadowTex = shadowTex;
+    this.shadowMapSize = mapSize;
+    this.shadowFloat = isFloat;
+    if (!this.material) return;
+    if (shadowTex) {
+      this.material.setTexture('uShadowMap', shadowTex);
+      this.material.setFloat('uHasShadow', 1.0);
+      this.material.setFloat('uShadowFloat', isFloat ? 1.0 : 0.0);
+      this.material.setFloat('uShadowMapSize', Math.max(256, mapSize));
+    } else {
+      this.material.setFloat('uHasShadow', 0.0);
+    }
+  }
+
+  /** Sync directional shadow projection matrix & depth bounds each frame. */
+  updateShadowMatrix(mat: Matrix | null, depthValues: { x: number; y: number }): void {
+    if (!this.material || !mat || !this.shadowTex) return;
+    this.material.setMatrix('uShadowMatrix', mat);
+    this.material.setVector2('uShadowDepthValues', new Vector2(depthValues.x, depthValues.y));
   }
 
   update(dt: number): void {
@@ -332,6 +417,7 @@ export class SplatTerrainRenderer {
         uniforms: [
           'world',
           'worldViewProjection',
+          'uShadowMatrix',
           'sunDir',
           'tileRepeat',
           'uThemeTint',
@@ -339,11 +425,16 @@ export class SplatTerrainRenderer {
           'uCliffTint',
           'uLowQuality',
           'uTime',
+          'uHasShadow',
+          'uShadowFloat',
+          'uShadowMapSize',
+          'uShadowDepthValues',
         ],
         samplers: [
           'splatA', 'splatB',
           'texGrass', 'texForest', 'texDesert', 'texMountain',
           'texSnow', 'texWater', 'texSwamp', 'texDetailNormal',
+          'uShadowMap',
         ],
       },
     );
@@ -370,6 +461,12 @@ export class SplatTerrainRenderer {
     mat.setTexture('texWater', loadTiled(REQUIRED_ASSETS.terrain.water));
     mat.setTexture('texSwamp', loadTiled(REQUIRED_ASSETS.terrain.swamp));
     mat.setTexture('texDetailNormal', loadTiled(REQUIRED_ASSETS.terrain.detailNormal));
+    mat.setTexture('uShadowMap', this.shadowTex ?? splatA);
+    mat.setMatrix('uShadowMatrix', Matrix.Identity());
+    mat.setFloat('uHasShadow', this.shadowTex ? 1.0 : 0.0);
+    mat.setFloat('uShadowFloat', this.shadowFloat ? 1.0 : 0.0);
+    mat.setFloat('uShadowMapSize', Math.max(256, this.shadowMapSize));
+    mat.setVector2('uShadowDepthValues', new Vector2(-4, 116));
     mat.setVector3('sunDir', new Vector3(0.45, 0.85, 0.35));
     mat.setFloat('tileRepeat', 0.38);
     mat.setVector3('uThemeTint', new Vector3(1, 1, 1));

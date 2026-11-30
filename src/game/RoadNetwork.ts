@@ -69,6 +69,19 @@ export class RoadNetwork {
     return this.stoneRoads[this.idx(ix, iy)] === 1;
   }
 
+  getAllStoneRoads(): Array<{ x: number; y: number }> {
+    const out: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y < this.height; y++) {
+      const row = y * this.width;
+      for (let x = 0; x < this.width; x++) {
+        if (this.stoneRoads[row + x] === 1) {
+          out.push({ x, y });
+        }
+      }
+    }
+    return out;
+  }
+
   getWear(x: number, y: number): number {
     const ix = Math.floor(x);
     const iy = Math.floor(y);

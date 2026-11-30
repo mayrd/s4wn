@@ -9,10 +9,11 @@ import {
   RESOURCE_MODEL_CATALOG,
   NATURE_MODEL_CATALOG,
   SPECIALIST_MODEL_CATALOG,
+  SHIP_AND_PROP_CATALOG,
 } from '../../app/AssetManifest';
 
 describe('ExplorerTranslations', () => {
-  it('resolves EN/DE/FR/ES translations for buildings, resources, units, specialists & nature props', () => {
+  it('resolves EN/DE/FR/ES translations for buildings, resources, units, specialists, ships & city props', () => {
     const wc = getExplorerTranslations('romans-woodcutter', 'Roman Woodcutter');
     expect(wc.en).toContain('Woodcutter');
     expect(wc.de).toContain('Holzfällerhütte');
@@ -29,6 +30,11 @@ describe('ExplorerTranslations', () => {
 
     const geo = getExplorerTranslations('specialist-geologist', 'Geologist');
     expect(geo).toEqual({ en: 'Geologist', de: 'Geologe', fr: 'Géologue', es: 'Geólogo' });
+
+    const warship = getExplorerTranslations('ship-warship', 'Twin-Masted War Galleon (.glb)');
+    expect(warship.de).toContain('Kriegsgaleone');
+    expect(warship.fr).toContain('Galion');
+    expect(warship.es).toContain('Galeón');
   });
 
   it('resolves BuildingType and Nation cleanly including _v2 architectural variants', () => {
@@ -45,6 +51,7 @@ describe('ExplorerTranslations', () => {
       ...RESOURCE_MODEL_CATALOG.map(m => ({ id: m.id, label: m.label })),
       ...NATURE_MODEL_CATALOG.map(m => ({ id: m.id, label: m.label })),
       ...SPECIALIST_MODEL_CATALOG.map(m => ({ id: m.id, label: m.label })),
+      ...SHIP_AND_PROP_CATALOG.map(m => ({ id: m.id, label: m.label })),
     ];
     for (const item of all) {
       const tr = getExplorerTranslations(item.id, item.label);

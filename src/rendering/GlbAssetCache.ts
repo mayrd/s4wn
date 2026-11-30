@@ -175,6 +175,12 @@ export class GlbAssetCache {
     for (const u of Object.values(REQUIRED_ASSETS.specialists)) {
       urls.add(u);
     }
+    for (const u of Object.values(REQUIRED_ASSETS.ships)) {
+      urls.add(u);
+    }
+    for (const u of Object.values(REQUIRED_ASSETS.props)) {
+      urls.add(u);
+    }
 
     await Promise.all(
       Array.from(urls).map(async (url) => {
