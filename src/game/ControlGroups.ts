@@ -86,4 +86,26 @@ export class ControlGroupManager {
     this.lastRecallSlot = null;
     this.lastRecallTime = 0;
   }
+
+  serialize(): Record<number, number[]> {
+    const out: Record<number, number[]> = {};
+    for (const [slot, ids] of this.groups.entries()) {
+      if (ids.length > 0) {
+        out[slot] = [...ids];
+      }
+    }
+    return out;
+  }
+
+  deserialize(data?: Record<number, number[]>): void {
+    this.clear();
+    if (!data || typeof data !== 'object') return;
+    for (const [key, ids] of Object.entries(data)) {
+      const slot = Number(key);
+      if (slot >= 1 && slot <= 9 && Array.isArray(ids)) {
+        this.assign(slot, ids.filter((id) => typeof id === 'number'));
+      }
+    }
+  }
 }
+

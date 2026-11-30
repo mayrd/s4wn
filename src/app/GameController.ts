@@ -56,7 +56,7 @@ import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
-import { markCampaignMissionComplete, evaluateCampaignMission } from '../game/CampaignMissions';
+import { CAMPAIGN_MISSIONS, markCampaignMissionComplete, evaluateCampaignMission } from '../game/CampaignMissions';
 import { i18n } from '../i18n/store';
 import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
@@ -228,8 +228,19 @@ export class GameController {
       difficulty,
     });
     if (mode === 'load') {
-      if (this.gameLoop.load()) {
+      const saved = SaveManager.load(0);
+      if (saved) {
+        this.gameLoop.applySaveData(saved);
         this.gameLoop.state.isPaused = false;
+        if (typeof saved.mana === 'number') {
+          this.magic.mana = Math.max(0, Math.min(this.magic.maxMana, saved.mana));
+        }
+        if (saved.controlGroups) {
+          this.controlGroups.deserialize(saved.controlGroups);
+        }
+        if (saved.campaignMissionId !== undefined) {
+          this.campaignMissionId = saved.campaignMissionId ?? null;
+        }
       }
     }
 
@@ -864,6 +875,7 @@ export class GameController {
       this.gameLoop.unitManager,
     );
     if (res.ok) {
+      this.gameLoop.matchStats.recordSpellCast(1);
       soundManager.play('win', 0.5);
       if (res.targetX !== undefined && res.targetY !== undefined) {
         this.effectsRenderer.spawnConstructionBurst(res.targetX, res.targetY);
@@ -1239,27 +1251,23 @@ export class GameController {
   }
 
   saveGame(): void {
-    const ok = SaveManager.save(
-      this.gameLoop.state,
-      this.gameLoop.map,
-      this.gameLoop.economy,
-      this.gameLoop.unitManager,
-      0,
-      this.playerNation,
-    );
+    const ok = this.gameLoop.save(0, this.playerNation, {
+      theme: this.themeId,
+      campaignMissionId: this.campaignMissionId,
+      mana: this.magic.mana,
+      controlGroups: this.controlGroups.serialize(),
+    });
     this.setStatus(ok ? 'Game saved' : 'Failed to save game');
     this.pushSnapshot();
   }
 
   saveSlot(slot: number): void {
-    const ok = SaveManager.save(
-      this.gameLoop.state,
-      this.gameLoop.map,
-      this.gameLoop.economy,
-      this.gameLoop.unitManager,
-      slot,
-      this.playerNation,
-    );
+    const ok = this.gameLoop.save(slot, this.playerNation, {
+      theme: this.themeId,
+      campaignMissionId: this.campaignMissionId,
+      mana: this.magic.mana,
+      controlGroups: this.controlGroups.serialize(),
+    });
     this.setStatus(ok ? `Saved to Slot ${slot}` : `Failed to save Slot ${slot}`);
     this.pushSnapshot();
   }
@@ -1274,6 +1282,46 @@ export class GameController {
     this.gameLoop.economy.restoreFromJSON(data.economy);
     this.gameLoop.state.gameTime = data.gameState.gameTime;
     this.gameLoop.state.ticks = data.gameState.ticks;
+
+    // Restore real Unit instances in-place so UnitManager reference remains intact
+    const restoredUm = SaveManager.restoreUnits(data);
+    this.gameLoop.unitManager.units = restoredUm.units;
+    this.gameLoop.unitManager.nextUnitId = restoredUm.nextUnitId;
+
+    // Restore map tile dynamic state in-place when dimensions match
+    const restoredMap = SaveManager.restoreMap(data);
+    if (restoredMap.width === this.gameLoop.map.width && restoredMap.height === this.gameLoop.map.height) {
+      for (let y = 0; y < restoredMap.height; y++) {
+        for (let x = 0; x < restoredMap.width; x++) {
+          const src = restoredMap.get(x, y);
+          const dst = this.gameLoop.map.get(x, y);
+          if (src && dst) {
+            dst.territory = src.territory;
+            dst.visibility = src.visibility;
+            dst.resource = src.resource;
+          }
+        }
+      }
+    }
+
+    if (data.geologist) this.gameLoop.geologist.deserialize(data.geologist);
+    if (data.roads) this.gameLoop.roadNetwork.deserialize(data.roads);
+    if (data.darkBlight) this.gameLoop.darkBlight.deserialize(data.darkBlight);
+    if (data.matchStats) this.gameLoop.matchStats.deserialize(data.matchStats);
+    if (data.difficulty === 'easy' || data.difficulty === 'normal' || data.difficulty === 'hard') {
+      this.gameLoop.enemyAI.setDifficulty(data.difficulty);
+    }
+    if (typeof data.mana === 'number') {
+      this.magic.mana = Math.max(0, Math.min(this.magic.maxMana, data.mana));
+    }
+    if (data.controlGroups) {
+      this.controlGroups.deserialize(data.controlGroups);
+    }
+    if (data.campaignMissionId !== undefined) {
+      this.campaignMissionId = data.campaignMissionId ?? null;
+    }
+
+    this.inputController.setSelectedUnitIds([]);
     this.pauseMenuOpen = false;
     this.gameLoop.state.isPaused = false;
     this.setStatus(`Loaded Slot ${slot}`);
@@ -1818,6 +1866,13 @@ export class GameController {
       campaignProgress: this.campaignMissionId
         ? evaluateCampaignMission(this.campaignMissionId, this.gameLoop, i18n.getLocale())
         : null,
+      nextCampaignMission: (() => {
+        if (!this.campaignMissionId) return null;
+        const idx = CAMPAIGN_MISSIONS.findIndex((m) => m.id === this.campaignMissionId);
+        const next = idx >= 0 ? CAMPAIGN_MISSIONS[idx + 1] : undefined;
+        return next ? { id: next.id, title: next.title[i18n.getLocale()] } : null;
+      })(),
+      matchStats: this.gameLoop.matchStats.serialize(),
       minimap: {
         width: this.gameLoop.map.width,
         height: this.gameLoop.map.height,

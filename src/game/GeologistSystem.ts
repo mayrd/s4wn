@@ -165,4 +165,33 @@ export class GeologistSystem {
     if (!vein) return 1.0;
     return vein.remaining > 0 ? 1.5 : 0.25;
   }
+
+  serialize(): SerializedGeologistState {
+    return {
+      veins: this.veins.map((v) => ({ ...v })),
+    };
+  }
+
+  deserialize(data?: SerializedGeologistState): void {
+    if (!data || !Array.isArray(data.veins)) return;
+    this.veins = data.veins.map((v) => {
+      const richness = Math.max(1, Math.min(3, Math.round(Number(v.richness) || 1)));
+      const maxAmount = Number(v.maxAmount) > 0 ? Math.round(Number(v.maxAmount)) : richness * 20;
+      const remaining = Math.max(0, Math.min(maxAmount, Math.round(Number(v.remaining ?? maxAmount))));
+      return {
+        x: Math.round(Number(v.x) || 0),
+        y: Math.round(Number(v.y) || 0),
+        resource: v.resource,
+        richness,
+        remaining,
+        maxAmount,
+        discovered: Boolean(v.discovered),
+      };
+    });
+  }
 }
+
+export interface SerializedGeologistState {
+  veins: MineralVein[];
+}
+

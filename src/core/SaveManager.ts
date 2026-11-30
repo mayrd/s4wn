@@ -8,10 +8,15 @@
 import { Map as GameMap } from '../game/Map';
 import { Economy } from '../game/Economy';
 import { UnitManager } from '../game/UnitManager';
+import { Unit } from '../game/Unit';
 import { GameState } from '../game/GameLoop';
+import { SerializedGeologistState } from '../game/GeologistSystem';
+import { SerializedRoadState } from '../game/RoadNetwork';
+import { SerializedBlightState } from '../game/DarkBlightSystem';
+import { MatchStatsData } from '../game/MatchStats';
 
 const STORAGE_KEY = 's4wn_save';
-const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const MAX_SAVE_SLOTS = 3;
 
 export interface SaveSlotInfo {
@@ -22,7 +27,19 @@ export interface SaveSlotInfo {
   nation?: string;
 }
 
-export interface SaveData {
+export interface SaveExtras {
+  theme?: string;
+  difficulty?: string;
+  campaignMissionId?: string | null;
+  mana?: number;
+  geologist?: SerializedGeologistState;
+  roads?: SerializedRoadState;
+  darkBlight?: SerializedBlightState;
+  controlGroups?: Record<number, number[]>;
+  matchStats?: MatchStatsData;
+}
+
+export interface SaveData extends SaveExtras {
   version: number;
   timestamp: number;
   nation?: string;
@@ -46,29 +63,36 @@ export class SaveManager {
     unitManager: UnitManager,
     slot = 0,
     nation?: string,
+    extras?: SaveExtras,
   ): boolean {
     try {
       const data: SaveData = {
         version: SAVE_VERSION,
         timestamp: Date.now(),
         nation,
+        ...(extras ?? {}),
         gameState: { ...gameState, isPaused: true }, // always load paused
         map: map.toJSON(),
         economy: economy.toJSON(),
         units: {
           nextUnitId: unitManager.nextUnitId,
-          units: unitManager.units.map(u => ({
+          units: unitManager.units.map((u) => ({
             id: u.id,
             kind: u.kind,
             x: u.x,
             y: u.y,
             hp: u.hp,
+            ownerId: u.ownerId ?? 0,
             state: u.state,
             stance: u.stance,
             attackTargetId: u.attackTargetId,
             assignedBuilding: u.assignedBuilding,
             rank: u.rank,
+            experience: u.experience ?? 0,
             dyingTimer: u.dyingTimer,
+            garrisonBuildingIndex: u.garrisonBuildingIndex ?? null,
+            carrying: u.carrying ? { ...u.carrying } : null,
+            isExpandingBorder: u.isExpandingBorder ?? false,
           })),
         },
       };
@@ -92,7 +116,7 @@ export class SaveManager {
       const raw = localStorage.getItem(keyForSlot(slot));
       if (!raw) return null;
       const data: SaveData = JSON.parse(raw);
-      if (data.version !== SAVE_VERSION) {
+      if (data.version !== SAVE_VERSION && data.version !== 1) {
         console.warn(`SaveManager: version mismatch (got ${data.version}, expected ${SAVE_VERSION})`);
         return null;
       }
@@ -115,36 +139,23 @@ export class SaveManager {
 
   static restoreUnits(data: SaveData): UnitManager {
     const um = new UnitManager();
-    um.nextUnitId = (data.units as any).nextUnitId;
-    for (const u of (data.units as any).units) {
-      um.units.push({
-        id: u.id,
-        kind: u.kind,
-        x: u.x,
-        y: u.y,
-        hp: u.hp,
-        state: u.state,
-        stance: u.stance,
-        attackTargetId: u.attackTargetId ?? null,
-        assignedBuilding: u.assignedBuilding ?? null,
-        rank: u.rank ?? 0,
-        dyingTimer: u.dyingTimer ?? null,
-        attackCooldown: 0,
-        targetX: 0,
-        targetY: 0,
-        path: null,
-        // Required Unit interface methods — provided by Unit class
-        isAlive: () => true,
-        canFight: () => true,
-        takeDamage: () => true,
-        getMaxHp: () => 100,
-        getSpeed: () => 1,
-        getAttackDamage: () => 0,
-        getAttackRange: () => 0,
-        getAttackInterval: () => 0,
-        addExperience: () => {},
-        moveAlong: () => {},
-      } as any);
+    const raw = data.units as { nextUnitId?: number; units?: Array<Record<string, any>> } | undefined;
+    um.nextUnitId = raw?.nextUnitId ?? 1;
+    for (const u of raw?.units ?? []) {
+      const unit = new Unit(u.id, u.kind, u.x, u.y);
+      unit.ownerId = u.ownerId ?? 1;
+      unit.hp = typeof u.hp === 'number' ? u.hp : unit.getMaxHp();
+      unit.state = u.state ?? unit.state;
+      unit.stance = u.stance ?? unit.stance;
+      unit.attackTargetId = u.attackTargetId ?? null;
+      unit.assignedBuilding = u.assignedBuilding ?? null;
+      unit.rank = u.rank ?? 0;
+      unit.experience = u.experience ?? 0;
+      unit.dyingTimer = u.dyingTimer ?? null;
+      unit.garrisonBuildingIndex = u.garrisonBuildingIndex ?? null;
+      unit.carrying = u.carrying ? { resource: u.carrying.resource, amount: u.carrying.amount } : null;
+      unit.isExpandingBorder = Boolean(u.isExpandingBorder);
+      um.units.push(unit);
     }
     return um;
   }

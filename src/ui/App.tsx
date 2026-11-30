@@ -10,6 +10,7 @@ import { TutorialBanner } from './TutorialBanner';
 import { PauseModal } from './PauseModal';
 import { EconomyPanel } from './EconomyPanel';
 import { AlertInboxPanel } from './AlertInboxPanel';
+import { OutcomeModal } from './OutcomeModal';
 
 interface AppProps {
   store: GameStore;
@@ -100,24 +101,7 @@ export function App({ store }: AppProps) {
       )}
 
       {snap.outcome !== 'playing' && (
-        <div class="outcome-backdrop" data-testid="outcome-modal">
-          <div class="outcome-card">
-            <h2 class="selection-title">
-              {snap.outcome === 'victory' ? 'Victory for Rome!' : 'Defeat'}
-            </h2>
-            <p class="selection-meta">
-              {snap.outcome === 'victory'
-                ? 'The enemy outpost has fallen and the province is yours.'
-                : 'Your Castle has been destroyed.'}
-            </p>
-            <button class="btn btn-primary" onClick={() => commands.startNewSkirmish()}>
-              Play Again
-            </button>
-            <button class="btn" onClick={() => commands.exitToMenu()}>
-              Return to Menu
-            </button>
-          </div>
-        </div>
+        <OutcomeModal snapshot={snap} commands={commands} />
       )}
     </>
   );

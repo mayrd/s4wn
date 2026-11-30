@@ -194,6 +194,8 @@ export interface GameSnapshot {
   statusMessage: string | null;
   tutorial: TutorialSnapshot | null;
   campaignProgress: import('../game/CampaignMissions').CampaignProgressSnapshot | null;
+  nextCampaignMission: { id: string; title: string } | null;
+  matchStats: import('../game/MatchStats').MatchStatsData | null;
   minimap: MinimapSnapshot | null;
   debug: DebugSnapshot;
 }
@@ -334,6 +336,8 @@ export class GameStore {
       statusMessage: null,
       tutorial: null,
       campaignProgress: null,
+      nextCampaignMission: null,
+      matchStats: null,
       minimap: null,
       debug: {
         open: false,

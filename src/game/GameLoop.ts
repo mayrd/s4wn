@@ -12,10 +12,10 @@ import { Nation } from './Nation';
 import { WorkerAI } from './WorkerAI';
 import { CombatAI } from './CombatAI';
 import { TerritoryManager } from './TerritoryManager';
-import { SaveManager } from '../core/SaveManager';
+import { SaveData, SaveExtras, SaveManager } from '../core/SaveManager';
 import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager } from './ConstructionManager';
-import { EnemyAI } from './EnemyAI';
+import { DifficultyLevel, EnemyAI } from './EnemyAI';
 import { BuildingType, buildingName, ResourceType, resourceName } from '../economy/types';
 import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
@@ -24,6 +24,7 @@ import { AlertInbox } from './AlertInbox';
 import { DarkBlightSystem, isDarkBlightBuilding } from './DarkBlightSystem';
 import { NavalFleet } from './NavalFleet';
 import { tickDonkeyCarts } from './MilitaryWarfare';
+import { MatchStatsTracker } from './MatchStats';
 import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
@@ -58,11 +59,17 @@ export class GameLoop {
   alertInbox: AlertInbox;
   darkBlight: DarkBlightSystem;
   navalFleet: NavalFleet;
+  matchStats: MatchStatsTracker = new MatchStatsTracker();
 
   private prevBuildingHp = new Map<number, number>();
   private completedBuildingIds = new Set<number>();
   private blightSeeded = false;
   private combatVisualEvents: CombatVisualEvent[] = [];
+  private matchStatsSeeded = false;
+  private trackedPlayerBuildings = new Set<number>();
+  private trackedEnemyBuildings = new Set<number>();
+  private trackedPlayerUnits = new Set<number>();
+  private trackedEnemyUnits = new Set<number>();
 
   /** Drain queued visual events (healing bursts, tower captures) for the 3D renderer. */
   drainCombatVisualEvents(): CombatVisualEvent[] {
@@ -248,6 +255,9 @@ export class GameLoop {
     } else {
       this.updateVisibilityCulled();
     }
+
+    // Track cumulative match statistics & rolling timeline
+    this.tickMatchStats();
   }
 
   /** Emit deduplicated jump-to-location alerts for Player 1 completions, attacks, and stalled workshops. */
@@ -845,27 +855,154 @@ export class GameLoop {
     this.map.setAllVisible();
   }
 
-  // ── Save / Load ──────────────────────────────────────────────
+  // ── Match Statistics Tracking ────────────────────────────────
 
-  save(): boolean {
-    return SaveManager.save(this.state, this.map, this.economy, this.unitManager);
+  private tickMatchStats(): void {
+    if (!Array.isArray(this.economy?.buildings)) return;
+    const aliveBuildings = this.economy.buildings.filter((b) => b.hp > 0);
+    const curPlayerB = new Set<number>();
+    const curEnemyB = new Set<number>();
+    for (const b of aliveBuildings) {
+      if (b.ownerId === 1 && b.constructionProgress >= 1.0) curPlayerB.add(b.index);
+      if (b.ownerId === 2) curEnemyB.add(b.index);
+    }
+
+    const aliveUnits = this.unitManager.getAliveUnits();
+    const curPlayerU = new Set<number>();
+    const curEnemyU = new Set<number>();
+    let playerMilitary = 0;
+    for (const u of aliveUnits) {
+      if (u.ownerId === 1) {
+        curPlayerU.add(u.id);
+        if (u.canFight()) playerMilitary++;
+      } else if (u.ownerId === 2) {
+        curEnemyU.add(u.id);
+      }
+    }
+
+    if (!this.matchStatsSeeded) {
+      this.matchStatsSeeded = true;
+      this.trackedPlayerBuildings = curPlayerB;
+      this.trackedEnemyBuildings = curEnemyB;
+      this.trackedPlayerUnits = curPlayerU;
+      this.trackedEnemyUnits = curEnemyU;
+    } else {
+      for (const id of curPlayerB) {
+        if (!this.trackedPlayerBuildings.has(id)) this.matchStats.recordBuildingConstructed(1);
+      }
+      for (const id of this.trackedPlayerBuildings) {
+        if (!curPlayerB.has(id)) this.matchStats.recordBuildingLost(1);
+      }
+      for (const id of this.trackedEnemyBuildings) {
+        if (!curEnemyB.has(id)) this.matchStats.recordEnemyBuildingDestroyed(1);
+      }
+      for (const id of curPlayerU) {
+        if (!this.trackedPlayerUnits.has(id)) this.matchStats.recordUnitTrained(1);
+      }
+      for (const id of this.trackedPlayerUnits) {
+        if (!curPlayerU.has(id)) this.matchStats.recordUnitLost(1);
+      }
+      for (const id of this.trackedEnemyUnits) {
+        if (!curEnemyU.has(id)) this.matchStats.recordEnemyUnitDefeated(1);
+      }
+      this.trackedPlayerBuildings = curPlayerB;
+      this.trackedEnemyBuildings = curEnemyB;
+      this.trackedPlayerUnits = curPlayerU;
+      this.trackedEnemyUnits = curEnemyU;
+    }
+
+    this.matchStats.veinsDiscovered = this.geologist.getDiscoveredVeins().length;
+    this.matchStats.tilesPurified = this.darkBlight.purifiedTotal;
+    this.matchStats.stoneRoadsBuilt = this.roadNetwork.getAllStoneRoads().length;
+
+    if (this.state.ticks === 1 || this.state.ticks % 50 === 0) {
+      let territoryTiles = 0;
+      const totalTiles = this.map.width * this.map.height;
+      for (let y = 0; y < this.map.height; y++) {
+        for (let x = 0; x < this.map.width; x++) {
+          if (this.map.get(x, y)?.territory === 1) territoryTiles++;
+        }
+      }
+      let stockpileTotal = 0;
+      for (let i = 0; i < this.economy.resources.length; i++) {
+        stockpileTotal += this.economy.resources[i] ?? 0;
+      }
+      this.matchStats.sampleTimeline(
+        this.state.gameTime,
+        curPlayerU.size,
+        playerMilitary,
+        territoryTiles,
+        totalTiles,
+        stockpileTotal,
+      );
+    }
   }
 
-  load(): boolean {
-    const data = SaveManager.load();
-    if (!data) return false;
-    // Restore game state
+  // ── Save / Load ──────────────────────────────────────────────
+
+  save(slot = 0, nation?: string, extras?: SaveExtras): boolean {
+    const mergedExtras: SaveExtras = {
+      difficulty: this.enemyAI.getDifficulty(),
+      geologist: this.geologist.serialize(),
+      roads: this.roadNetwork.serialize(),
+      darkBlight: this.darkBlight.serialize(),
+      matchStats: this.matchStats.serialize(),
+      ...(extras ?? {}),
+    };
+    return SaveManager.save(
+      this.state,
+      this.map,
+      this.economy,
+      this.unitManager,
+      slot,
+      nation,
+      mergedExtras,
+    );
+  }
+
+  applySaveData(data: SaveData): void {
     this.state = { ...data.gameState, isPaused: true };
-    // Replace map, economy, unitManager
     this.map = SaveManager.restoreMap(data);
     this.economy = SaveManager.restoreEconomy(data);
     this.unitManager = SaveManager.restoreUnits(data);
-    // Re-create AI systems with new instances
+
+    // Re-create AI & world subsystems bound to restored instances
     this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
     this.combatAI = new CombatAI(this.unitManager);
     this.territoryManager = new TerritoryManager(this.map, this.unitManager, this.economy);
-    this.enemyAI = new EnemyAI(this.map, this.economy, this.unitManager);
+    const diff = (data.difficulty === 'easy' || data.difficulty === 'hard'
+      ? data.difficulty
+      : 'normal') as DifficultyLevel;
+    this.enemyAI = new EnemyAI(this.map, this.economy, this.unitManager, diff);
+
+    this.geologist = new GeologistSystem(this.map);
+    if (data.geologist) {
+      this.geologist.deserialize(data.geologist);
+    }
+
+    this.roadNetwork = new RoadNetwork(this.map.width, this.map.height);
+    if (data.roads) {
+      this.roadNetwork.deserialize(data.roads);
+    }
+
+    this.darkBlight = new DarkBlightSystem(this.map.width, this.map.height);
+    if (data.darkBlight) {
+      this.darkBlight.deserialize(data.darkBlight);
+      this.blightSeeded = true;
+    }
+
+    this.matchStats = new MatchStatsTracker();
+    if (data.matchStats) {
+      this.matchStats.deserialize(data.matchStats);
+    }
+    this.matchStatsSeeded = false;
     this.tickAccumulator = 0;
+  }
+
+  load(slot = 0): boolean {
+    const data = SaveManager.load(slot);
+    if (!data) return false;
+    this.applySaveData(data);
     return true;
   }
 

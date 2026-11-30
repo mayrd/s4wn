@@ -140,7 +140,31 @@ store.commands = {
     void startMatch('tutorial', 'romans', 80, 'spring').catch((err) => errorHandler.handleError('StartTutorial', err));
   },
   loadSavedGame: () => {
-    void startMatch('load').catch((err) => errorHandler.handleError('LoadMatch', err));
+    const saved = SaveManager.load(0);
+    const nation = (saved?.nation && ['romans', 'vikings', 'mayans', 'trojans'].includes(saved.nation)
+      ? saved.nation
+      : 'romans') as import('./app/AssetManifest').PlayableNation;
+    const savedMapW = (saved?.map as { width?: number } | undefined)?.width;
+    const mapSize = (savedMapW === 64 || savedMapW === 100 ? savedMapW : 80) as import('./app/GameStore').MapSizeOption;
+    const theme = (saved?.theme && ['spring', 'summer', 'autumn', 'winter', 'dark'].includes(saved.theme)
+      ? saved.theme
+      : 'spring') as import('./game/VisualThemes').ThemeId;
+    const difficulty = (saved?.difficulty === 'easy' || saved?.difficulty === 'hard'
+      ? saved.difficulty
+      : 'normal') as import('./game/EnemyAI').DifficultyLevel;
+    const campaignMissionId = saved?.campaignMissionId ?? undefined;
+    void startMatch(
+      'load',
+      nation,
+      mapSize,
+      theme,
+      undefined,
+      'standard',
+      undefined,
+      campaignMissionId,
+      undefined,
+      difficulty,
+    ).catch((err) => errorHandler.handleError('LoadMatch', err));
   },
   watchReplay: (replayJson: string) => {
     void (async () => {

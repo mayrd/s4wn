@@ -170,4 +170,53 @@ export class RoadNetwork {
     this.dirty = false;
     return true;
   }
+
+  serialize(): SerializedRoadState {
+    const stoneRoads: Array<[number, number]> = [];
+    const wear: Array<[number, number, number]> = [];
+    for (let y = 0; y < this.height; y++) {
+      const row = y * this.width;
+      for (let x = 0; x < this.width; x++) {
+        const i = row + x;
+        if (this.stoneRoads[i] === 1) {
+          stoneRoads.push([x, y]);
+        }
+        const w = this.wear[i];
+        if (w >= 0.05) {
+          wear.push([x, y, Math.round(w * 100) / 100]);
+        }
+      }
+    }
+    return { width: this.width, height: this.height, stoneRoads, wear };
+  }
+
+  deserialize(data?: SerializedRoadState): void {
+    this.stoneRoads.fill(0);
+    this.wear.fill(0);
+    if (data) {
+      if (Array.isArray(data.stoneRoads)) {
+        for (const [x, y] of data.stoneRoads) {
+          if (this.inBounds(x, y)) {
+            this.stoneRoads[this.idx(x, y)] = 1;
+          }
+        }
+      }
+      if (Array.isArray(data.wear)) {
+        for (const [x, y, val] of data.wear) {
+          if (this.inBounds(x, y)) {
+            this.wear[this.idx(x, y)] = Math.max(0, Math.min(1, Number(val) || 0));
+          }
+        }
+      }
+    }
+    this.dirty = true;
+  }
 }
+
+export interface SerializedRoadState {
+  width: number;
+  height: number;
+  stoneRoads: Array<[number, number]>;
+  wear: Array<[number, number, number]>;
+}
+
