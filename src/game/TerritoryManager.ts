@@ -88,13 +88,16 @@ export class TerritoryManager {
       influencePoints.push({ x: p.x, y: p.y, radius: TerritoryManager.PIONEER_RADIUS, nationId });
     }
 
-    // 2. Collect influence from Towers, Fortresses, and Castles
+    // 2. Collect influence from Castles and garrisoned Guard Towers / Fortresses
     for (const b of this.economy.getCompleteBuildings()) {
       let radius = 0;
-      if (b.kind === BuildingType.GuardTower) {
-        radius = TerritoryManager.TOWER_RADIUS;
-      } else if (b.kind === BuildingType.Castle || b.kind === BuildingType.Fortress) {
+      const garrisonCount = b.garrisonUnitIds?.length ?? 0;
+      if (b.kind === BuildingType.Castle) {
         radius = TerritoryManager.CASTLE_RADIUS;
+      } else if (b.kind === BuildingType.GuardTower) {
+        if (garrisonCount >= 1) radius = TerritoryManager.TOWER_RADIUS;
+      } else if (b.kind === BuildingType.Fortress) {
+        if (garrisonCount >= 1) radius = TerritoryManager.CASTLE_RADIUS;
       }
 
       if (radius > 0) {

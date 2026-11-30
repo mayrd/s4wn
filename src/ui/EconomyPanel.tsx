@@ -57,13 +57,30 @@ function Sparkline({ data }: { data: number[] }) {
   );
 }
 
-const STATUS_BADGE: Record<string, { key: 'eco.status.working' | 'eco.status.full' | 'eco.status.targetMet' | 'eco.status.noInputs' | 'eco.status.paused' | 'eco.status.noWorker' | 'eco.status.building'; color: string }> = {
+const STATUS_BADGE: Record<
+  string,
+  {
+    key:
+      | 'eco.status.working'
+      | 'eco.status.full'
+      | 'eco.status.targetMet'
+      | 'eco.status.noInputs'
+      | 'eco.status.paused'
+      | 'eco.status.noWorker'
+      | 'eco.status.noTool'
+      | 'eco.status.noGarrison'
+      | 'eco.status.building';
+    color: string;
+  }
+> = {
   working: { key: 'eco.status.working', color: '#81c784' },
   full: { key: 'eco.status.full', color: '#ffb74d' },
   target_met: { key: 'eco.status.targetMet', color: '#4fc3f7' },
   no_inputs: { key: 'eco.status.noInputs', color: '#ce93d8' },
   paused: { key: 'eco.status.paused', color: '#90a4ae' },
   no_worker: { key: 'eco.status.noWorker', color: '#ef9a9a' },
+  no_tool: { key: 'eco.status.noTool', color: '#ff8a65' },
+  no_garrison: { key: 'eco.status.noGarrison', color: '#ef9a9a' },
   building: { key: 'eco.status.building', color: '#64b5f6' },
 };
 

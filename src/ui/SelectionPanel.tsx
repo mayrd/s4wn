@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks';
 import { GameSnapshot, GameCommands, UnitTaskDescriptor } from '../app/GameStore';
 import { BuildingType } from '../economy/types';
 import { UnitKind, UnitStance } from '../game/types';
@@ -34,7 +35,9 @@ const HEALTH_BADGE_MAP: Record<BuildingHealthStatus, { key: TranslationKey; cls:
   target_met: { key: 'eco.status.targetMet', cls: 'badge-ok' },
   full: { key: 'eco.status.full', cls: 'badge-warn' },
   no_inputs: { key: 'eco.status.noInputs', cls: 'badge-warn' },
+  no_tool: { key: 'eco.status.noTool', cls: 'badge-danger' },
   no_worker: { key: 'eco.status.noWorker', cls: 'badge-danger' },
+  no_garrison: { key: 'eco.status.noGarrison', cls: 'badge-danger' },
   building: { key: 'eco.status.building', cls: 'badge-build' },
 };
 
@@ -71,6 +74,11 @@ function formatUnitTask(
 export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
   const { locale, t } = useTranslation();
   const { selectedBuilding, selectedUnits } = snapshot;
+  const [confirmDemolishIdx, setConfirmDemolishIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setConfirmDemolishIdx(null);
+  }, [selectedBuilding?.index]);
 
   // ── 1. Selected Building ──────────────────────────────────────────
   if (selectedBuilding) {
@@ -403,10 +411,26 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 </>
               )}
             <button
-              class="btn btn-sm btn-danger"
-              onClick={() => commands.demolishBuilding(selectedBuilding.index)}
+              class={`btn btn-sm btn-danger ${confirmDemolishIdx === selectedBuilding.index ? 'btn-active' : ''}`}
+              disabled={selectedBuilding.canDemolish === false}
+              title={
+                selectedBuilding.canDemolish === false
+                  ? t('sel.cannotDemolishCastle')
+                  : t('sel.demolishRefundHint')
+              }
+              onClick={() => {
+                if (selectedBuilding.canDemolish === false) return;
+                if (confirmDemolishIdx === selectedBuilding.index) {
+                  setConfirmDemolishIdx(null);
+                  commands.demolishBuilding(selectedBuilding.index);
+                } else {
+                  setConfirmDemolishIdx(selectedBuilding.index);
+                }
+              }}
             >
-              {t('sel.demolish')}
+              {confirmDemolishIdx === selectedBuilding.index
+                ? t('sel.confirmDemolish')
+                : t('sel.demolish')}
             </button>
           </div>
         )}

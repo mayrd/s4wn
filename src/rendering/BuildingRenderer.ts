@@ -202,6 +202,8 @@ export class BuildingRenderer implements BuildingSocketProvider {
           const showBeacon =
             status === 'full' ||
             status === 'no_worker' ||
+            status === 'no_tool' ||
+            status === 'no_garrison' ||
             status === 'no_inputs' ||
             status === 'target_met';
           entry.statusBeacon.isVisible = showBeacon;
@@ -398,7 +400,9 @@ export class BuildingRenderer implements BuildingSocketProvider {
         col = new Color3(1.0, 0.72, 0.18); // amber: output pile 8/8 full
         break;
       case 'no_worker':
-        col = new Color3(0.96, 0.28, 0.28); // crimson: waiting for settler
+      case 'no_tool':
+      case 'no_garrison':
+        col = new Color3(0.96, 0.28, 0.28); // crimson: waiting for settler/tool/soldier
         break;
       case 'no_inputs':
         col = new Color3(0.76, 0.44, 1.0); // violet: missing input goods

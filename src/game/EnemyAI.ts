@@ -14,6 +14,52 @@ import { BuildingType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/typ
 import { Terrain, UnitKind, UnitStance, UnitState } from './types';
 import { findBestPlacement, pickNextAIBuilding } from './AIPlacementScorer';
 
+export type DifficultyLevel = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyTuning {
+  reinforceInterval: number;
+  barracksReinforceInterval: number;
+  expandInterval: number;
+  raidInterval: number;
+  raidMinSquad: number;
+  maxGarrison: number;
+  maxBuildings: number;
+  towerDamage: number;
+}
+
+export const DIFFICULTY_TUNING: Record<DifficultyLevel, DifficultyTuning> = {
+  easy: {
+    reinforceInterval: 520,
+    barracksReinforceInterval: 380,
+    expandInterval: 450,
+    raidInterval: 900,
+    raidMinSquad: 6,
+    maxGarrison: 6,
+    maxBuildings: 6,
+    towerDamage: 8,
+  },
+  normal: {
+    reinforceInterval: 380,
+    barracksReinforceInterval: 260,
+    expandInterval: 300,
+    raidInterval: 600,
+    raidMinSquad: 5,
+    maxGarrison: 10,
+    maxBuildings: 9,
+    towerDamage: 12,
+  },
+  hard: {
+    reinforceInterval: 220,
+    barracksReinforceInterval: 150,
+    expandInterval: 190,
+    raidInterval: 400,
+    raidMinSquad: 4,
+    maxGarrison: 16,
+    maxBuildings: 12,
+    towerDamage: 16,
+  },
+};
+
 export interface ProjectileEvent {
   fromX: number;
   fromY: number;
@@ -27,22 +73,32 @@ export class EnemyAI {
   private static readonly ALERT_RADIUS = 16;
   private static readonly TOWER_RANGE = 7.5;
   private static readonly TOWER_FIRE_INTERVAL = 15; // ticks (1.5s at 10 TPS)
-  private static readonly TOWER_DAMAGE = 12;
-  private static readonly REINFORCE_INTERVAL = 380; // ticks (38s at 10 TPS)
-  private static readonly EXPAND_INTERVAL = 300; // ticks (30s at 10 TPS)
-  private static readonly RAID_INTERVAL = 600; // ticks (60s at 10 TPS)
-  private static readonly MAX_GARRISON = 9;
-  private static readonly MAX_BUILDINGS = 9;
 
   private tickCount = 0;
   private recruitToggle = 0;
+  private difficulty: DifficultyLevel = 'normal';
   public recentProjectiles: ProjectileEvent[] = [];
 
   constructor(
     private map: GameMap,
     private economy: Economy,
     private unitManager: UnitManager,
-  ) {}
+    difficulty: DifficultyLevel = 'normal',
+  ) {
+    this.difficulty = difficulty;
+  }
+
+  setDifficulty(level: DifficultyLevel): void {
+    this.difficulty = level;
+  }
+
+  getDifficulty(): DifficultyLevel {
+    return this.difficulty;
+  }
+
+  getTuning(): DifficultyTuning {
+    return DIFFICULTY_TUNING[this.difficulty];
+  }
 
   tick(): void {
     this.tickCount++;
@@ -53,6 +109,8 @@ export class EnemyAI {
       b => b.ownerId === EnemyAI.ENEMY_OWNER && b.hp > 0 && b.constructionProgress >= 1.0,
     );
     if (enemyBuildings.length === 0) return;
+
+    const tuning = DIFFICULTY_TUNING[this.difficulty];
 
     const playerUnits = this.unitManager.getAliveUnits().filter(
       u => u.ownerId === EnemyAI.PLAYER_OWNER && !u.isGarrisoned(),
@@ -68,13 +126,13 @@ export class EnemyAI {
 
     // 2. Defensive tower / castle arrow fire
     if (this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && playerUnits.length > 0) {
-      this.fireDefensiveBuildings(enemyBuildings, playerUnits);
+      this.fireDefensiveBuildings(enemyBuildings, playerUnits, tuning.towerDamage);
     }
 
     // 3. Terrain-aware, bottleneck-driven settlement expansion around Enemy Castle
     if (
-      this.tickCount % EnemyAI.EXPAND_INTERVAL === 0 &&
-      enemyBuildings.length < EnemyAI.MAX_BUILDINGS
+      this.tickCount % tuning.expandInterval === 0 &&
+      enemyBuildings.length < tuning.maxBuildings
     ) {
       const castle = enemyBuildings.find(b => b.kind === BuildingType.Castle);
       if (castle) {
@@ -97,8 +155,8 @@ export class EnemyAI {
 
     // 4. Mixed unit reinforcement (faster when Enemy has a Barracks; includes Dark Shamans)
     const hasBarracks = enemyBuildings.some(b => b.kind === BuildingType.Barracks);
-    const reinforceEvery = hasBarracks ? 260 : EnemyAI.REINFORCE_INTERVAL;
-    if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < EnemyAI.MAX_GARRISON) {
+    const reinforceEvery = hasBarracks ? tuning.barracksReinforceInterval : tuning.reinforceInterval;
+    if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < tuning.maxGarrison) {
       const spawnFrom = enemyBuildings.find(b => b.kind === BuildingType.Barracks)
         ?? enemyBuildings.find(b => b.kind === BuildingType.DarkTemple)
         ?? enemyBuildings.find(b => b.kind === BuildingType.Castle);
@@ -113,9 +171,9 @@ export class EnemyAI {
       }
     }
 
-    // 5. Tactical counter-raid when strike squad reaches >= 5 idle fighters
-    if (this.tickCount % EnemyAI.RAID_INTERVAL === 0) {
-      this.launchCounterRaid(enemyFighters);
+    // 5. Tactical counter-raid when strike squad reaches difficulty threshold
+    if (this.tickCount % tuning.raidInterval === 0) {
+      this.launchCounterRaid(enemyFighters, tuning.raidMinSquad);
     }
   }
 
@@ -167,9 +225,9 @@ export class EnemyAI {
     });
   }
 
-  private launchCounterRaid(enemyFighters: import('./Unit').Unit[]): void {
+  private launchCounterRaid(enemyFighters: import('./Unit').Unit[], minSquad = 5): void {
     const idle = enemyFighters.filter(u => u.state === UnitState.Idle && u.attackTargetId === null);
-    if (idle.length < 5) return;
+    if (idle.length < minSquad) return;
 
     const playerCastle = this.economy.buildings.find(
       b => b.ownerId === EnemyAI.PLAYER_OWNER && b.hp > 0,
@@ -226,6 +284,7 @@ export class EnemyAI {
   private fireDefensiveBuildings(
     enemyBuildings: Array<{ kind: BuildingType; x: number; y: number }>,
     playerUnits: import('./Unit').Unit[],
+    towerDamage = 12,
   ): void {
     for (const b of enemyBuildings) {
       if (b.kind !== BuildingType.GuardTower && b.kind !== BuildingType.Castle && b.kind !== BuildingType.Fortress) {
@@ -243,7 +302,7 @@ export class EnemyAI {
       }
 
       if (target) {
-        target.takeDamage(EnemyAI.TOWER_DAMAGE);
+        target.takeDamage(towerDamage);
         this.recentProjectiles.push({
           fromX: b.x,
           fromY: b.y,

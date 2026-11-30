@@ -6,7 +6,7 @@
  * plus live work-area radii and stalled-building diagnostics.
  */
 
-import { BuildingType, buildingInputs, buildingOutputs, requiresSettler } from '../economy/types';
+import { BuildingType, ResourceType, buildingInputs, buildingOutputs, requiresSettler } from '../economy/types';
 import { Map as GameMap } from './Map';
 import { Terrain } from './types';
 
@@ -16,7 +16,9 @@ export type BuildingHealthStatus =
   | 'building'
   | 'paused'
   | 'target_met'
+  | 'no_tool'
   | 'no_worker'
+  | 'no_garrison'
   | 'full'
   | 'no_inputs'
   | 'working';
@@ -200,6 +202,23 @@ export interface BuildingStatusSubject {
   targetPaused?: boolean;
   assignedSettlers: ReadonlyArray<number>;
   inputBuffer: ReadonlyArray<number>;
+  garrisonUnitIds?: ReadonlyArray<number>;
+}
+
+const MINE_FOOD_IDS: readonly ResourceType[] = [
+  ResourceType.Bread,
+  ResourceType.Fish,
+  ResourceType.Meat,
+];
+
+function isFoodMineKind(kind: BuildingType): boolean {
+  return (
+    kind === BuildingType.CoalMine ||
+    kind === BuildingType.IronOreMine ||
+    kind === BuildingType.GoldMine ||
+    kind === BuildingType.SulfurMine ||
+    kind === BuildingType.Mine
+  );
 }
 
 /**
@@ -210,19 +229,38 @@ export function evaluateBuildingStatus(
   b: BuildingStatusSubject,
   outputPileCount: number,
   outputLimit = 8,
+  availableTools?: number,
 ): BuildingHealthStatus {
   if (b.constructionProgress < 1.0) return 'building';
   if (!b.isActive) return 'paused';
   if (b.targetPaused) return 'target_met';
-  if (requiresSettler(b.kind) && b.assignedSettlers.length === 0) return 'no_worker';
+
+  if (
+    (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) &&
+    (b.garrisonUnitIds?.length ?? 0) === 0
+  ) {
+    return 'no_garrison';
+  }
+
+  if (requiresSettler(b.kind) && b.assignedSettlers.length === 0) {
+    if (availableTools !== undefined && availableTools < 1) {
+      return 'no_tool';
+    }
+    return 'no_worker';
+  }
 
   const outs = buildingOutputs(b.kind);
   if (outs.length > 0 && outputPileCount >= outputLimit) return 'full';
 
-  const ins = buildingInputs(b.kind);
-  if (ins.length > 0) {
-    const missingAny = ins.some((inp) => (b.inputBuffer[inp.resource as number] ?? 0) < inp.amount);
-    if (missingAny) return 'no_inputs';
+  if (isFoodMineKind(b.kind)) {
+    const hasAnyFood = MINE_FOOD_IDS.some((f) => (b.inputBuffer[f as number] ?? 0) >= 1);
+    if (!hasAnyFood) return 'no_inputs';
+  } else {
+    const ins = buildingInputs(b.kind);
+    if (ins.length > 0) {
+      const missingAny = ins.some((inp) => (b.inputBuffer[inp.resource as number] ?? 0) < inp.amount);
+      if (missingAny) return 'no_inputs';
+    }
   }
 
   return 'working';

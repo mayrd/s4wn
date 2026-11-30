@@ -484,6 +484,16 @@ export class ConstructionManager {
           6,
           true,
         );
+        if (typeof economy.dispatchStockpileForDemand === 'function') {
+          economy.dispatchStockpileForDemand(
+            disc as ResourceType,
+            site.ownerId,
+            dropX,
+            dropY,
+            true,
+            true,
+          );
+        }
       }
     }
   }
