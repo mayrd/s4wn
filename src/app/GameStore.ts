@@ -189,6 +189,7 @@ export interface GameSnapshot {
   placingBuilding: BuildingType | null;
   selectedBuilding: SelectedBuildingSnapshot | null;
   selectedUnits: SelectedUnitSnapshot[];
+  tacticalOrderMode: 'patrol' | 'attack_move' | null;
   controlGroups: Array<{ slot: number; count: number }>;
   selectionBox: SelectionBox | null;
   statusMessage: string | null;
@@ -262,6 +263,9 @@ export interface GameCommands {
   setAllStorageResources: (buildingIndex: number, allowed: boolean) => void;
   demolishBuilding: (buildingIndex: number) => void;
   setSelectedUnitsStance: (stance: UnitStance) => void;
+  startPatrolOrder: () => void;
+  startAttackMoveOrder: () => void;
+  stopSelectedUnits: () => void;
   pioneerExpandHere: () => void;
   focusCamera: (x: number, z: number) => void;
   recallControlGroup: (slot: number) => void;
@@ -331,6 +335,7 @@ export class GameStore {
       placingBuilding: null,
       selectedBuilding: null,
       selectedUnits: [],
+      tacticalOrderMode: null,
       controlGroups: [],
       selectionBox: null,
       statusMessage: null,

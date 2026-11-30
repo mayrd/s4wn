@@ -93,6 +93,8 @@ export class SaveManager {
             garrisonBuildingIndex: u.garrisonBuildingIndex ?? null,
             carrying: u.carrying ? { ...u.carrying } : null,
             isExpandingBorder: u.isExpandingBorder ?? false,
+            patrolRoute: u.patrolRoute ? { ...u.patrolRoute } : null,
+            attackMoveTarget: u.attackMoveTarget ? { ...u.attackMoveTarget } : null,
           })),
         },
       };
@@ -155,6 +157,8 @@ export class SaveManager {
       unit.garrisonBuildingIndex = u.garrisonBuildingIndex ?? null;
       unit.carrying = u.carrying ? { resource: u.carrying.resource, amount: u.carrying.amount } : null;
       unit.isExpandingBorder = Boolean(u.isExpandingBorder);
+      unit.patrolRoute = u.patrolRoute ? { ...u.patrolRoute } : null;
+      unit.attackMoveTarget = u.attackMoveTarget ? { ...u.attackMoveTarget } : null;
       um.units.push(unit);
     }
     return um;

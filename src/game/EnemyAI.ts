@@ -67,6 +67,14 @@ export interface ProjectileEvent {
   toY: number;
 }
 
+export interface EnemyRaidEvent {
+  count: number;
+  fromX: number;
+  fromY: number;
+  targetX: number;
+  targetY: number;
+}
+
 export class EnemyAI {
   public static readonly ENEMY_OWNER = 2;
   public static readonly PLAYER_OWNER = 1;
@@ -78,6 +86,7 @@ export class EnemyAI {
   private recruitToggle = 0;
   private difficulty: DifficultyLevel = 'normal';
   public recentProjectiles: ProjectileEvent[] = [];
+  private raidEvents: EnemyRaidEvent[] = [];
 
   constructor(
     private map: GameMap,
@@ -86,6 +95,13 @@ export class EnemyAI {
     difficulty: DifficultyLevel = 'normal',
   ) {
     this.difficulty = difficulty;
+  }
+
+  consumeRaidEvents(): EnemyRaidEvent[] {
+    if (this.raidEvents.length === 0) return [];
+    const out = this.raidEvents;
+    this.raidEvents = [];
+    return out;
   }
 
   setDifficulty(level: DifficultyLevel): void {
@@ -235,16 +251,28 @@ export class EnemyAI {
     if (!playerCastle) return;
 
     // Send 3 raiders, keep remaining defenders at home
-    for (let i = 0; i < 3; i++) {
+    const targetX = Math.max(2, playerCastle.x + 2);
+    const targetY = Math.max(2, playerCastle.y + 2);
+    const sendCount = Math.min(3, idle.length);
+    for (let i = 0; i < sendCount; i++) {
       const raider = idle[i];
       raider.stance = UnitStance.Aggressive;
       this.unitManager.moveUnitTo(
         raider.id,
-        Math.max(2, playerCastle.x + 2),
-        Math.max(2, playerCastle.y + 2),
+        targetX,
+        targetY,
         this.map,
       );
     }
+
+    const lead = idle[0];
+    this.raidEvents.push({
+      count: sendCount,
+      fromX: lead.x,
+      fromY: lead.y,
+      targetX,
+      targetY,
+    });
   }
 
   private dispatchDefenders(

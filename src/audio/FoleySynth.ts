@@ -24,7 +24,9 @@ export type FoleySoundId =
   | 'bee_buzz'
   | 'hammer_build'
   | 'bow_twang'
-  | 'sword_clash';
+  | 'sword_clash'
+  | 'war_horn'
+  | 'siege_hit';
 
 export const FOLEY_COOLDOWN_MS: Record<FoleySoundId, number> = {
   door_creak: 320,
@@ -45,6 +47,8 @@ export const FOLEY_COOLDOWN_MS: Record<FoleySoundId, number> = {
   hammer_build: 240,
   bow_twang: 140,
   sword_clash: 140,
+  war_horn: 3000,
+  siege_hit: 260,
 };
 
 let cachedNoiseBuf: AudioBuffer | null = null;
@@ -252,6 +256,21 @@ export function triggerFoleySound(
     case 'sword_clash':
       playToneBurst(ctx, outGain, 0, 0.20, 1950 * p, 1480 * p, 0.22, 'sawtooth');
       playFilteredNoise(ctx, outGain, 0, 0.14, 3200 * p, 2.2, 0.20, 'highpass');
+      break;
+
+    case 'war_horn':
+      // Resonant medieval brass war horn (D3 -> A3 fifth call)
+      playToneBurst(ctx, outGain, 0, 0.55, 146.8 * p, 146.8 * p, 0.26, 'sawtooth');
+      playToneBurst(ctx, outGain, 0, 0.55, 293.6 * p, 293.6 * p, 0.14, 'triangle');
+      playToneBurst(ctx, outGain, 0.42, 0.72, 220.0 * p, 216.0 * p, 0.28, 'sawtooth');
+      playToneBurst(ctx, outGain, 0.42, 0.72, 440.0 * p, 434.0 * p, 0.14, 'triangle');
+      break;
+
+    case 'siege_hit':
+      // Heavy boulder/cannonball thud + stone debris crackle
+      playToneBurst(ctx, outGain, 0, 0.30, 125 * p, 42 * p, 0.34, 'sine');
+      playFilteredNoise(ctx, outGain, 0, 0.26, 650 * p, 1.1, 0.28, 'lowpass', 180);
+      playFilteredNoise(ctx, outGain, 0.03, 0.18, 2200 * p, 1.8, 0.16, 'bandpass', 700);
       break;
   }
 }

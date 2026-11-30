@@ -138,6 +138,7 @@ export class GameController {
   private lastRoadTile: { x: number; z: number } | null = null;
   private wareFlowVisible = false;
   private relocatingBuildingIndex: number | null = null;
+  private tacticalOrderMode: 'patrol' | 'attack_move' | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
   private replayLog: ReplayLog;
@@ -405,9 +406,16 @@ export class GameController {
         this.effectsRenderer.spawnArrow(proj.fromX, proj.fromY, proj.toX, proj.toY);
       }
       if (this.gameLoop.state.ticks % 8 === 0) {
+        const camPos = this.cameraController.camera.target;
+        const camRadius = this.cameraController.camera.radius;
         for (const u of this.gameLoop.unitManager.getAliveUnits()) {
           if (u.projectileTargetX !== null && u.projectileTargetY !== null) {
-            this.effectsRenderer.spawnArrow(u.x, u.y, u.projectileTargetX, u.projectileTargetY);
+            if (u.kind === UnitKind.WarMachine) {
+              this.effectsRenderer.spawnSiegeBoulder(u.x, u.y, u.projectileTargetX, u.projectileTargetY);
+              soundManager.playSpatial('siege_hit', u.projectileTargetX, u.projectileTargetY, camPos.x, camPos.z, camRadius, 0.72);
+            } else {
+              this.effectsRenderer.spawnArrow(u.x, u.y, u.projectileTargetX, u.projectileTargetY);
+            }
           }
         }
       }
@@ -526,7 +534,29 @@ export class GameController {
           this.pushSnapshot();
         }
       } else if (k === 't') {
-        this.cycleTheme();
+        const selIds = Array.from(this.inputController.getSelectedUnitIds());
+        const hasFighters = selIds.some((id) => {
+          const u = this.gameLoop.unitManager.getUnit(id);
+          return Boolean(u && u.isAlive() && u.ownerId === PLAYER_ID && u.canFight());
+        });
+        if (hasFighters) {
+          this.startPatrolOrder();
+        } else {
+          this.cycleTheme();
+        }
+      } else if (k === 'f') {
+        const selIds = Array.from(this.inputController.getSelectedUnitIds());
+        const hasFighters = selIds.some((id) => {
+          const u = this.gameLoop.unitManager.getUnit(id);
+          return Boolean(u && u.isAlive() && u.ownerId === PLAYER_ID && u.canFight());
+        });
+        if (hasFighters) {
+          this.startAttackMoveOrder();
+        }
+      } else if (k === 'x') {
+        if (this.inputController.getSelectedUnitIds().size > 0) {
+          this.stopSelectedUnits();
+        }
       } else if (k === 'm') {
         this.toggleMute();
       }
@@ -641,6 +671,10 @@ export class GameController {
       } else if (cev.type === 'tower_capture') {
         this.effectsRenderer.spawnCaptureBurst(cev.x, cev.y, cev.ownerId ?? 1);
         soundManager.play('horn', 0.55);
+      } else if (cev.type === 'raid_warning') {
+        soundManager.playSpatial('war_horn', cev.x, cev.y, camPos.x, camPos.z, 1000, 0.85);
+        this.effectsRenderer.spawnOrderPulse(cev.x, cev.y, true);
+        this.setStatus('📯 Incoming Enemy Raid!');
       }
     }
 
@@ -1161,6 +1195,31 @@ export class GameController {
   }
 
   private handleEditorPaint(tx: number, tz: number): boolean {
+    if (this.tacticalOrderMode !== null) {
+      const mode = this.tacticalOrderMode;
+      this.tacticalOrderMode = null;
+      const ids = Array.from(this.inputController.getSelectedUnitIds());
+      if (ids.length > 0) {
+        if (mode === 'patrol') {
+          const n = this.gameLoop.unitManager.patrolUnits(ids, tx, tz, this.gameLoop.map);
+          if (n > 0) {
+            this.effectsRenderer.spawnOrderPulse(tx, tz, false);
+            this.effectsRenderer.spawnFloatingLabel(tx, tz, '🔁 Patrol', '#80ff9b');
+            this.setStatus(`Patrol ordered to (${tx}, ${tz})`);
+          }
+        } else {
+          const n = this.gameLoop.unitManager.attackMoveUnits(ids, tx, tz, this.gameLoop.map);
+          if (n > 0) {
+            this.effectsRenderer.spawnOrderPulse(tx, tz, true);
+            this.effectsRenderer.spawnFloatingLabel(tx, tz, '⚔️ Attack-Move', '#ff8a80');
+            this.setStatus(`Attack-Move ordered to (${tx}, ${tz})`);
+          }
+        }
+      }
+      this.pushSnapshot();
+      return true;
+    }
+
     if (this.relocatingBuildingIndex !== null) {
       const b = this.gameLoop.economy.getBuilding(this.relocatingBuildingIndex);
       this.relocatingBuildingIndex = null;
@@ -1411,6 +1470,28 @@ export class GameController {
     const ids = Array.from(this.inputController.getSelectedUnitIds());
     this.gameLoop.unitManager.setUnitsStance(ids, stance);
     this.setStatus(`Stance set to ${UnitStance[stance]}`);
+    this.pushSnapshot();
+  }
+
+  startPatrolOrder(): void {
+    this.tacticalOrderMode = this.tacticalOrderMode === 'patrol' ? null : 'patrol';
+    this.setStatus(this.tacticalOrderMode ? 'Click map to set Patrol waypoint' : 'Patrol canceled');
+    this.pushSnapshot();
+  }
+
+  startAttackMoveOrder(): void {
+    this.tacticalOrderMode = this.tacticalOrderMode === 'attack_move' ? null : 'attack_move';
+    this.setStatus(this.tacticalOrderMode ? 'Click map to Attack-Move' : 'Attack-Move canceled');
+    this.pushSnapshot();
+  }
+
+  stopSelectedUnits(): void {
+    this.tacticalOrderMode = null;
+    const ids = Array.from(this.inputController.getSelectedUnitIds());
+    const n = this.gameLoop.unitManager.stopUnits(ids);
+    if (n > 0) {
+      this.setStatus(`Stopped ${n} unit${n > 1 ? 's' : ''}`);
+    }
     this.pushSnapshot();
   }
 
@@ -1860,6 +1941,7 @@ export class GameController {
       militaryCount: playerUnits.filter(u => u.canFight()).length,
       selectedBuilding,
       selectedUnits,
+      tacticalOrderMode: this.tacticalOrderMode,
       controlGroups: this.controlGroups.getSummary(new Set(playerUnits.map(u => u.id))),
       statusMessage: this.statusMessage,
       tutorial: this.tutorial.getSnapshot(),

@@ -69,23 +69,29 @@ export class CombatAI {
       }
     }
 
+    const isRanged =
+      unit.kind === UnitKind.Bowman ||
+      unit.kind === UnitKind.WarMachine ||
+      unit.kind === UnitKind.Shaman;
+
     if (bestTarget) {
       this.unitManager.attackUnit(unit.id, bestTarget.id);
-      // For Bowman, set projectile target for visual arrow arc rendering
-      if (unit.kind === UnitKind.Bowman && bestTarget) {
+      if (isRanged) {
         unit.projectileTargetX = bestTarget.x;
         unit.projectileTargetY = bestTarget.y;
       }
-    } else {
-      // Clear projectile target when no target
-      if (unit.kind === UnitKind.Bowman) {
-        unit.projectileTargetX = null;
-        unit.projectileTargetY = null;
-      }
+    } else if (isRanged) {
+      unit.projectileTargetX = null;
+      unit.projectileTargetY = null;
     }
   }
 
   private tryAttackInRange(unit: import('./Unit').Unit): void {
+    const isRanged =
+      unit.kind === UnitKind.Bowman ||
+      unit.kind === UnitKind.WarMachine ||
+      unit.kind === UnitKind.Shaman;
+
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
@@ -97,8 +103,7 @@ export class CombatAI {
 
       if (dist <= unit.getAttackRange()) {
         this.unitManager.attackUnit(unit.id, other.id);
-        // For Bowman, update projectile target for arrow arc visuals
-        if (unit.kind === UnitKind.Bowman) {
+        if (isRanged) {
           unit.projectileTargetX = other.x;
           unit.projectileTargetY = other.y;
         }

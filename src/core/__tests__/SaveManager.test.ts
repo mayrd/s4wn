@@ -151,6 +151,7 @@ describe('SaveManager', () => {
       u.hp = 120;
       u.garrisonBuildingIndex = 3;
       u.carrying = { resource: EconResource.IronOre, amount: 2 };
+      u.patrolRoute = { fromX: 5, fromY: 5, toX: 9, toY: 5, headingToEnd: true };
 
       const geo = new GeologistSystem(map);
       geo.surveyAround(4, 4, 2);
@@ -209,6 +210,7 @@ describe('SaveManager', () => {
       expect(ru.hp).toBe(120);
       expect(ru.garrisonBuildingIndex).toBe(3);
       expect(ru.carrying).toEqual({ resource: EconResource.IronOre, amount: 2 });
+      expect(ru.patrolRoute).toEqual({ fromX: 5, fromY: 5, toX: 9, toY: 5, headingToEnd: true });
       expect(ru.canFight()).toBe(true);
       expect(ru.takeDamage(20)).toBe(false);
       expect(ru.hp).toBe(100);

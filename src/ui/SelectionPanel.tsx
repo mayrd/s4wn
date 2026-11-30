@@ -612,6 +612,30 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
             >
               {t('sel.stance.passive')}
             </button>
+            <button
+              class={`btn btn-sm ${snapshot.tacticalOrderMode === 'patrol' ? 'btn-active' : ''}`}
+              data-testid="btn-order-patrol"
+              title={t('sel.patrolHint')}
+              onClick={() => commands.startPatrolOrder()}
+            >
+              🔁 {t('sel.orderPatrol')}
+            </button>
+            <button
+              class={`btn btn-sm ${snapshot.tacticalOrderMode === 'attack_move' ? 'btn-active' : ''}`}
+              data-testid="btn-order-attack-move"
+              title={t('sel.attackMoveHint')}
+              onClick={() => commands.startAttackMoveOrder()}
+            >
+              ⚔️ {t('sel.orderAttackMove')}
+            </button>
+            <button
+              class="btn btn-sm"
+              data-testid="btn-order-stop"
+              title={t('sel.stopHint')}
+              onClick={() => commands.stopSelectedUnits()}
+            >
+              ✋ {t('sel.orderStop')}
+            </button>
           </div>
         )}
       </div>

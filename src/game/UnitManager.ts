@@ -128,6 +128,100 @@ export class UnitManager {
     return set;
   }
 
+  /** Order selected fighting units to patrol back and forth between their current tile and (toX, toY). */
+  patrolUnits(unitIds: number[], toX: number, toY: number, map: GameMap): number {
+    let ordered = 0;
+    for (const id of unitIds) {
+      const unit = this.getUnit(id);
+      if (!unit || !unit.isAlive() || !unit.canFight()) continue;
+      unit.patrolRoute = {
+        fromX: unit.x,
+        fromY: unit.y,
+        toX,
+        toY,
+        headingToEnd: true,
+      };
+      unit.attackMoveTarget = null;
+      unit.attackTargetId = null;
+      if (unit.stance === UnitStance.Passive) {
+        unit.stance = UnitStance.Aggressive;
+      }
+      if (this.moveUnitTo(unit.id, toX, toY, map)) {
+        ordered++;
+      }
+    }
+    return ordered;
+  }
+
+  /** Order selected fighting units to attack-move to (toX, toY), engaging enemies en route. */
+  attackMoveUnits(unitIds: number[], toX: number, toY: number, map: GameMap): number {
+    let ordered = 0;
+    for (const id of unitIds) {
+      const unit = this.getUnit(id);
+      if (!unit || !unit.isAlive() || !unit.canFight()) continue;
+      unit.attackMoveTarget = { x: toX, y: toY };
+      unit.patrolRoute = null;
+      unit.attackTargetId = null;
+      if (unit.stance === UnitStance.Passive) {
+        unit.stance = UnitStance.Aggressive;
+      }
+      if (this.moveUnitTo(unit.id, toX, toY, map)) {
+        ordered++;
+      }
+    }
+    return ordered;
+  }
+
+  /** Immediately halt selected units and cancel patrol, attack-move, movement, and attack targets. */
+  stopUnits(unitIds: number[]): number {
+    let stopped = 0;
+    for (const id of unitIds) {
+      const unit = this.getUnit(id);
+      if (!unit || !unit.isAlive()) continue;
+      unit.path = null;
+      unit.targetX = null;
+      unit.targetY = null;
+      unit.attackTargetId = null;
+      unit.patrolRoute = null;
+      unit.attackMoveTarget = null;
+      unit.projectileTargetX = null;
+      unit.projectileTargetY = null;
+      unit.state = UnitState.Idle;
+      stopped++;
+    }
+    return stopped;
+  }
+
+  /** Advance patrol waypoints and resume attack-move marches after combat ends. */
+  tickTacticalOrders(map: GameMap): void {
+    for (const unit of this.units) {
+      if (!unit.isAlive() || !unit.canFight()) continue;
+      if (unit.attackTargetId !== null || unit.state === UnitState.Fighting) continue;
+      if (unit.state === UnitState.Moving && unit.path !== null) continue;
+
+      if (unit.patrolRoute) {
+        const r = unit.patrolRoute;
+        const curGoalX = r.headingToEnd ? r.toX : r.fromX;
+        const curGoalY = r.headingToEnd ? r.toY : r.fromY;
+        const dist = Math.hypot(unit.x - curGoalX, unit.y - curGoalY);
+        if (dist <= 1.6) {
+          r.headingToEnd = !r.headingToEnd;
+        }
+        const nextX = r.headingToEnd ? r.toX : r.fromX;
+        const nextY = r.headingToEnd ? r.toY : r.fromY;
+        this.moveUnitTo(unit.id, nextX, nextY, map);
+      } else if (unit.attackMoveTarget) {
+        const t = unit.attackMoveTarget;
+        const dist = Math.hypot(unit.x - t.x, unit.y - t.y);
+        if (dist <= 1.6) {
+          unit.attackMoveTarget = null;
+        } else {
+          this.moveUnitTo(unit.id, t.x, t.y, map);
+        }
+      }
+    }
+  }
+
   attackUnit(attackerId: number, targetId: number): boolean {
     const attacker = this.getUnit(attackerId);
     const target = this.getUnit(targetId);
@@ -142,6 +236,7 @@ export class UnitManager {
 
   tick(map: GameMap, speedMultiplierAt?: (x: number, y: number) => number): void {
     this.tickUnits(map, null, speedMultiplierAt);
+    this.tickTacticalOrders(map);
   }
 
   /**
@@ -155,6 +250,7 @@ export class UnitManager {
     speedMultiplierAt?: (x: number, y: number) => number,
   ): void {
     this.tickUnits(map, culler, speedMultiplierAt);
+    this.tickTacticalOrders(map);
   }
 
   private tickUnits(
