@@ -185,6 +185,53 @@ export function findFieldWorkTile(
 }
 
 /**
+ * Pick an integer passable doorway tile in front of (or adjacent to) a building
+ * so dropped resources are always reachable by carriers — even when a Stonecutter
+ * is placed right next to an impassable Mountain tile.
+ */
+export function resolveDoorwayDropTile(
+  map: GameMap,
+  buildingX: number,
+  buildingY: number,
+): { x: number; y: number } {
+  const bx = Math.floor(buildingX);
+  const by = Math.floor(buildingY);
+  const offsets: Array<[number, number]> = [
+    // Preferred front doorway tiles first
+    [0, 1],
+    [0, 2],
+    [1, 2],
+    [-1, 2],
+    // Radius 1 ring
+    [1, 0],
+    [-1, 0],
+    [0, -1],
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+    // Radius 2 ring (clears 3x3 building footprints)
+    [2, 0],
+    [-2, 0],
+    [0, -2],
+    [2, 1],
+    [-2, 1],
+    [2, -1],
+    [-2, -1],
+    [1, -2],
+    [-1, -2],
+  ];
+  for (const [dx, dy] of offsets) {
+    const nx = bx + dx;
+    const ny = by + dy;
+    if (map.isPassable(nx, ny)) {
+      return { x: nx, y: ny };
+    }
+  }
+  return { x: bx, y: by };
+}
+
+/**
  * Advance one simulation tick of the Settlers-IV worker activity loop for an assigned worker.
  * Returns true if this worker is handled by the field/indoor activity loop.
  */
@@ -275,7 +322,7 @@ export function tickWorkerActivity(
 
   const outputPileFull =
     job.resource !== null &&
-    economy.logistics.getStackCountNear(building.x, building.y, 1.8) >= Economy.BUILDING_OUTPUT_LIMIT;
+    economy.logistics.getStackCountNear(building.x, building.y, 2.5) >= Economy.BUILDING_OUTPUT_LIMIT;
 
   // Phase 0: Initial arrival at hut -> enter hut & turn window light ON
   if (unit.workPhase === 'idle') {
@@ -496,8 +543,9 @@ export function tickWorkerActivity(
   if (unit.workPhase === 'depositing') {
     if (unit.carrying) {
       const res = unit.carrying.resource;
+      const drop = resolveDoorwayDropTile(map, building.x, building.y);
       economy.addResource(res, unit.carrying.amount);
-      economy.logistics.spawnItem(res, doorX, doorY);
+      economy.logistics.spawnItem(res, drop.x, drop.y);
       building.productionCounter = 0; // Keep visual drop in sync with Economy
       unit.carrying = null;
       building.doorOpenTimer = 10;
