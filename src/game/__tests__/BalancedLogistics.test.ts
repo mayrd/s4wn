@@ -276,5 +276,95 @@ describe('Paused Production & Balanced Settler Logistics', () => {
     expect(carrier.isIdle()).toBe(true);
     expect(carrier.logisticsTargetItemId).toBeNull();
   });
+
+  test('carrier picks up Stone deposited by Stonecutter (even next to Mountain) and delivers it to StorageYard', () => {
+    const map = createFlatGrassMap(30);
+    // Place an impassable Mountain right in front (south) of the Stonecutter doorway
+    map.setTerrain(8, 11, Terrain.Mountain);
+    map.setTerrain(8, 12, Terrain.Mountain);
+
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 30);
+    economy.addResource(ResourceType.Stone, 30);
+
+    const stonecutter = economy.tryPlaceBuilding(BuildingType.Stonecutter, 8, 10, map, 1)!;
+    stonecutter.constructionProgress = 1.0;
+    stonecutter.isActive = true;
+
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 20, 10, map, 1)!;
+    yard.constructionProgress = 1.0;
+    yard.isActive = true;
+
+    map.syncBuildingBlockers([
+      { x: 8, y: 10, hp: 100, radius: 1 },
+      { x: 20, y: 10, hp: 100, radius: 1 },
+    ]);
+
+    const um = new UnitManager();
+    const mason = um.spawnUnit(UnitKind.Settler, 8, 10);
+    mason.ownerId = 1;
+    mason.assignedBuilding = stonecutter.index;
+    mason.workPhase = 'depositing';
+    mason.workTimer = 0;
+    mason.carrying = { resource: ResourceType.Stone, amount: 1 };
+    stonecutter.assignedSettlers.push(mason.id);
+
+    // Trigger Stonecutter deposit through real WorkerActivity loop, then pause passive timer
+    const events: WorkerVisualEvent[] = [];
+    tickWorkerActivity(mason, stonecutter, economy, map, events, 1);
+    stonecutter.isActive = false;
+
+    const dropped = economy.logistics.getItems().filter(i => i.type === ResourceType.Stone);
+    expect(dropped.length).toBe(1);
+    expect(Number.isInteger(dropped[0].x)).toBe(true);
+    expect(Number.isInteger(dropped[0].y)).toBe(true);
+    expect(map.isPassable(dropped[0].x, dropped[0].y)).toBe(true);
+
+    // Spawn a free carrier far away near the StorageYard
+    const carrier = um.spawnUnit(UnitKind.Settler, 20, 12);
+    carrier.ownerId = 1;
+
+    const workerAI = new WorkerAI(economy, um, map);
+    for (let t = 0; t < 300; t++) {
+      economy.tick(1.0);
+      um.tick(map);
+      workerAI.logisticsTick();
+      if (yard.inputBuffer[ResourceType.Stone] >= 1) break;
+    }
+
+    expect(yard.inputBuffer[ResourceType.Stone]).toBeGreaterThanOrEqual(1);
+    expect(carrier.carrying).toBeNull();
+    expect(carrier.isIdle()).toBe(true);
+  });
+
+  test('carrier still picks up legacy fractional-coordinate Stone items (e.g. y = 10.25)', () => {
+    const map = createFlatGrassMap(26);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 18, 10, map, 1)!;
+    yard.constructionProgress = 1.0;
+    yard.isActive = true;
+
+    // Simulate a legacy save item with fractional doorY
+    economy.logistics.spawnItem(ResourceType.Stone, 8, 10.25);
+
+    const um = new UnitManager();
+    const carrier = um.spawnUnit(UnitKind.Settler, 18, 12);
+    carrier.ownerId = 1;
+
+    const workerAI = new WorkerAI(economy, um, map);
+    for (let t = 0; t < 260; t++) {
+      economy.tick(1.0);
+      um.tick(map);
+      workerAI.logisticsTick();
+      if (yard.inputBuffer[ResourceType.Stone] >= 1) break;
+    }
+
+    expect(yard.inputBuffer[ResourceType.Stone]).toBeGreaterThanOrEqual(1);
+    expect(carrier.isIdle()).toBe(true);
+  });
 });
+
 

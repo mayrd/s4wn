@@ -81,7 +81,7 @@ export class WorkerAI {
             const path = Pathfinder.findPath(
               this.map,
               { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-              { x: item.x, y: item.y }
+              { x: Math.floor(item.x), y: Math.floor(item.y) }
             );
             if (path) {
               unit.moveAlong(path);
@@ -138,7 +138,7 @@ export class WorkerAI {
             const path = Pathfinder.findPath(
               this.map,
               { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-              { x: building.x, y: building.y }
+              { x: Math.floor(building.x), y: Math.floor(building.y) }
             );
             if (path) {
               unit.moveAlong(path);
@@ -236,7 +236,7 @@ export class WorkerAI {
             : Pathfinder.findPath(
                 this.map,
                 { x: Math.floor(carrier.x), y: Math.floor(carrier.y) },
-                { x: item.x, y: item.y },
+                { x: Math.floor(item.x), y: Math.floor(item.y) },
               );
 
         if (distToItem > pickupDist && !path) {

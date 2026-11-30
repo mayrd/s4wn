@@ -79,6 +79,10 @@ export class Pathfinder {
     goal: PathPoint,
     unitKind: UnitKind | null
   ): Path | undefined {
+    // Normalize fractional coordinates to integer tile indices so 2D tile lookups never fail
+    start = { x: Math.floor(start.x), y: Math.floor(start.y) };
+    goal = { x: Math.floor(goal.x), y: Math.floor(goal.y) };
+
     // If goal is blocked by a building (e.g. carrier delivering to building center),
     // snap goal to the nearest passable adjacent tile so units walk to the doorway, not inside.
     let resolvedGoal = goal;
