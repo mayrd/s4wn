@@ -9,6 +9,7 @@ import { DebugOverlay } from './DebugOverlay';
 import { TutorialBanner } from './TutorialBanner';
 import { PauseModal } from './PauseModal';
 import { EconomyPanel } from './EconomyPanel';
+import { DiplomacyPanel } from './DiplomacyPanel';
 import { AlertInboxPanel } from './AlertInboxPanel';
 import { OutcomeModal } from './OutcomeModal';
 
@@ -38,6 +39,7 @@ export function App({ store }: AppProps) {
       {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
       <DebugOverlay debug={snap.debug} commands={commands} />
       {snap.economyPanelOpen && <EconomyPanel snap={snap} commands={commands} />}
+      {snap.diplomacyPanelOpen && <DiplomacyPanel snap={snap} commands={commands} />}
       {snap.pauseMenuOpen && (
         <PauseModal
           slots={snap.saveSlots}

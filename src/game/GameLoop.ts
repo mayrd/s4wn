@@ -26,6 +26,7 @@ import { NavalFleet } from './NavalFleet';
 import { tickDonkeyCarts } from './MilitaryWarfare';
 import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
+import { DiplomacyManager } from './Diplomacy';
 import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
@@ -61,6 +62,7 @@ export class GameLoop {
   darkBlight: DarkBlightSystem;
   navalFleet: NavalFleet;
   decorations: DecorationManager = new DecorationManager();
+  diplomacy: DiplomacyManager = new DiplomacyManager();
   matchStats: MatchStatsTracker = new MatchStatsTracker();
 
   private prevBuildingHp = new Map<number, number>();
@@ -110,9 +112,10 @@ export class GameLoop {
     this.unitManager = new UnitManager();
     this.nation = new Nation();
     this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
-    this.combatAI = new CombatAI(this.unitManager);
+    const isHostile = (a: number, b: number) => this.diplomacy.isHostile(a, b);
+    this.combatAI = new CombatAI(this.unitManager, isHostile);
     this.territoryManager = new TerritoryManager(map, this.unitManager, this.economy);
-    this.enemyAI = new EnemyAI(map, this.economy, this.unitManager);
+    this.enemyAI = new EnemyAI(map, this.economy, this.unitManager, 'normal', isHostile);
     this.constructionManager = new ConstructionManager();
     this.roadNetwork = new RoadNetwork(map.width, map.height);
     this.distribution = new EconomyDistribution();
@@ -256,6 +259,26 @@ export class GameLoop {
         });
       }
     }
+    // Diplomacy tick (ceasefire countdown & allied Gold dividends)
+    const dipTick = this.diplomacy.tick();
+    if (dipTick.ceasefireExpired) {
+      this.alertInbox.push(
+        {
+          category: 'warfare',
+          title: 'Ceasefire Expired!',
+          detail: 'The 60-second truce has ended — hostilities have resumed.',
+          x: Math.floor(this.map.width * 0.5),
+          y: Math.floor(this.map.height * 0.5),
+          tick: this.state.ticks,
+          dedupeKey: 'ceasefire-expired',
+        },
+        120,
+      );
+    }
+    if (dipTick.alliedDividendGold > 0) {
+      this.economy.addResource(ResourceType.Gold, dipTick.alliedDividendGold);
+    }
+
     this.tickPlayerDefenseAndHealing();
 
     // Autonomous Pioneer border expansion, Geologist surveying, Dark Blight, Donkey Carts & Naval Fleet
@@ -611,7 +634,9 @@ export class GameLoop {
 
     // 2. Player Castle & garrisoned Guard Towers / Fortresses fire defensive arrows
     if (this.state.ticks % 15 === 0) {
-      const enemies = alive.filter((u) => u.ownerId !== 1 && !u.isGarrisoned());
+      const enemies = alive.filter(
+        (u) => this.diplomacy.isHostile(1, u.ownerId) && !u.isGarrisoned(),
+      );
       if (enemies.length > 0) {
         for (const b of completeBuildings) {
           if (b.ownerId !== 1) continue;
@@ -810,8 +835,12 @@ export class GameLoop {
 
     const sources: Array<{ x: number; y: number; radius: number }> = [];
 
+    const sharedVision = this.diplomacy.hasSharedVision();
+    const canSeeOwner = (ownerId: number) =>
+      ownerId === 0 || ownerId === 1 || (sharedVision && ownerId === 2);
+
     for (const building of this.economy.getCompleteBuildings()) {
-      if (building.ownerId !== 0 && building.ownerId !== 1) continue;
+      if (!canSeeOwner(building.ownerId)) continue;
       const isMajor =
         building.kind === BuildingType.Castle ||
         building.kind === BuildingType.Fortress ||
@@ -820,7 +849,7 @@ export class GameLoop {
     }
 
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (unit.ownerId !== 0 && unit.ownerId !== 1) continue;
+      if (!canSeeOwner(unit.ownerId)) continue;
       sources.push({ x: Math.floor(unit.x), y: Math.floor(unit.y), radius: 7 });
     }
 
@@ -834,10 +863,13 @@ export class GameLoop {
     }
 
     const sources: Array<{ x: number; y: number; radius: number }> = [];
+    const sharedVision = this.diplomacy.hasSharedVision();
+    const canSeeOwner = (ownerId: number) =>
+      ownerId === 0 || ownerId === 1 || (sharedVision && ownerId === 2);
 
-    // Only include player buildings near the view
+    // Only include player (and allied) buildings near the view
     for (const building of this.economy.getCompleteBuildings()) {
-      if (building.ownerId !== 0 && building.ownerId !== 1) continue;
+      if (!canSeeOwner(building.ownerId)) continue;
       if (this.viewCuller.isWithinView(building.x, building.y)) {
         const isMajor =
           building.kind === BuildingType.Castle ||
@@ -847,9 +879,9 @@ export class GameLoop {
       }
     }
 
-    // Only include player units near the view
+    // Only include player (and allied) units near the view
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (unit.ownerId !== 0 && unit.ownerId !== 1) continue;
+      if (!canSeeOwner(unit.ownerId)) continue;
       const ux = Math.floor(unit.x);
       const uy = Math.floor(unit.y);
       if (this.viewCuller.isWithinView(ux, uy)) {
@@ -972,6 +1004,7 @@ export class GameLoop {
       darkBlight: this.darkBlight.serialize(),
       matchStats: this.matchStats.serialize(),
       decorations: this.decorations.serialize(),
+      diplomacy: this.diplomacy.serialize(),
       ...(extras ?? {}),
     };
     return SaveManager.save(
@@ -991,14 +1024,20 @@ export class GameLoop {
     this.economy = SaveManager.restoreEconomy(data);
     this.unitManager = SaveManager.restoreUnits(data);
 
+    this.diplomacy = new DiplomacyManager();
+    if (data.diplomacy) {
+      this.diplomacy.deserialize(data.diplomacy);
+    }
+    const isHostile = (a: number, b: number) => this.diplomacy.isHostile(a, b);
+
     // Re-create AI & world subsystems bound to restored instances
     this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
-    this.combatAI = new CombatAI(this.unitManager);
+    this.combatAI = new CombatAI(this.unitManager, isHostile);
     this.territoryManager = new TerritoryManager(this.map, this.unitManager, this.economy);
     const diff = (data.difficulty === 'easy' || data.difficulty === 'hard'
       ? data.difficulty
       : 'normal') as DifficultyLevel;
-    this.enemyAI = new EnemyAI(this.map, this.economy, this.unitManager, diff);
+    this.enemyAI = new EnemyAI(this.map, this.economy, this.unitManager, diff, isHostile);
 
     this.geologist = new GeologistSystem(this.map);
     if (data.geologist) {

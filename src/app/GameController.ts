@@ -138,6 +138,7 @@ export class GameController {
   private outcomeAnnounced = false;
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
+  private diplomacyPanelOpen = false;
   private economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' = 'stockpile';
   private roadMode = false;
   private lastRoadTile: { x: number; z: number } | null = null;
@@ -1018,6 +1019,52 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  toggleDiplomacyPanel(): void {
+    this.diplomacyPanelOpen = !this.diplomacyPanelOpen;
+    if (this.diplomacyPanelOpen) {
+      this.economyPanelOpen = false;
+      this.pauseMenuOpen = false;
+    }
+    this.pushSnapshot();
+  }
+
+  sendTribute(resource: ResourceType): void {
+    const res = this.gameLoop.diplomacy.sendTribute(this.gameLoop.economy, resource);
+    soundManager.play(res.ok ? 'build' : 'error', res.ok ? 0.35 : 0.4);
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
+  proposeCeasefire(): void {
+    const res = this.gameLoop.diplomacy.proposeCeasefire(this.gameLoop.economy);
+    soundManager.play(res.ok ? 'win' : 'error', res.ok ? 0.4 : 0.4);
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
+  proposePeace(): void {
+    const res = this.gameLoop.diplomacy.proposePeace();
+    soundManager.play(res.ok ? 'win' : 'error', res.ok ? 0.45 : 0.4);
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
+  proposeAlliance(): void {
+    const res = this.gameLoop.diplomacy.proposeAlliance();
+    soundManager.play(res.ok ? 'win' : 'error', res.ok ? 0.5 : 0.4);
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
+  declareWar(): void {
+    const res = this.gameLoop.diplomacy.declareWar();
+    if (res.ok) {
+      soundManager.play('horn', 0.55);
+    }
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
   toggleWareFlow(): void {
     this.wareFlowVisible = !this.wareFlowVisible;
     if (this.wareFlowVisible) {
@@ -1451,6 +1498,9 @@ export class GameController {
     if (data.decorations) {
       this.gameLoop.decorations.deserialize(data.decorations);
       this.gameLoop.economy.decorationCombatBonus = this.gameLoop.decorations.getTotalCombatBonus(PLAYER_ID);
+    }
+    if (data.diplomacy) {
+      this.gameLoop.diplomacy.deserialize(data.diplomacy);
     }
     if (data.matchStats) this.gameLoop.matchStats.deserialize(data.matchStats);
     if (data.difficulty === 'easy' || data.difficulty === 'normal' || data.difficulty === 'hard') {
@@ -2002,6 +2052,7 @@ export class GameController {
       hasSave: SaveManager.hasSave(),
       pauseMenuOpen: this.pauseMenuOpen,
       economyPanelOpen: this.economyPanelOpen,
+      diplomacyPanelOpen: this.diplomacyPanelOpen,
       economyInitialTab: this.economyInitialTab,
       roadMode: this.roadMode,
       wareFlowVisible: this.wareFlowVisible,
@@ -2035,6 +2086,14 @@ export class GameController {
             returning: m.returning,
           })),
         ],
+      },
+      diplomacy: {
+        stance: this.gameLoop.diplomacy.stance,
+        relation: this.gameLoop.diplomacy.relation,
+        ceasefireSeconds: Math.ceil(this.gameLoop.diplomacy.ceasefireTicks / 10),
+        sharedVision: this.gameLoop.diplomacy.hasSharedVision(),
+        tributesSent: this.gameLoop.diplomacy.tributesSent,
+        history: [...this.gameLoop.diplomacy.history],
       },
       alerts: this.gameLoop.alertInbox.getAlerts(),
       unreadAlertCount: this.gameLoop.alertInbox.getUnreadCount(),

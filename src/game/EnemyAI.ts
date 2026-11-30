@@ -93,6 +93,7 @@ export class EnemyAI {
     private economy: Economy,
     private unitManager: UnitManager,
     difficulty: DifficultyLevel = 'normal',
+    private isHostile: (ownerA: number, ownerB: number) => boolean = () => true,
   ) {
     this.difficulty = difficulty;
   }
@@ -135,13 +136,15 @@ export class EnemyAI {
       u => u.ownerId === EnemyAI.ENEMY_OWNER && u.canFight(),
     );
 
+    const hostileToPlayer = this.isHostile(EnemyAI.ENEMY_OWNER, EnemyAI.PLAYER_OWNER);
+
     // 1. Reactive garrison defense: intercept intruders near enemy buildings
-    if (this.tickCount % 5 === 0 && playerUnits.length > 0) {
+    if (hostileToPlayer && this.tickCount % 5 === 0 && playerUnits.length > 0) {
       this.dispatchDefenders(enemyBuildings, enemyFighters, playerUnits);
     }
 
     // 2. Defensive tower / castle arrow fire
-    if (this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && playerUnits.length > 0) {
+    if (hostileToPlayer && this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && playerUnits.length > 0) {
       this.fireDefensiveBuildings(enemyBuildings, playerUnits, tuning.towerDamage);
     }
 
@@ -188,7 +191,7 @@ export class EnemyAI {
     }
 
     // 5. Tactical counter-raid when strike squad reaches difficulty threshold
-    if (this.tickCount % tuning.raidInterval === 0) {
+    if (hostileToPlayer && this.tickCount % tuning.raidInterval === 0) {
       this.launchCounterRaid(enemyFighters, tuning.raidMinSquad);
     }
   }

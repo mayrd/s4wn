@@ -15,6 +15,7 @@ import { SerializedRoadState } from '../game/RoadNetwork';
 import { SerializedBlightState } from '../game/DarkBlightSystem';
 import { MatchStatsData } from '../game/MatchStats';
 import { SerializedDecorationsState } from '../game/Decorations';
+import { SerializedDiplomacyState } from '../game/Diplomacy';
 
 const STORAGE_KEY = 's4wn_save';
 export const SAVE_VERSION = 2;
@@ -39,6 +40,7 @@ export interface SaveExtras {
   controlGroups?: Record<number, number[]>;
   matchStats?: MatchStatsData;
   decorations?: SerializedDecorationsState;
+  diplomacy?: SerializedDiplomacyState;
 }
 
 export interface SaveData extends SaveExtras {
