@@ -162,14 +162,20 @@ export class MagicSystem {
 
     if (spellId === 'divine_heal') {
       this.mana -= def.manaCost;
+      const healAmt = nation === 'trojans' ? 65 : 45;
       let healed = 0;
       for (const u of unitManager.getAliveUnits()) {
         if (u.ownerId === PLAYER_ID) {
-          u.hp = Math.min(u.getMaxHp(), u.hp + 45);
+          u.hp = Math.min(u.getMaxHp(), u.hp + healAmt);
           healed++;
         }
       }
-      return { ok: true, message: `${def.name}: Restored ${healed} units!`, targetX: fxX, targetY: fxY };
+      return {
+        ok: true,
+        message: `${def.name}: Restored ${healed} units (+${healAmt} HP)!`,
+        targetX: fxX,
+        targetY: fxY,
+      };
     }
 
     if (spellId === 'golden_harvest') {
@@ -177,18 +183,23 @@ export class MagicSystem {
       economy.resources[ResourceType.Stone] = (economy.resources[ResourceType.Stone] ?? 0) + 8;
       economy.resources[ResourceType.Bread] = (economy.resources[ResourceType.Bread] ?? 0) + 6;
       economy.resources[ResourceType.Weapons] = (economy.resources[ResourceType.Weapons] ?? 0) + 4;
-      economy.resources[ResourceType.Gold] = (economy.resources[ResourceType.Gold] ?? 0) + 4;
+      const goldBonus = nation === 'mayans' ? 10 : 4;
+      economy.resources[ResourceType.Gold] = (economy.resources[ResourceType.Gold] ?? 0) + goldBonus;
+      if (nation === 'romans') {
+        economy.resources[ResourceType.Wine] = (economy.resources[ResourceType.Wine] ?? 0) + 4;
+      }
       return { ok: true, message: `${def.name}: Treasury & armory blessed!`, targetX: fxX, targetY: fxY };
     }
 
     if (spellId === 'wrath_of_gods') {
+      const dmg = nation === 'vikings' ? 75 : 55;
       const enemyUnit = unitManager.getAliveUnits().find(u => u.ownerId === ENEMY_ID);
       if (enemyUnit) {
         this.mana -= def.manaCost;
-        enemyUnit.takeDamage(55);
+        enemyUnit.takeDamage(dmg);
         return {
           ok: true,
-          message: `${def.name} struck an enemy unit (-55 HP)!`,
+          message: `${def.name} struck an enemy unit (-${dmg} HP)!`,
           targetX: enemyUnit.x,
           targetY: enemyUnit.y,
         };
@@ -196,10 +207,10 @@ export class MagicSystem {
       const enemyBld = economy.buildings.find(b => b.ownerId === ENEMY_ID && b.hp > 0);
       if (enemyBld) {
         this.mana -= def.manaCost;
-        enemyBld.hp = Math.max(0, enemyBld.hp - 55);
+        enemyBld.hp = Math.max(0, enemyBld.hp - dmg);
         return {
           ok: true,
-          message: `${def.name} struck an enemy structure (-55 HP)!`,
+          message: `${def.name} struck an enemy structure (-${dmg} HP)!`,
           targetX: enemyBld.x,
           targetY: enemyBld.y,
         };

@@ -56,7 +56,8 @@ import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
-import { markCampaignMissionComplete } from '../game/CampaignMissions';
+import { markCampaignMissionComplete, evaluateCampaignMission } from '../game/CampaignMissions';
+import { i18n } from '../i18n/store';
 import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
@@ -134,6 +135,7 @@ export class GameController {
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
   private roadMode = false;
+  private lastRoadTile: { x: number; z: number } | null = null;
   private wareFlowVisible = false;
   private relocatingBuildingIndex: number | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
@@ -1029,10 +1031,11 @@ export class GameController {
 
   toggleRoadMode(): void {
     this.roadMode = !this.roadMode;
+    this.lastRoadTile = null;
     this.relocatingBuildingIndex = null;
     this.setStatus(
       this.roadMode
-        ? 'Stone Road mode active — left-click owned land to lay roads (+25% speed)'
+        ? 'Stone Road mode active — click two points to pave a stone road (+25% speed)'
         : 'Stone Road mode off',
     );
     this.pushSnapshot();
@@ -1161,11 +1164,32 @@ export class GameController {
     }
 
     if (this.roadMode) {
-      const built = this.gameLoop.roadNetwork.buildStoneRoad(tx, tz, this.gameLoop.map, PLAYER_ID);
-      if (built) {
+      let builtCount = 0;
+      if (
+        this.lastRoadTile &&
+        Math.hypot(tx - this.lastRoadTile.x, tz - this.lastRoadTile.z) <= 16
+      ) {
+        builtCount = this.gameLoop.roadNetwork.buildStoneRoadLine(
+          this.lastRoadTile.x,
+          this.lastRoadTile.z,
+          tx,
+          tz,
+          this.gameLoop.map,
+          PLAYER_ID,
+        );
+      } else {
+        builtCount = this.gameLoop.roadNetwork.buildStoneRoad(tx, tz, this.gameLoop.map, PLAYER_ID) ? 1 : 0;
+      }
+      this.lastRoadTile = { x: tx, z: tz };
+      if (builtCount > 0) {
+        const stoneCost = Math.floor(builtCount / 4);
+        if (stoneCost > 0) {
+          this.gameLoop.economy.removeResource(ResourceType.Stone, Math.min(stoneCost, this.gameLoop.economy.getResource(ResourceType.Stone)));
+        }
         this.roadRenderer.refreshIfDirty(this.gameLoop.roadNetwork);
         this.replayLog.record(this.gameLoop.state.ticks, 'build_road', { x: tx, y: tz });
         soundManager.playSpatial('pickaxe_clink', tx, tz, tx, tz, this.cameraController.getRadius(), 0.45);
+        this.setStatus(`Paved ${builtCount} stone road tile${builtCount > 1 ? 's' : ''}`);
       } else {
         this.setStatus('Roads require passable player-owned terrain');
       }
@@ -1634,6 +1658,7 @@ export class GameController {
       ).length;
       const canDemolish = !(rawB.kind === BuildingType.Castle && playerCastleCount <= 1);
 
+      const nearestVein = this.gameLoop.geologist.getNearestVeinForMine(rawB.kind, rawB.x, rawB.y);
       selectedBuilding = {
         index: rawB.index,
         kind: rawB.kind,
@@ -1675,6 +1700,14 @@ export class GameController {
         canDemolish,
         workCenterX: rawB.workCenterX,
         workCenterY: rawB.workCenterY,
+        mineVein: nearestVein
+          ? {
+              resource: nearestVein.resource,
+              remaining: nearestVein.remaining,
+              maxAmount: nearestVein.maxAmount,
+              richness: nearestVein.richness,
+            }
+          : undefined,
       };
     }
 
@@ -1782,6 +1815,9 @@ export class GameController {
       controlGroups: this.controlGroups.getSummary(new Set(playerUnits.map(u => u.id))),
       statusMessage: this.statusMessage,
       tutorial: this.tutorial.getSnapshot(),
+      campaignProgress: this.campaignMissionId
+        ? evaluateCampaignMission(this.campaignMissionId, this.gameLoop, i18n.getLocale())
+        : null,
       minimap: {
         width: this.gameLoop.map.width,
         height: this.gameLoop.map.height,

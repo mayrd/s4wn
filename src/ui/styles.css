@@ -360,6 +360,55 @@ html, body {
   animation: minimapPingPulse 1.2s ease-in-out infinite;
 }
 
+.campaign-hud {
+  position: absolute;
+  top: 54px;
+  right: 12px;
+  width: 245px;
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border-gold);
+  border-radius: 8px;
+  padding: 8px 10px;
+  pointer-events: auto;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.campaign-hud-title {
+  font-family: var(--font-serif);
+  font-size: 0.82rem;
+  color: var(--accent-gold);
+  margin-bottom: 6px;
+}
+
+.campaign-hud-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+}
+
+.campaign-hud-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-main);
+}
+
+.campaign-hud-list li.obj-done {
+  color: #81c784;
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+
+.obj-prog {
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* ── Bottom Selection Card & Status Toast ────────────────────────── */
 
 .selection-card {

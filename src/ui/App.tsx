@@ -49,6 +49,20 @@ export function App({ store }: AppProps) {
         />
       )}
 
+      {snap.campaignProgress && (
+        <aside class="campaign-hud" data-testid="campaign-objectives">
+          <div class="campaign-hud-title">📜 {snap.campaignProgress.title}</div>
+          <ul class="campaign-hud-list">
+            {snap.campaignProgress.objectives.map((obj) => (
+              <li key={obj.id} class={obj.done ? 'obj-done' : ''}>
+                <span>{obj.done ? '✅' : '⬜'} {obj.label}</span>
+                <span class="obj-prog">{obj.progress}</span>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
+
       {snap.controlGroups.length > 0 && (
         <div class="control-groups-bar" data-testid="control-groups-bar">
           {snap.controlGroups.map((g) => (

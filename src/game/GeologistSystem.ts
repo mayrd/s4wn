@@ -3,8 +3,9 @@
  *
  * Deterministic mountain mineral deposits (Coal, Iron Ore, Gold, Sulfur) hidden
  * beneath mountain tiles until surveyed by a Geologist. Discovered veins display
- * visible colored signposts on the mountain and grant a +50% production speed
- * bonus to matching Mines built nearby.
+ * visible colored signposts on the mountain, hold finite ore reserves based on
+ * richness (20 / 40 / 60), grant a +50% speed bonus while active, and drop to a
+ * trickle (0.25x) with a depletion alert when exhausted.
  */
 
 import { Map as GameMap } from './Map';
@@ -22,12 +23,31 @@ export interface MineralVein {
   y: number;
   resource: MineralType;
   richness: number; // 1..3
+  remaining: number;
+  maxAmount: number;
   discovered: boolean;
 }
 
 function hash2(x: number, y: number, salt = 0): number {
   const n = Math.sin(x * 12.9898 + y * 78.233 + salt * 37.719) * 43758.5453;
   return n - Math.floor(n);
+}
+
+function wantedResourceForMine(kind: BuildingType): MineralType | 'any' | null {
+  switch (kind) {
+    case BuildingType.CoalMine:
+      return ResourceType.Coal;
+    case BuildingType.IronOreMine:
+      return ResourceType.IronOre;
+    case BuildingType.GoldMine:
+      return ResourceType.Gold;
+    case BuildingType.SulfurMine:
+      return ResourceType.Sulfur;
+    case BuildingType.Mine:
+      return 'any';
+    default:
+      return null;
+  }
 }
 
 export class GeologistSystem {
@@ -53,11 +73,14 @@ export class GeologistSystem {
         if (r > 0.58) {
           const typeIdx = Math.floor(hash2(x, y, 77) * types.length);
           const richness = 1 + Math.floor(hash2(x, y, 91) * 3);
+          const maxAmount = richness * 20;
           this.veins.push({
             x,
             y,
             resource: types[typeIdx],
             richness,
+            remaining: maxAmount,
+            maxAmount,
             discovered: false,
           });
         }
@@ -86,27 +109,60 @@ export class GeologistSystem {
     return this.veins;
   }
 
-  /** Returns 1.5x mine speed multiplier if a discovered matching mineral vein is within 4 tiles. */
-  getMineBonusMultiplier(kind: BuildingType, bx: number, by: number): number {
-    const wanted =
-      kind === BuildingType.CoalMine
-        ? ResourceType.Coal
-        : kind === BuildingType.IronOreMine
-          ? ResourceType.IronOre
-          : kind === BuildingType.GoldMine
-            ? ResourceType.Gold
-            : kind === BuildingType.SulfurMine
-              ? ResourceType.Sulfur
-              : null;
-    if (wanted === null && kind !== BuildingType.Mine) return 1.0;
+  /** Find the closest discovered matching vein within 4.5 tiles of a Mine (preferring non-depleted veins). */
+  getNearestVeinForMine(kind: BuildingType, bx: number, by: number): MineralVein | null {
+    const wanted = wantedResourceForMine(kind);
+    if (wanted === null) return null;
+
+    let bestActive: MineralVein | null = null;
+    let bestActiveDist = Infinity;
+    let bestDepleted: MineralVein | null = null;
+    let bestDepletedDist = Infinity;
 
     for (const v of this.veins) {
       if (!v.discovered) continue;
-      if (wanted !== null && v.resource !== wanted) continue;
-      if (Math.hypot(v.x - bx, v.y - by) <= 4.5) {
-        return 1.5;
+      if (wanted !== 'any' && v.resource !== wanted) continue;
+      const d = Math.hypot(v.x - bx, v.y - by);
+      if (d > 4.5) continue;
+      if (v.remaining > 0) {
+        if (d < bestActiveDist) {
+          bestActiveDist = d;
+          bestActive = v;
+        }
+      } else if (d < bestDepletedDist) {
+        bestDepletedDist = d;
+        bestDepleted = v;
       }
     }
-    return 1.0;
+    return bestActive ?? bestDepleted;
+  }
+
+  /** Extract finite ore from a mine's nearest discovered vein. */
+  extractFromMine(
+    kind: BuildingType,
+    bx: number,
+    by: number,
+    amount = 1,
+  ): { extracted: number; depletedNow: boolean; vein: MineralVein | null } {
+    const vein = this.getNearestVeinForMine(kind, bx, by);
+    if (!vein || vein.remaining <= 0) {
+      return { extracted: 0, depletedNow: false, vein };
+    }
+    const prev = vein.remaining;
+    const extracted = Math.min(prev, Math.max(1, amount));
+    vein.remaining = Math.max(0, prev - extracted);
+    return { extracted, depletedNow: prev > 0 && vein.remaining === 0, vein };
+  }
+
+  /**
+   * Returns mine speed multiplier:
+   * - 1.5x when a matching discovered vein has remaining ore
+   * - 0.25x trickle when all nearby matching discovered veins are depleted
+   * - 1.0x baseline when no matching vein has been surveyed nearby
+   */
+  getMineBonusMultiplier(kind: BuildingType, bx: number, by: number): number {
+    const vein = this.getNearestVeinForMine(kind, bx, by);
+    if (!vein) return 1.0;
+    return vein.remaining > 0 ? 1.5 : 0.25;
   }
 }

@@ -9,6 +9,40 @@
 
 import { Map as GameMap } from './Map';
 
+/** Pure Bresenham grid line between two tile coordinates (inclusive). */
+export function traceRoadLine(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): Array<{ x: number; y: number }> {
+  const out: Array<{ x: number; y: number }> = [];
+  let cx = Math.floor(x0);
+  let cy = Math.floor(y0);
+  const tx = Math.floor(x1);
+  const ty = Math.floor(y1);
+  const dx = Math.abs(tx - cx);
+  const dy = Math.abs(ty - cy);
+  const sx = cx < tx ? 1 : -1;
+  const sy = cy < ty ? 1 : -1;
+  let err = dx - dy;
+
+  for (let steps = 0; steps < 256; steps++) {
+    out.push({ x: cx, y: cy });
+    if (cx === tx && cy === ty) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+  }
+  return out;
+}
+
 export class RoadNetwork {
   public readonly width: number;
   public readonly height: number;
@@ -60,6 +94,24 @@ export class RoadNetwork {
     this.wear[i] = Math.max(this.wear[i], 0.6);
     this.dirty = true;
     return true;
+  }
+
+  /** Pave a continuous stone road along the Bresenham line from (x0, y0) to (x1, y1). Returns tiles built. */
+  buildStoneRoadLine(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    map: GameMap,
+    ownerId = 1,
+  ): number {
+    let built = 0;
+    for (const pt of traceRoadLine(x0, y0, x1, y1)) {
+      if (this.buildStoneRoad(pt.x, pt.y, map, ownerId)) {
+        built++;
+      }
+    }
+    return built;
   }
 
   hasStoneRoad(x: number, y: number): boolean {
