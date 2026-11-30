@@ -239,6 +239,7 @@ store.commands = {
   cycleQuality: () => controller?.cycleQuality(),
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
+  setPlacingDecoration: (tier) => controller?.setPlacingDecoration(tier),
   recruitUnit: (kind) => controller?.recruitUnit(kind),
   promoteSelectedUnits: () => controller?.promoteSelectedUnits(),
   commissionVessel: (idx, kind) => controller?.commissionVessel(idx, kind),

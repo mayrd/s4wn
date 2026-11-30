@@ -833,11 +833,13 @@ export class Economy {
   }
 
   /** Recalculate global Combat Strength from gold bars and monuments */
+  public decorationCombatBonus = 0;
+
   private recalculateCombatStrength(): void {
     const goldBars = this.getResource(ResourceType.Gold);
     const monumentCount = this.buildings.filter(b => buildingCategory(b.kind) === BuildingCategory.Unique).length;
 
-    this.combatStrength = Math.floor(goldBars / 10) + monumentCount * 2;
+    this.combatStrength = Math.floor(goldBars / 10) + monumentCount * 2 + this.decorationCombatBonus;
   }
 
   // ── Nation.json Override Helpers ──────────────────────────────────

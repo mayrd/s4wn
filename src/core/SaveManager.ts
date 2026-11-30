@@ -14,6 +14,7 @@ import { SerializedGeologistState } from '../game/GeologistSystem';
 import { SerializedRoadState } from '../game/RoadNetwork';
 import { SerializedBlightState } from '../game/DarkBlightSystem';
 import { MatchStatsData } from '../game/MatchStats';
+import { SerializedDecorationsState } from '../game/Decorations';
 
 const STORAGE_KEY = 's4wn_save';
 export const SAVE_VERSION = 2;
@@ -37,6 +38,7 @@ export interface SaveExtras {
   darkBlight?: SerializedBlightState;
   controlGroups?: Record<number, number[]>;
   matchStats?: MatchStatsData;
+  decorations?: SerializedDecorationsState;
 }
 
 export interface SaveData extends SaveExtras {

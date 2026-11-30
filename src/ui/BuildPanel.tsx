@@ -11,14 +11,15 @@ import {
 } from '../economy/types';
 import { getSpellsForNation } from '../game/MagicSystem';
 import { getWarMachineLabel } from '../game/MilitaryWarfare';
+import { getDecorationsForNation } from '../game/Decorations';
 import { UnitKind } from '../game/types';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
 import { ResourceIcon, SettlerIcon } from './ResourceIcon';
 
-type TabId = 'basic' | 'food' | 'mining' | 'military' | 'divine' | 'recruit';
+type TabId = 'basic' | 'food' | 'mining' | 'military' | 'divine' | 'decor' | 'recruit';
 
-const BUILDING_TABS: Record<Exclude<TabId, 'recruit' | 'divine'>, BuildingType[]> = {
+const BUILDING_TABS: Record<Exclude<TabId, 'recruit' | 'divine' | 'decor'>, BuildingType[]> = {
   basic: [
     BuildingType.Woodcutter,
     BuildingType.Sawmill,
@@ -145,7 +146,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
     </span>
   );
 
-  const buildingsForTab = (tId: Exclude<TabId, 'recruit' | 'divine'>): BuildingType[] => {
+  const buildingsForTab = (tId: Exclude<TabId, 'recruit' | 'divine' | 'decor'>): BuildingType[] => {
     if (tId === 'food') {
       if (snapshot.nation === 'vikings') {
         return [BuildingType.Farm, BuildingType.Apiary, BuildingType.MeadMaker, BuildingType.Fisherman];
@@ -171,6 +172,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
   ];
 
   const spells = getSpellsForNation(snapshot.nation);
+  const decorations = getDecorationsForNation(snapshot.nation);
   const nationMeta = NATION_META[snapshot.nation];
   const shortLabel = nationMeta.label.replace(' Tribe', '');
   const hasFreeSettler = snapshot.freeSettlers >= 1;
@@ -178,7 +180,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
   return (
     <aside class="build-panel" data-testid="build-panel">
       <div class="tab-row">
-        {(['basic', 'food', 'mining', 'military', 'divine', 'recruit'] as TabId[]).map((id) => (
+        {(['basic', 'food', 'mining', 'military', 'divine', 'decor', 'recruit'] as TabId[]).map((id) => (
           <button
             key={id}
             class={`tab-btn ${tab === id ? 'active' : ''}`}
@@ -326,6 +328,33 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
               );
             })}
           </>
+        ) : tab === 'decor' ? (
+          decorations.map((spec) => {
+            const selected = snapshot.placingDecoration === spec.tier;
+            const affordable =
+              hasRes(ResourceType.Planks, spec.cost.planks) &&
+              hasRes(ResourceType.Stone, spec.cost.stone) &&
+              hasRes(ResourceType.Gold, spec.cost.gold);
+            return (
+              <button
+                key={spec.tier}
+                class={`build-item ${selected ? 'selected' : ''}`}
+                data-testid={`decor-${spec.tier}`}
+                disabled={!affordable}
+                title={t('decor.combatBonusHint', { bonus: spec.combatBonus })}
+                onClick={() => commands.setPlacingDecoration(selected ? null : spec.tier)}
+              >
+                <span class="build-name">
+                  🏛️ {spec.names[locale]} <small style={{ color: '#f6d57a' }}>+{spec.combatBonus}⚔️</small>
+                </span>
+                {renderCostChips([
+                  { resource: ResourceType.Planks, amount: spec.cost.planks },
+                  { resource: ResourceType.Stone, amount: spec.cost.stone },
+                  { resource: ResourceType.Gold, amount: spec.cost.gold },
+                ])}
+              </button>
+            );
+          })
         ) : (
           buildingsForTab(tab).map((kind) => {
             const selected = snapshot.placingBuilding === kind;

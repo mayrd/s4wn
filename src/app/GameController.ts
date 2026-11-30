@@ -66,6 +66,8 @@ import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/Buil
 import { ControlGroupManager } from '../game/ControlGroups';
 import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
 import { executeMarketBuy, executeMarketSell, hasCompletedTradeHub } from '../game/MarketExchange';
+import { DecorationTier, getDecorationSpec } from '../game/Decorations';
+import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
 import {
@@ -96,6 +98,7 @@ export class GameController {
   private roadRenderer: RoadRenderer;
   private shipRenderer: ShipRenderer;
   private cityLifeRenderer: CityLifeRenderer;
+  private decorationRenderer: DecorationRenderer;
   private postFx: PostFxManager;
   private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
@@ -141,6 +144,7 @@ export class GameController {
   private wareFlowVisible = false;
   private relocatingBuildingIndex: number | null = null;
   private tacticalOrderMode: 'patrol' | 'attack_move' | null = null;
+  private placingDecoration: DecorationTier | null = null;
   private editorState: EditorStateSnapshot = { open: false, tool: 'forest', radius: 2 };
   private playerNation: PlayableNation;
   private replayLog: ReplayLog;
@@ -323,6 +327,7 @@ export class GameController {
     this.shipRenderer = new ShipRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
     this.cityLifeRenderer = new CityLifeRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
     this.cityLifeRenderer.setLowQuality(isLowTier);
+    this.decorationRenderer = new DecorationRenderer(this.scene, map, registerShadowCaster);
     this.weatherRenderer = new WeatherRenderer(this.scene, map.width, map.height);
     this.weatherRenderer.setEnabled(!isLowTier);
     this.weatherRenderer.applyTheme(this.themeId);
@@ -783,6 +788,7 @@ export class GameController {
       this.gameLoop.navalFleet.getVessels(),
     );
     this.cityLifeRenderer.sync(this.gameLoop.economy.buildings, this.gameLoop.roadNetwork, dt);
+    this.decorationRenderer.sync(this.gameLoop.decorations.getDecorations());
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,
@@ -829,7 +835,21 @@ export class GameController {
   }
 
   setPlacingBuilding(kind: BuildingType | null): void {
+    if (kind !== null) this.placingDecoration = null;
     this.inputController.setPlacingBuilding(kind);
+    this.pushSnapshot();
+  }
+
+  setPlacingDecoration(tier: DecorationTier | null): void {
+    this.placingDecoration = this.placingDecoration === tier ? null : tier;
+    if (this.placingDecoration !== null) {
+      this.inputController.setPlacingBuilding(null);
+      const spec = getDecorationSpec(this.playerNation, this.placingDecoration);
+      this.setStatus(`Click map inside territory to place ${spec.names[i18n.getLocale()]}`);
+    } else {
+      this.setStatus('Monument placement canceled');
+    }
+    this.pushSnapshot();
   }
 
   recruitUnit(kind: UnitKind): void {
@@ -1230,6 +1250,33 @@ export class GameController {
   }
 
   private handleEditorPaint(tx: number, tz: number): boolean {
+    if (this.placingDecoration !== null) {
+      const tier = this.placingDecoration;
+      const res = this.gameLoop.decorations.placeDecoration(
+        tier,
+        this.playerNation,
+        tx,
+        tz,
+        PLAYER_ID,
+        this.gameLoop.economy,
+        this.gameLoop.map,
+      );
+      if (res.ok && res.decoration) {
+        this.placingDecoration = null;
+        this.decorationRenderer.sync(this.gameLoop.decorations.getDecorations());
+        this.effectsRenderer.spawnConstructionBurst(tx, tz);
+        this.effectsRenderer.spawnFloatingLabel(tx, tz, `+${res.decoration.combatBonus} ⚔️`, '#f6d57a');
+        soundManager.play('build', 0.45);
+        const spec = getDecorationSpec(this.playerNation, tier);
+        this.setStatus(`Placed ${spec.names[i18n.getLocale()]} (+${res.decoration.combatBonus} Combat Strength)`);
+      } else {
+        soundManager.play('error', 0.4);
+        this.setStatus(res.reason ?? 'Cannot place monument here');
+      }
+      this.pushSnapshot();
+      return true;
+    }
+
     if (this.tacticalOrderMode !== null) {
       const mode = this.tacticalOrderMode;
       this.tacticalOrderMode = null;
@@ -1401,6 +1448,10 @@ export class GameController {
     if (data.geologist) this.gameLoop.geologist.deserialize(data.geologist);
     if (data.roads) this.gameLoop.roadNetwork.deserialize(data.roads);
     if (data.darkBlight) this.gameLoop.darkBlight.deserialize(data.darkBlight);
+    if (data.decorations) {
+      this.gameLoop.decorations.deserialize(data.decorations);
+      this.gameLoop.economy.decorationCombatBonus = this.gameLoop.decorations.getTotalCombatBonus(PLAYER_ID);
+    }
     if (data.matchStats) this.gameLoop.matchStats.deserialize(data.matchStats);
     if (data.difficulty === 'easy' || data.difficulty === 'normal' || data.difficulty === 'hard') {
       this.gameLoop.enemyAI.setDifficulty(data.difficulty);
@@ -2005,6 +2056,7 @@ export class GameController {
       housingCap: this.gameLoop.getHousingCap(PLAYER_ID),
       militaryCount: playerUnits.filter(u => u.canFight()).length,
       selectedBuilding,
+      placingDecoration: this.placingDecoration,
       selectedUnits,
       tacticalOrderMode: this.tacticalOrderMode,
       controlGroups: this.controlGroups.getSummary(new Set(playerUnits.map(u => u.id))),
@@ -2136,6 +2188,7 @@ export class GameController {
     this.cameraController.dispose();
     this.postFx.dispose();
     this.cityLifeRenderer.dispose();
+    this.decorationRenderer.dispose();
     this.roadRenderer.dispose();
     this.shipRenderer.dispose();
     this.resourceRenderer.dispose();

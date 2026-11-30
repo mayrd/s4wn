@@ -8,9 +8,17 @@
 
 import { Scene, ArcRotateCamera, Vector3 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
-import { clampCameraXZ, computeKeyboardPan, computeScreenDragPan } from '../game/CameraMath';
+import {
+  clampCameraXZ,
+  computeKeyboardPan,
+  computePinchZoomRadius,
+  computeScreenDragPan,
+  computeTwoFingerDelta,
+  TouchPoint,
+} from '../game/CameraMath';
 
 const RIGHT_DRAG_THRESHOLD_PX = 5;
+const TOUCH_DRAG_THRESHOLD_PX = 10;
 
 export class CameraController {
   public readonly camera: ArcRotateCamera;
@@ -18,6 +26,9 @@ export class CameraController {
   private rightDragStart: { x: number; y: number } | null = null;
   private rightDragLast: { x: number; y: number } | null = null;
   private isRightDragging = false;
+  private activeTouches = new Map<number, TouchPoint>();
+  private singleTouchStart: TouchPoint | null = null;
+  private isSingleTouchPanning = false;
 
   private onKeyDown: (e: KeyboardEvent) => void;
   private onKeyUp: (e: KeyboardEvent) => void;
@@ -66,6 +77,17 @@ export class CameraController {
     };
 
     this.onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.activeTouches.size === 1) {
+          this.singleTouchStart = { x: e.clientX, y: e.clientY };
+          this.isSingleTouchPanning = false;
+        } else {
+          this.singleTouchStart = null;
+          this.isSingleTouchPanning = false;
+        }
+        return;
+      }
       if (e.button !== 2) return;
       this.rightDragStart = { x: e.clientX, y: e.clientY };
       this.rightDragLast = { x: e.clientX, y: e.clientY };
@@ -73,6 +95,65 @@ export class CameraController {
     };
 
     this.onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && this.activeTouches.has(e.pointerId)) {
+        const curPt: TouchPoint = { x: e.clientX, y: e.clientY };
+        if (this.activeTouches.size >= 2) {
+          const entries = Array.from(this.activeTouches.entries());
+          const prevA = entries[0][1];
+          const prevB = entries[1][1];
+          const curA = entries[0][0] === e.pointerId ? curPt : prevA;
+          const curB = entries[1][0] === e.pointerId ? curPt : prevB;
+          const { dx, dy, prevDist, curDist } = computeTwoFingerDelta(prevA, prevB, curA, curB);
+          this.camera.radius = computePinchZoomRadius(
+            this.camera.radius,
+            prevDist,
+            curDist,
+            this.camera.lowerRadiusLimit ?? 6,
+            this.camera.upperRadiusLimit ?? 85,
+          );
+          const target = this.camera.target;
+          const next = computeScreenDragPan(
+            target.x,
+            target.z,
+            this.camera.alpha,
+            this.camera.radius,
+            dx,
+            dy,
+            this.map.width,
+            this.map.height,
+          );
+          this.camera.setTarget(new Vector3(next.x, this.map.getHeightAt(next.x, next.z), next.z));
+          this.activeTouches.set(e.pointerId, curPt);
+          return;
+        }
+
+        const prev = this.activeTouches.get(e.pointerId)!;
+        if (!this.isSingleTouchPanning && this.singleTouchStart) {
+          if (Math.hypot(curPt.x - this.singleTouchStart.x, curPt.y - this.singleTouchStart.y) < TOUCH_DRAG_THRESHOLD_PX) {
+            return;
+          }
+          this.isSingleTouchPanning = true;
+        }
+        if (this.isSingleTouchPanning) {
+          const dx = curPt.x - prev.x;
+          const dy = curPt.y - prev.y;
+          const target = this.camera.target;
+          const next = computeScreenDragPan(
+            target.x,
+            target.z,
+            this.camera.alpha,
+            this.camera.radius,
+            dx,
+            dy,
+            this.map.width,
+            this.map.height,
+          );
+          this.camera.setTarget(new Vector3(next.x, this.map.getHeightAt(next.x, next.z), next.z));
+        }
+        this.activeTouches.set(e.pointerId, curPt);
+        return;
+      }
+
       if (!this.rightDragLast || !this.rightDragStart) return;
       // If the right mouse button is no longer pressed (e.g., released outside window), stop dragging
       if ((e.buttons & 2) === 0) {
@@ -106,6 +187,14 @@ export class CameraController {
     };
 
     this.onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouches.delete(e.pointerId);
+        if (this.activeTouches.size === 0) {
+          this.singleTouchStart = null;
+          this.isSingleTouchPanning = false;
+        }
+        return;
+      }
       if (e.button === 2) {
         this.endRightDrag();
       }
@@ -113,6 +202,9 @@ export class CameraController {
 
     this.onWindowBlur = () => {
       this.keys.clear();
+      this.activeTouches.clear();
+      this.singleTouchStart = null;
+      this.isSingleTouchPanning = false;
       this.endRightDrag();
     };
 

@@ -81,3 +81,51 @@ export function computeScreenDragPan(
   const worldDz = (-rz * dxScreen + fz * dyScreen) * scale;
   return clampCameraXZ(curX + worldDx, curZ + worldDz, mapWidth, mapHeight);
 }
+
+export interface TouchPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Pure pinch-to-zoom camera radius calculation.
+ * Spreading fingers apart (curDist > prevDist) zooms IN (smaller radius).
+ * Pinching fingers together (curDist < prevDist) zooms OUT (larger radius).
+ */
+export function computePinchZoomRadius(
+  curRadius: number,
+  prevDist: number,
+  curDist: number,
+  minRadius = 6,
+  maxRadius = 85,
+): number {
+  if (prevDist <= 1 || curDist <= 1) {
+    return Math.max(minRadius, Math.min(maxRadius, curRadius));
+  }
+  const ratio = prevDist / curDist;
+  const clampedRatio = Math.max(0.75, Math.min(1.35, ratio));
+  return Math.max(minRadius, Math.min(maxRadius, curRadius * clampedRatio));
+}
+
+/**
+ * Pure two-finger gesture delta: returns screen-space midpoint delta (for panning)
+ * and previous/current finger separation distances (for pinch-zoom).
+ */
+export function computeTwoFingerDelta(
+  prevA: TouchPoint,
+  prevB: TouchPoint,
+  curA: TouchPoint,
+  curB: TouchPoint,
+): { dx: number; dy: number; prevDist: number; curDist: number } {
+  const prevMidX = (prevA.x + prevB.x) * 0.5;
+  const prevMidY = (prevA.y + prevB.y) * 0.5;
+  const curMidX = (curA.x + curB.x) * 0.5;
+  const curMidY = (curA.y + curB.y) * 0.5;
+  return {
+    dx: curMidX - prevMidX,
+    dy: curMidY - prevMidY,
+    prevDist: Math.hypot(prevB.x - prevA.x, prevB.y - prevA.y),
+    curDist: Math.hypot(curB.x - curA.x, curB.y - curA.y),
+  };
+}
+
