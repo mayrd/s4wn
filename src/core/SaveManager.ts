@@ -41,6 +41,8 @@ export interface SaveExtras {
   matchStats?: MatchStatsData;
   decorations?: SerializedDecorationsState;
   diplomacy?: SerializedDiplomacyState;
+  victoryMode?: string;
+  mapSeed?: number | null;
 }
 
 export interface SaveData extends SaveExtras {

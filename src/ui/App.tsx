@@ -66,6 +66,24 @@ export function App({ store }: AppProps) {
         </aside>
       )}
 
+      {!snap.campaignProgress && snap.victoryProgress && (
+        <aside class="campaign-hud" data-testid="victory-goal-hud">
+          <div class="campaign-hud-title">🏆 {snap.victoryProgress.title}</div>
+          <ul class="campaign-hud-list">
+            <li class={snap.victoryProgress.achieved ? 'obj-done' : ''}>
+              <span>{snap.victoryProgress.achieved ? '✅' : '🎯'} {snap.victoryProgress.title}</span>
+              <span class="obj-prog">{snap.victoryProgress.progress}</span>
+            </li>
+            {snap.mapSeed !== null && (
+              <li style={{ opacity: 0.78, fontSize: '0.7rem' }}>
+                <span>🎲 Seed</span>
+                <span class="obj-prog">#{snap.mapSeed}</span>
+              </li>
+            )}
+          </ul>
+        </aside>
+      )}
+
       {snap.controlGroups.length > 0 && (
         <div class="control-groups-bar" data-testid="control-groups-bar">
           {snap.controlGroups.map((g) => (

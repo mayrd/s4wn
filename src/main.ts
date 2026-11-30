@@ -75,6 +75,8 @@ async function startMatch(
     playerId: 1 | 2;
   },
   difficulty: import('./game/EnemyAI').DifficultyLevel = 'normal',
+  victoryMode: import('./game/VictoryConditions').VictoryConditionId = 'domination',
+  mapSeed?: number,
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -98,15 +100,36 @@ async function startMatch(
     campaignMissionId,
     mpSession,
     difficulty,
+    victoryMode,
+    mapSeed,
   );
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
-  startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring', scenario = 'standard', difficulty = 'normal') => {
-    void startMatch('new', nation, mapSize, theme, undefined, scenario, undefined, undefined, undefined, difficulty).catch((err) =>
-      errorHandler.handleError('StartMatch', err),
-    );
+  startNewSkirmish: (
+    nation = 'romans',
+    mapSize = 80,
+    theme = 'spring',
+    scenario = 'standard',
+    difficulty = 'normal',
+    victoryMode = 'domination',
+    mapSeed,
+  ) => {
+    void startMatch(
+      'new',
+      nation,
+      mapSize,
+      theme,
+      undefined,
+      scenario,
+      undefined,
+      undefined,
+      undefined,
+      difficulty,
+      victoryMode,
+      mapSeed,
+    ).catch((err) => errorHandler.handleError('StartMatch', err));
   },
   startMultiplayerMatch: (session) => {
     const peer = session.room.peers.find((p) => p.playerId === session.playerId);
@@ -153,6 +176,12 @@ store.commands = {
       ? saved.difficulty
       : 'normal') as import('./game/EnemyAI').DifficultyLevel;
     const campaignMissionId = saved?.campaignMissionId ?? undefined;
+    const victoryMode = (saved?.victoryMode === 'economic' ||
+    saved?.victoryMode === 'monument' ||
+    saved?.victoryMode === 'diplomatic'
+      ? saved.victoryMode
+      : 'domination') as import('./game/VictoryConditions').VictoryConditionId;
+    const mapSeed = typeof saved?.mapSeed === 'number' ? saved.mapSeed : undefined;
     void startMatch(
       'load',
       nation,
@@ -164,6 +193,8 @@ store.commands = {
       campaignMissionId,
       undefined,
       difficulty,
+      victoryMode,
+      mapSeed,
     ).catch((err) => errorHandler.handleError('LoadMatch', err));
   },
   watchReplay: (replayJson: string) => {

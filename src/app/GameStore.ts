@@ -227,6 +227,8 @@ export interface GameSnapshot {
   statusMessage: string | null;
   tutorial: TutorialSnapshot | null;
   campaignProgress: import('../game/CampaignMissions').CampaignProgressSnapshot | null;
+  victoryProgress: import('../game/VictoryConditions').VictoryProgressSnapshot | null;
+  mapSeed: number | null;
   nextCampaignMission: { id: string; title: string } | null;
   matchStats: import('../game/MatchStats').MatchStatsData | null;
   minimap: MinimapSnapshot | null;
@@ -240,6 +242,8 @@ export interface GameCommands {
     theme?: ThemeId,
     scenario?: import('../game/ScenarioPresets').ScenarioId,
     difficulty?: import('../game/EnemyAI').DifficultyLevel,
+    victoryMode?: import('../game/VictoryConditions').VictoryConditionId,
+    mapSeed?: number,
   ) => void;
   startCampaignMission: (missionId: string) => void;
   startMultiplayerMatch: (session: {
@@ -403,6 +407,8 @@ export class GameStore {
       statusMessage: null,
       tutorial: null,
       campaignProgress: null,
+      victoryProgress: null,
+      mapSeed: null,
       nextCampaignMission: null,
       matchStats: null,
       minimap: null,

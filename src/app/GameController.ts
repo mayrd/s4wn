@@ -18,7 +18,8 @@ import {
   TransformNode,
 } from '@babylonjs/core';
 import { GameLoop } from '../game/GameLoop';
-import { createRomanSkirmish, recruitPlayerUnit, checkMatchOutcome, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
+import { createRomanSkirmish, recruitPlayerUnit, PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
+import { evaluateVictoryCondition, VictoryConditionId } from '../game/VictoryConditions';
 import { ScenarioId, CustomMapPayload } from '../game/ScenarioPresets';
 import { TutorialTracker } from '../game/TutorialSteps';
 import {
@@ -161,6 +162,8 @@ export class GameController {
   private soldierCycleIdx = 0;
   private resourceHistory: Record<number, number[]> = {};
   private campaignMissionId: string | null = null;
+  private victoryMode: VictoryConditionId = 'domination';
+  private mapSeed: number | null = null;
   private mpClient: MultiplayerClient | null = null;
   private mpCoordinator: LockstepCoordinator | null = null;
   private mpRoom: RoomStatePayload | null = null;
@@ -182,10 +185,14 @@ export class GameController {
     campaignMissionId?: string,
     mpSession?: { client: MultiplayerClient; room: RoomStatePayload; playerId: 1 | 2 },
     difficulty: import('../game/EnemyAI').DifficultyLevel = 'normal',
+    victoryMode: VictoryConditionId = 'domination',
+    mapSeed?: number,
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
     this.campaignMissionId = campaignMissionId ?? null;
+    this.victoryMode = mode === 'tutorial' || campaignMissionId ? 'domination' : victoryMode;
+    this.mapSeed = typeof mapSeed === 'number' && Number.isFinite(mapSeed) ? Math.floor(mapSeed) : null;
     if (mpSession) {
       this.mpClient = mpSession.client;
       this.mpRoom = mpSession.room;
@@ -234,6 +241,8 @@ export class GameController {
       scenario: mode === 'tutorial' ? 'standard' : scenario,
       customMap,
       difficulty,
+      seed: this.mapSeed ?? undefined,
+      victoryMode: this.victoryMode,
     });
     if (mode === 'load') {
       const saved = SaveManager.load(0);
@@ -248,6 +257,17 @@ export class GameController {
         }
         if (saved.campaignMissionId !== undefined) {
           this.campaignMissionId = saved.campaignMissionId ?? null;
+        }
+        if (
+          saved.victoryMode === 'domination' ||
+          saved.victoryMode === 'economic' ||
+          saved.victoryMode === 'monument' ||
+          saved.victoryMode === 'diplomatic'
+        ) {
+          this.victoryMode = saved.victoryMode;
+        }
+        if (typeof saved.mapSeed === 'number' || saved.mapSeed === null) {
+          this.mapSeed = saved.mapSeed;
         }
       }
     }
@@ -1442,6 +1462,8 @@ export class GameController {
     const ok = this.gameLoop.save(0, this.playerNation, {
       theme: this.themeId,
       campaignMissionId: this.campaignMissionId,
+      victoryMode: this.victoryMode,
+      mapSeed: this.mapSeed,
       mana: this.magic.mana,
       controlGroups: this.controlGroups.serialize(),
     });
@@ -1453,6 +1475,8 @@ export class GameController {
     const ok = this.gameLoop.save(slot, this.playerNation, {
       theme: this.themeId,
       campaignMissionId: this.campaignMissionId,
+      victoryMode: this.victoryMode,
+      mapSeed: this.mapSeed,
       mana: this.magic.mana,
       controlGroups: this.controlGroups.serialize(),
     });
@@ -1514,6 +1538,17 @@ export class GameController {
     }
     if (data.campaignMissionId !== undefined) {
       this.campaignMissionId = data.campaignMissionId ?? null;
+    }
+    if (
+      data.victoryMode === 'domination' ||
+      data.victoryMode === 'economic' ||
+      data.victoryMode === 'monument' ||
+      data.victoryMode === 'diplomatic'
+    ) {
+      this.victoryMode = data.victoryMode;
+    }
+    if (typeof data.mapSeed === 'number' || data.mapSeed === null) {
+      this.mapSeed = data.mapSeed;
     }
 
     this.inputController.setSelectedUnitIds([]);
@@ -1996,7 +2031,8 @@ export class GameController {
       resCopy[i] = eco.resources[i] ?? 0;
     }
 
-    const outcome = checkMatchOutcome(this.gameLoop);
+    const victoryEval = evaluateVictoryCondition(this.victoryMode, this.gameLoop, i18n.getLocale());
+    const outcome = victoryEval.outcome;
     if (!this.outcomeAnnounced && outcome !== 'playing') {
       this.outcomeAnnounced = true;
       soundManager.play(outcome === 'victory' ? 'win' : 'lose', 0.6);
@@ -2124,6 +2160,9 @@ export class GameController {
       campaignProgress: this.campaignMissionId
         ? evaluateCampaignMission(this.campaignMissionId, this.gameLoop, i18n.getLocale())
         : null,
+      victoryProgress:
+        !this.campaignMissionId && this.victoryMode !== 'domination' ? victoryEval.snapshot : null,
+      mapSeed: this.mapSeed,
       nextCampaignMission: (() => {
         if (!this.campaignMissionId) return null;
         const idx = CAMPAIGN_MISSIONS.findIndex((m) => m.id === this.campaignMissionId);
