@@ -176,6 +176,13 @@ export class LogisticsManager {
     this.demands = [];
   }
 
+  /** Remove pending demands for a specific building (and optionally a specific resource type). */
+  removeDemand(buildingIndex: number, type?: ResourceType): void {
+    this.demands = this.demands.filter(
+      (d) => !(d.buildingIndex === buildingIndex && (type === undefined || d.type === type)),
+    );
+  }
+
   getDemands(): ResourceDemand[] {
     return [...this.demands];
   }

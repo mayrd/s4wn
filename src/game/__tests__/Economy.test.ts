@@ -371,4 +371,89 @@ describe('Economy — StorageYard capacity', () => {
     expect(added).toBe(10); // 100 - 90 = 10 room
     expect(economy.getResource(ResourceType.Gold)).toBe(100);
   });
+
+  test('StorageYard inventory reports all 19 resources and per-resource allow/block filters logistics demands', () => {
+    const economy = new Economy();
+    const map = makeBuildableMap(10, 10, 1);
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 3, 3, map, 1)!;
+    yard.inputBuffer[ResourceType.Wood] = 7;
+    yard.inputBuffer[ResourceType.Stone] = 3;
+
+    const inv = economy.getStorageInventory(yard.index);
+    expect(inv).toHaveLength(19);
+    expect(inv.find(i => i.resource === ResourceType.Wood)).toEqual({
+      resource: ResourceType.Wood,
+      stored: 7,
+      allowed: true,
+    });
+    expect(inv.find(i => i.resource === ResourceType.Stone)?.stored).toBe(3);
+
+    // Tick registers demands for all 19 allowed resources
+    economy.tick(1.0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
+    ).toBe(true);
+
+    // Blocking Wood removes pending demand immediately and prevents re-registration on tick
+    expect(economy.toggleStorageResourceAllowed(yard.index, ResourceType.Wood)).toBe(false);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
+    ).toBe(false);
+    economy.tick(1.0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
+    ).toBe(false);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Stone),
+    ).toBe(true);
+
+    // Block All / Allow All controls
+    economy.setAllStorageResourcesAllowed(yard.index, false);
+    economy.tick(1.0);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(0);
+
+    economy.setAllStorageResourcesAllowed(yard.index, true);
+    economy.tick(1.0);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(19);
+
+    // Save/load preserves storageAllowed settings
+    economy.setStorageResourceAllowed(yard.index, ResourceType.Coal, false);
+    const saved = economy.toJSON();
+    const restored = new Economy();
+    restored.restoreFromJSON(saved);
+    expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Coal)).toBe(false);
+    expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Wood)).toBe(true);
+  });
+
+  test('Sawmill does not advance productionCounter or productionProgress without required Wood input', () => {
+    const economy = new Economy();
+    const map = makeBuildableMap(10, 10, 1);
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 4, 4, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+    sawmill.assignedSettlers = [1];
+    sawmill.inputBuffer[ResourceType.Wood] = 0;
+
+    // Tick several times without Wood: progress must stay 0 while still demanding Wood
+    for (let i = 0; i < 10; i++) {
+      economy.tick(1.0);
+    }
+    expect(sawmill.productionCounter).toBe(0);
+    expect(sawmill.productionProgress).toBe(0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === sawmill.index && d.type === ResourceType.Wood),
+    ).toBe(true);
+
+    // Partial input (1/2 Wood) must also keep production at 0
+    sawmill.inputBuffer[ResourceType.Wood] = 1;
+    economy.tick(1.0);
+    expect(sawmill.productionCounter).toBe(0);
+    expect(sawmill.productionProgress).toBe(0);
+
+    // Once all required Wood (2/2) arrives, production advances normally
+    sawmill.inputBuffer[ResourceType.Wood] = 2;
+    economy.tick(1.0);
+    expect(sawmill.productionCounter).toBe(1);
+    expect(sawmill.productionProgress).toBeGreaterThan(0);
+  });
 });

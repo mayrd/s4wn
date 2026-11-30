@@ -1225,6 +1225,22 @@ export class GameController {
     }
   }
 
+  toggleStorageResource(index: number, resource: ResourceType): void {
+    const b = this.gameLoop.economy.getBuilding(index);
+    if (b && b.ownerId === PLAYER_ID && this.gameLoop.economy.isStorageBuilding(b.kind)) {
+      this.gameLoop.economy.toggleStorageResourceAllowed(index, resource);
+      this.pushSnapshot();
+    }
+  }
+
+  setAllStorageResources(index: number, allowed: boolean): void {
+    const b = this.gameLoop.economy.getBuilding(index);
+    if (b && b.ownerId === PLAYER_ID && this.gameLoop.economy.isStorageBuilding(b.kind)) {
+      this.gameLoop.economy.setAllStorageResourcesAllowed(index, allowed);
+      this.pushSnapshot();
+    }
+  }
+
   demolishBuilding(index: number): void {
     const b = this.gameLoop.economy.getBuilding(index);
     if (b && b.ownerId === PLAYER_ID) {
@@ -1329,41 +1345,72 @@ export class GameController {
 
         let role: 'Carrier' | 'Digger' | 'Builder' | 'Worker' | 'Pioneer' | 'Soldier' | 'Idle' = 'Idle';
         let taskSummary = 'Idle — awaiting task';
+        let taskDescriptor: import('./GameStore').UnitTaskDescriptor = { key: 'sel.task.idle' };
 
         if (u.kind === UnitKind.Geologist) {
           role = 'Worker';
           taskSummary = u.state === UnitState.Working
             ? 'Surveying mountains for ore veins'
             : 'Geologist — send to mountains to find ores';
-        } else if (u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman) {
+          taskDescriptor = { key: 'sel.task.idle' };
+        } else if (u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman || u.kind === UnitKind.SquadLeader || u.kind === UnitKind.WarMachine) {
           role = 'Soldier';
-          taskSummary = u.attackTargetId !== null
-            ? `Engaging enemy #${u.attackTargetId}`
-            : 'Ready — right-click ground to move or enemy to attack';
+          if (u.attackTargetId !== null) {
+            taskSummary = `Engaging enemy #${u.attackTargetId}`;
+            taskDescriptor = { key: 'sel.task.attacking', params: { id: u.attackTargetId } };
+          } else {
+            taskSummary = 'Ready — right-click ground to move or enemy to attack';
+            taskDescriptor = { key: 'sel.task.soldierReady' };
+          }
         } else if (u.kind === UnitKind.Pioneer) {
           role = 'Pioneer';
-          taskSummary = onOwnedTile
-            ? `Inside your border at (${ux}, ${uy}) — move toward the frontier to expand`
-            : `On frontier at (${ux}, ${uy}) — click Expand Territory Here to claim land`;
+          if (onOwnedTile) {
+            taskSummary = `Inside your border at (${ux}, ${uy}) — move toward the frontier to expand`;
+            taskDescriptor = { key: 'sel.task.pioneerInside', params: { x: ux, y: uy } };
+          } else {
+            taskSummary = `On frontier at (${ux}, ${uy}) — click Expand Territory Here to claim land`;
+            taskDescriptor = { key: 'sel.task.pioneerFrontier', params: { x: ux, y: uy } };
+          }
         } else if (u.constructionRole === 'digger' && u.constructionTargetSite !== null) {
           role = 'Digger';
           const siteB = eco.getBuilding(u.constructionTargetSite);
-          taskSummary = siteB
-            ? `Leveling ground for ${buildingName(siteB.kind)} at (${siteB.x}, ${siteB.y})`
-            : 'Leveling construction site';
+          if (siteB) {
+            taskSummary = `Leveling ground for ${buildingName(siteB.kind)} at (${siteB.x}, ${siteB.y})`;
+            taskDescriptor = { key: 'sel.task.diggerBuilding', buildingKind: siteB.kind, params: { x: siteB.x, y: siteB.y } };
+          } else {
+            taskSummary = 'Leveling construction site';
+            taskDescriptor = { key: 'sel.task.diggerGeneric' };
+          }
         } else if (u.constructionRole === 'builder' && u.constructionTargetSite !== null) {
           role = 'Builder';
           const siteB = eco.getBuilding(u.constructionTargetSite);
-          taskSummary = siteB
-            ? `Constructing ${buildingName(siteB.kind)} at (${siteB.x}, ${siteB.y})`
-            : 'Constructing building';
+          if (siteB) {
+            taskSummary = `Constructing ${buildingName(siteB.kind)} at (${siteB.x}, ${siteB.y})`;
+            taskDescriptor = { key: 'sel.task.builderBuilding', buildingKind: siteB.kind, params: { x: siteB.x, y: siteB.y } };
+          } else {
+            taskSummary = 'Constructing building';
+            taskDescriptor = { key: 'sel.task.builderGeneric' };
+          }
         } else if (u.carrying && u.logisticsTargetBuildingIndex !== null) {
           role = 'Carrier';
           const destB = eco.getBuilding(u.logisticsTargetBuildingIndex);
           const itemLabel = `${u.carrying.amount}× ${resourceName(u.carrying.resource)}`;
-          taskSummary = destB
-            ? `Delivering ${itemLabel} → ${buildingName(destB.kind)} (${destB.x}, ${destB.y})`
-            : `Carrying ${itemLabel}`;
+          if (destB) {
+            taskSummary = `Delivering ${itemLabel} → ${buildingName(destB.kind)} (${destB.x}, ${destB.y})`;
+            taskDescriptor = {
+              key: 'sel.task.deliveringTo',
+              buildingKind: destB.kind,
+              resourceType: u.carrying.resource,
+              params: { amount: u.carrying.amount, x: destB.x, y: destB.y },
+            };
+          } else {
+            taskSummary = `Carrying ${itemLabel}`;
+            taskDescriptor = {
+              key: 'sel.task.carryingItem',
+              resourceType: u.carrying.resource,
+              params: { amount: u.carrying.amount },
+            };
+          }
         } else if (u.logisticsTargetItemId !== null) {
           role = 'Carrier';
           const item = logisticsItems.find(i => i.id === u.logisticsTargetItemId);
@@ -1372,22 +1419,50 @@ export class GameController {
             : undefined;
           if (item && destB) {
             taskSummary = `Fetching ${resourceName(item.type)} at (${item.x}, ${item.y}) → ${buildingName(destB.kind)} (${destB.x}, ${destB.y})`;
+            taskDescriptor = {
+              key: 'sel.task.fetchingTo',
+              resourceType: item.type,
+              buildingKind: destB.kind,
+              params: { ix: item.x, iy: item.y, bx: destB.x, by: destB.y },
+            };
           } else if (item) {
             taskSummary = `Heading to pick up ${resourceName(item.type)} at (${item.x}, ${item.y})`;
+            taskDescriptor = {
+              key: 'sel.task.fetchingAt',
+              resourceType: item.type,
+              params: { x: item.x, y: item.y },
+            };
           } else {
             taskSummary = 'Heading to pick up resource crate';
+            taskDescriptor = { key: 'sel.task.fetchingGeneric' };
           }
         } else if (u.assignedBuilding !== null) {
           role = 'Worker';
           const workB = eco.getBuilding(u.assignedBuilding);
           if (u.carrying && workB) {
             taskSummary = `Delivering ${u.carrying.amount}× ${resourceName(u.carrying.resource)} to ${buildingName(workB.kind)}`;
+            taskDescriptor = {
+              key: 'sel.task.deliveringTo',
+              buildingKind: workB.kind,
+              resourceType: u.carrying.resource,
+              params: { amount: u.carrying.amount, x: workB.x, y: workB.y },
+            };
           } else if (workB) {
             taskSummary = `Assigned to ${buildingName(workB.kind)} at (${workB.x}, ${workB.y})`;
+            taskDescriptor = {
+              key: 'sel.task.assignedTo',
+              buildingKind: workB.kind,
+              params: { x: workB.x, y: workB.y },
+            };
           }
         } else if (u.carrying) {
           role = 'Carrier';
           taskSummary = `Carrying ${u.carrying.amount}× ${resourceName(u.carrying.resource)}`;
+          taskDescriptor = {
+            key: 'sel.task.carryingItem',
+            resourceType: u.carrying.resource,
+            params: { amount: u.carrying.amount },
+          };
         }
 
         return {
@@ -1403,6 +1478,7 @@ export class GameController {
           role,
           carrying: u.carrying ? { resource: u.carrying.resource, amount: u.carrying.amount } : null,
           taskSummary,
+          taskDescriptor,
           onOwnedTile,
         };
       });
@@ -1439,6 +1515,16 @@ export class GameController {
 
       const interval = productionInterval(rawB.kind);
       const productionProgress = interval > 0 ? Math.min(1, rawB.productionCounter / interval) : 0;
+      const outputPileCount = eco.logistics.getStackCountNear(rawB.x, rawB.y, 1.8);
+      const isStorage = eco.isStorageBuilding(rawB.kind);
+      const housingBonus =
+        rawB.kind === BuildingType.LargeResidence
+          ? 24
+          : rawB.kind === BuildingType.MediumResidence
+            ? 14
+            : rawB.kind === BuildingType.SmallResidence
+              ? 8
+              : undefined;
 
       selectedBuilding = {
         index: rawB.index,
@@ -1454,6 +1540,7 @@ export class GameController {
         diggerAssigned: site?.diggerAssigned ?? null,
         builderAssigned: site?.builderAssigned ?? null,
         isActive: rawB.isActive,
+        healthStatus: evaluateBuildingStatus(rawB, outputPileCount),
         inputs,
         outputs,
         productionProgress,
@@ -1467,8 +1554,11 @@ export class GameController {
             : rawB.kind === BuildingType.Castle || rawB.kind === BuildingType.Fortress || rawB.kind === BuildingType.DarkFortress
               ? 8
               : 0,
-        outputPileCount: eco.logistics.getStackCountNear(rawB.x, rawB.y, 1.8),
+        outputPileCount,
         outputLimit: 8,
+        storageItems: isStorage ? eco.getStorageInventory(rawB.index) : undefined,
+        storageCapacityBonus: isStorage ? 50 : undefined,
+        housingBonus,
       };
     }
 
@@ -1560,6 +1650,7 @@ export class GameController {
       storageCapacity: eco.storageCapacity,
       combatStrength: eco.combatStrength,
       population: playerUnits.length,
+      freeSettlers: this.gameLoop.getFreeSettlerCount(PLAYER_ID),
       housingCap: this.gameLoop.getHousingCap(PLAYER_ID),
       militaryCount: playerUnits.filter(u => u.canFight()).length,
       selectedBuilding,

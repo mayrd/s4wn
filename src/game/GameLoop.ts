@@ -476,9 +476,9 @@ export class GameLoop {
     }
   }
 
-  /** Total settlement housing capacity (base 14 + completed Residences). */
+  /** Total settlement housing capacity (base 28 + completed Residences). */
   getHousingCap(ownerId = 1): number {
-    if (!this.economy?.buildings) return 14;
+    if (!this.economy?.buildings) return 28;
     const residences = this.economy.buildings.filter(
       (b) =>
         b.constructionProgress >= 1.0 &&
@@ -488,7 +488,7 @@ export class GameLoop {
           b.kind === BuildingType.LargeResidence),
     );
     return (
-      14 +
+      28 +
       residences.reduce(
         (sum, b) =>
           sum +
@@ -496,6 +496,20 @@ export class GameLoop {
         0,
       )
     );
+  }
+
+  /** Count unassigned civilian settlers (available for hauling, construction, or staffing buildings). */
+  getFreeSettlerCount(ownerId = 1): number {
+    if (!this.unitManager?.getAliveUnits) return 0;
+    return this.unitManager
+      .getAliveUnits()
+      .filter(
+        (u) =>
+          u.ownerId === ownerId &&
+          (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
+          u.assignedBuilding === null &&
+          u.constructionRole === null,
+      ).length;
   }
 
   /** Completed Residences generate new free Settlers up to settlement housing capacity. */

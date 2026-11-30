@@ -30,6 +30,29 @@ export enum ResourceType {
 }
 export const RESOURCE_COUNT = 29; // max discriminant + 1 (19 valid + 10 gaps)
 
+/** All 19 valid resource types in logical economy display order. */
+export const ALL_RESOURCES: readonly ResourceType[] = [
+  ResourceType.Wood,
+  ResourceType.Planks,
+  ResourceType.Stone,
+  ResourceType.Coal,
+  ResourceType.IronOre,
+  ResourceType.IronIngots,
+  ResourceType.Gold,
+  ResourceType.Sulfur,
+  ResourceType.Grain,
+  ResourceType.Flour,
+  ResourceType.Bread,
+  ResourceType.Fish,
+  ResourceType.Meat,
+  ResourceType.Water,
+  ResourceType.Honey,
+  ResourceType.Mead,
+  ResourceType.Wine,
+  ResourceType.Tools,
+  ResourceType.Weapons,
+] as const;
+
 // ── Tool Types (discriminants 0–10) ────────────────────────────────
 export enum ToolKind {
   Hammer = 0,

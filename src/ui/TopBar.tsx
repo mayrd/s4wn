@@ -4,6 +4,7 @@ import { VISUAL_THEMES } from '../game/VisualThemes';
 import { ResourceType } from '../economy/types';
 import { useTranslation } from '../i18n/i18n';
 import { tResourceName } from '../i18n/gameNames';
+import { ResourceIcon, SettlerIcon } from './ResourceIcon';
 
 interface TopBarProps {
   snapshot: GameSnapshot;
@@ -28,6 +29,7 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
   const secs = Math.floor(snapshot.gameTime % 60).toString().padStart(2, '0');
   const nationMeta = NATION_META[snapshot.nation];
   const themeBadge = VISUAL_THEMES[snapshot.theme].badge;
+  const lowSettlers = snapshot.freeSettlers === 0;
 
   return (
     <header class="top-bar" data-testid="top-bar">
@@ -37,27 +39,39 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {nationMeta.label}
           </span>
         </span>
-        {DISPLAY_RESOURCES.map((res) => (
-          <span class="res-item" key={res}>
-            <span class="res-label">{tResourceName(res, locale)}:</span>
-            <span class="res-val">{snapshot.resources[res] ?? 0}</span>
-          </span>
-        ))}
+        {DISPLAY_RESOURCES.map((res) => {
+          const name = tResourceName(res, locale);
+          return (
+            <span class="res-item" key={res} title={name}>
+              <ResourceIcon resource={res} size={15} title={name} />
+              <span class="res-val">{snapshot.resources[res] ?? 0}</span>
+            </span>
+          );
+        })}
+        <span
+          class={`res-item res-settlers ${lowSettlers ? 'res-settlers-low' : ''}`}
+          data-testid="free-settlers-display"
+          title={t('top.freeSettlersHint')}
+        >
+          <SettlerIcon size={15} title={t('top.freeSettlersHint')} />
+          <span class="res-label">{t('top.freeSettlers')}:</span>
+          <span class="res-val">{snapshot.freeSettlers}</span>
+        </span>
         <span class="res-item" data-testid="mana-display">
-          <span class="res-label" style={{ color: '#c49bff' }}>Mana:</span>
+          <span class="res-label" style={{ color: '#c49bff' }}>{t('top.mana')}:</span>
           <span class="res-val" style={{ color: '#e6d4ff' }}>
             {Math.floor(snapshot.mana)}/{snapshot.maxMana}
           </span>
         </span>
         {snapshot.combatStrength > 0 && (
-          <span class="res-item" title="Combat Strength Bonus from Gold & Monuments">
+          <span class="res-item" title={t('top.combatBonusTitle')}>
             <span class="res-val" style={{ color: '#ffd54f' }}>⚔️+{snapshot.combatStrength}%</span>
           </span>
         )}
         <span class="res-item" data-testid="pop-display">
           <span class="res-label">{t('top.pop')}:</span>
           <span class="res-val">
-            {snapshot.population}/{snapshot.housingCap} ({snapshot.militaryCount} mil)
+            {snapshot.population}/{snapshot.housingCap} ({snapshot.militaryCount} {t('top.milShort')})
           </span>
         </span>
         <span class="res-item">
@@ -96,9 +110,9 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
           class={`btn btn-sm ${snapshot.wareFlowVisible ? 'btn-active' : ''}`}
           data-testid="btn-ware-flow"
           onClick={() => commands.toggleWareFlow()}
-          title="Toggle 3D Ware-Flow supply arcs"
+          title={t('top.flowTitle')}
         >
-          ⛓️ Flow
+          {t('top.flow')}
         </button>
         <button
           class={`btn btn-sm ${snapshot.roadMode ? 'btn-active' : ''}`}

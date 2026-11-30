@@ -19,7 +19,7 @@ import { Economy, BuildingData } from './Economy';
 import { Unit } from './Unit';
 import { Map as GameMap } from './Map';
 import { Terrain, UnitState } from './types';
-import { BuildingType, ResourceType } from '../economy/types';
+import { BuildingType, ResourceType, buildingInputs } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
 
 export interface WorkerVisualEvent {
@@ -212,9 +212,13 @@ export function tickWorkerActivity(
   // ── Non-field indoor craft buildings (Sawmill, Mill, Bakery, Smelters, Smiths, etc.) ──
   if (!job) {
     const dist = Math.hypot(unit.x - building.x, unit.y - building.y);
-    if (isPaused) {
+    const reqInputs = buildingInputs(building.kind);
+    const hasRequiredInputs =
+      reqInputs.length === 0 ||
+      reqInputs.every((inp) => (building.inputBuffer[inp.resource as number] ?? 0) >= inp.amount);
+    if (isPaused || !hasRequiredInputs) {
       unit.isInsideBuilding = dist <= 1.85;
-      building.workerInside = false; // Window light OFF while paused
+      building.workerInside = false; // Window light OFF while paused or waiting for inputs
       unit.workPhase = dist <= 1.85 ? 'inside' : 'idle';
       unit.workTool = null;
       unit.state = UnitState.Idle;

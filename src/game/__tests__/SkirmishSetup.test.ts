@@ -93,4 +93,22 @@ describe('SkirmishSetup & Core Fixes', () => {
     expect(dark.economy.resources[ResourceType.Coal]).toBe(10);
     expect(dark.economy.resources[ResourceType.Weapons]).toBe(6);
   });
+
+  test('starts with enough free settlers (>= 16) and housing cap (>= 28) for early expansion', () => {
+    const loop = createRomanSkirmish();
+    const initialFree = loop.getFreeSettlerCount(PLAYER_ID);
+    expect(initialFree).toBeGreaterThanOrEqual(16);
+    expect(loop.getHousingCap(PLAYER_ID)).toBeGreaterThanOrEqual(28);
+
+    // Assigning a settler to a building or construction site reduces free settler count
+    const settler = loop.unitManager
+      .getAliveUnits()
+      .find(u => u.ownerId === PLAYER_ID && u.kind === UnitKind.Settler)!;
+    settler.assignedBuilding = 99;
+    expect(loop.getFreeSettlerCount(PLAYER_ID)).toBe(initialFree - 1);
+
+    settler.assignedBuilding = null;
+    settler.constructionRole = 'builder';
+    expect(loop.getFreeSettlerCount(PLAYER_ID)).toBe(initialFree - 1);
+  });
 });
