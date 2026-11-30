@@ -424,4 +424,36 @@ describe('Economy — StorageYard capacity', () => {
     expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Coal)).toBe(false);
     expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Wood)).toBe(true);
   });
+
+  test('Sawmill does not advance productionCounter or productionProgress without required Wood input', () => {
+    const economy = new Economy();
+    const map = makeBuildableMap(10, 10, 1);
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 4, 4, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+    sawmill.assignedSettlers = [1];
+    sawmill.inputBuffer[ResourceType.Wood] = 0;
+
+    // Tick several times without Wood: progress must stay 0 while still demanding Wood
+    for (let i = 0; i < 10; i++) {
+      economy.tick(1.0);
+    }
+    expect(sawmill.productionCounter).toBe(0);
+    expect(sawmill.productionProgress).toBe(0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === sawmill.index && d.type === ResourceType.Wood),
+    ).toBe(true);
+
+    // Partial input (1/2 Wood) must also keep production at 0
+    sawmill.inputBuffer[ResourceType.Wood] = 1;
+    economy.tick(1.0);
+    expect(sawmill.productionCounter).toBe(0);
+    expect(sawmill.productionProgress).toBe(0);
+
+    // Once all required Wood (2/2) arrives, production advances normally
+    sawmill.inputBuffer[ResourceType.Wood] = 2;
+    economy.tick(1.0);
+    expect(sawmill.productionCounter).toBe(1);
+    expect(sawmill.productionProgress).toBeGreaterThan(0);
+  });
 });

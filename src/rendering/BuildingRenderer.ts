@@ -136,12 +136,13 @@ export class BuildingRenderer implements BuildingSocketProvider {
       const entry = this.entries.get(b.index);
       if (!entry || !entry.node.isEnabled()) continue;
       if (entry.animRig) {
+        const isWorking = evaluateBuildingStatus(b, 0) === 'working';
         updateBuildingAnimation(
           entry.animRig,
           dt,
           timeSec,
-          b.isActive && !b.targetPaused,
-          Boolean(b.workerInside),
+          isWorking,
+          isWorking && Boolean(b.workerInside),
           b.index * 1.7,
         );
       }

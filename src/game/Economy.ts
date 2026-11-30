@@ -511,6 +511,10 @@ export class Economy {
             );
           }
         }
+        // Without required input materials, the workshop must not advance production progress.
+        building.productionCounter = 0;
+        building.productionProgress = 0;
+        continue;
       }
 
       // Settlers IV rule: every production building has an output pile limit of 8 items.
@@ -523,8 +527,10 @@ export class Economy {
       }
 
       building.productionCounter++;
+      building.productionProgress = Math.min(1, building.productionCounter / interval);
       if (building.productionCounter >= interval) {
         building.productionCounter = 0;
+        building.productionProgress = 0;
 
         if (canProduce) {
           // Consume inputs
