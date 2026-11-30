@@ -169,12 +169,30 @@ export class GameLoop {
 
     const isFullTick = this.viewCuller.isFullTick(this.state.ticks);
 
-    // Apply Geologist discovered mountain vein bonus (+50%) to Mines
+    // Apply Geologist discovered mountain vein bonus (+50%) & finite extraction to active Mines
     if (isFullTick && Array.isArray(this.economy.buildings)) {
       for (const b of this.economy.buildings) {
-        if (b.constructionProgress < 1.0 || !b.isActive) continue;
-        if (this.geologist.getMineBonusMultiplier(b.kind, b.x, b.y) > 1.0) {
+        if (b.constructionProgress < 1.0 || !b.isActive || b.productionCounter <= 0) continue;
+        const mult = this.geologist.getMineBonusMultiplier(b.kind, b.x, b.y);
+        if (mult > 1.0) {
           b.productionCounter += 2;
+          if (this.state.ticks % 20 === 0) {
+            const ext = this.geologist.extractFromMine(b.kind, b.x, b.y, 1);
+            if (ext.depletedNow && b.ownerId === 1) {
+              this.alertInbox.push(
+                {
+                  category: 'economy',
+                  title: 'Mine Vein Depleted!',
+                  detail: `Ore deposit exhausted near (${b.x}, ${b.y}) — send a Geologist to find a new vein.`,
+                  x: b.x,
+                  y: b.y,
+                  tick: this.state.ticks,
+                  dedupeKey: `mine-depleted-${b.index}`,
+                },
+                300,
+              );
+            }
+          }
         }
       }
     }

@@ -29,6 +29,7 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     // 2. Start Roman Skirmish -> lazy-loads Babylon.js & renders HUD
     await page.getByTestId('btn-new-skirmish').click();
     await expect(page.getByTestId('top-bar')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('free-settlers-display')).toBeVisible();
     await expect(page.getByTestId('build-panel')).toBeVisible();
     await expect(page.getByTestId('minimap')).toBeVisible();
     await expect(page.locator('#renderCanvas')).toBeVisible();
@@ -50,21 +51,31 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     // Cancel if placement didn't land on a buildable tile so subsequent drag-select works cleanly
     await page.keyboard.press('Escape');
 
-    // 5. Drag box-select starting units around the center Castle and issue a right-click move order
+    // 5. Drag box-select starting units around the center Castle, assign Ctrl+1 group, and issue a right-click move order
     await page.mouse.move(340, 140);
     await page.mouse.down();
     await page.mouse.move(960, 580, { steps: 6 });
     await page.mouse.up();
     await expect(page.getByTestId('selection-panel')).toBeVisible();
 
+    await page.keyboard.press('Control+1');
+    await expect(page.getByTestId('control-group-1')).toBeVisible();
+
     await page.mouse.click(720, 340, { button: 'right' });
     await expect(page.getByTestId('status-toast')).toContainText('Moving');
 
-    // 6. Open F3 Debug Overlay
+    // 6. Switch language to German in Pause Menu & verify live HUD translation
+    await page.getByTestId('btn-menu').click();
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await page.getByTestId('settings-lang-de').click();
+    await page.getByTestId('btn-resume-match').click();
+    await expect(page.getByTestId('pop-display')).toContainText('Bev.');
+
+    // 7. Open F3 Debug Overlay
     await page.keyboard.press('F3');
     await expect(page.getByTestId('debug-overlay')).toBeVisible();
 
-    // 7. Strict zero-error & zero-404 assertions
+    // 8. Strict zero-error & zero-404 assertions
     expect(failedResponses, `HTTP 4xx/5xx responses:\n${failedResponses.join('\n')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
     expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);

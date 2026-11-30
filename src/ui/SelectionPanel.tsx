@@ -255,6 +255,47 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
           </div>
         )}
 
+        {/* Completed Mine: Surveyed Ore Vein Richness & Remaining Reserves */}
+        {isComplete && selectedBuilding.mineVein && (
+          <div class="selection-section" data-testid="mine-vein-section">
+            <div class="selection-section-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <ResourceIcon
+                resource={selectedBuilding.mineVein.resource}
+                size={14}
+                title={tResourceName(selectedBuilding.mineVein.resource, locale)}
+              />
+              <strong>{t('sel.oreVein')}</strong>
+              <span class="selection-owner">
+                ({tResourceName(selectedBuilding.mineVein.resource, locale)})
+              </span>
+            </div>
+            <div class="selection-progress-track">
+              <div
+                class="selection-progress-fill"
+                style={{
+                  width: `${Math.round(
+                    (selectedBuilding.mineVein.remaining / Math.max(1, selectedBuilding.mineVein.maxAmount)) * 100,
+                  )}%`,
+                }}
+              />
+            </div>
+            <div
+              class="selection-subnote"
+              style={selectedBuilding.mineVein.remaining <= 0 ? { color: '#ff8b85', fontWeight: 600 } : undefined}
+            >
+              {selectedBuilding.mineVein.remaining <= 0
+                ? t('sel.veinDepleted')
+                : t('sel.veinRemaining', {
+                    rem: selectedBuilding.mineVein.remaining,
+                    max: selectedBuilding.mineVein.maxAmount,
+                    pct: Math.round(
+                      (selectedBuilding.mineVein.remaining / Math.max(1, selectedBuilding.mineVein.maxAmount)) * 100,
+                    ),
+                  })}
+            </div>
+          </div>
+        )}
+
         {/* Completed Storage Yard: Live Inventory Overview & Per-Resource Allow/Block Controls */}
         {isComplete && isStorage && (
           <div class="selection-section" data-testid="storage-section">

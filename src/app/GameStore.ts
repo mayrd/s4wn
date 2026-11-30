@@ -99,6 +99,7 @@ export interface SelectedBuildingSnapshot {
   canDemolish?: boolean;
   workCenterX?: number;
   workCenterY?: number;
+  mineVein?: { resource: ResourceType; remaining: number; maxAmount: number; richness: number };
 }
 
 export interface SelectedUnitSnapshot {
@@ -192,6 +193,7 @@ export interface GameSnapshot {
   selectionBox: SelectionBox | null;
   statusMessage: string | null;
   tutorial: TutorialSnapshot | null;
+  campaignProgress: import('../game/CampaignMissions').CampaignProgressSnapshot | null;
   minimap: MinimapSnapshot | null;
   debug: DebugSnapshot;
 }
@@ -331,6 +333,7 @@ export class GameStore {
       selectionBox: null,
       statusMessage: null,
       tutorial: null,
+      campaignProgress: null,
       minimap: null,
       debug: {
         open: false,
