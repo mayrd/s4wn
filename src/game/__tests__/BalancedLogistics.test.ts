@@ -135,4 +135,146 @@ describe('Paused Production & Balanced Settler Logistics', () => {
     // Remaining 6th carrier serves Bakery (Flour) instead of over-delivering Wood to Sawmill!
     expect(toBakery.length).toBe(1);
   });
+
+  test('Wood goes to Sawmill BEFORE StorageYard, then surplus Wood flows to StorageYard', () => {
+    const map = createFlatGrassMap(30);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 30);
+    economy.addResource(ResourceType.Stone, 30);
+
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 10, 10, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+    sawmill.assignedSettlers.push(501);
+
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 18, 10, map, 1)!;
+    yard.constructionProgress = 1.0;
+    yard.isActive = true;
+
+    // 4 loose Wood logs outside a Woodcutter at (6, 10)
+    for (let i = 0; i < 4; i++) {
+      economy.logistics.spawnItem(ResourceType.Wood, 6, 10);
+    }
+
+    const um = new UnitManager();
+    const carriers: Unit[] = [];
+    for (let i = 0; i < 4; i++) {
+      const c = um.spawnUnit(UnitKind.Settler, 7, 11 + i);
+      c.ownerId = 1;
+      carriers.push(c);
+    }
+
+    economy.tick(1.0);
+    const workerAI = new WorkerAI(economy, um, map);
+    workerAI.logisticsTick();
+
+    const toSawmill = carriers.filter(c => c.logisticsTargetBuildingIndex === sawmill.index);
+    const toYard = carriers.filter(c => c.logisticsTargetBuildingIndex === yard.index);
+
+    // Sawmill (Tier 2, 2-cycle buffer) gets 2 Wood FIRST; StorageYard (Tier 3) gets the remaining 2 surplus Wood
+    expect(toSawmill.length).toBe(2);
+    expect(toYard.length).toBe(2);
+  });
+
+  test('newly built Sawmill with 0 Wood in global stockpile still staffs a worker and registers Wood demand', () => {
+    const map = createFlatGrassMap(24);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+    economy.addResource(ResourceType.Tools, 2);
+
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 10, 10, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+
+    expect(economy.getResource(ResourceType.Wood)).toBe(0);
+
+    const um = new UnitManager();
+    const s = um.spawnUnit(UnitKind.Settler, 10, 12);
+    s.ownerId = 1;
+
+    economy.tick(1.0);
+    // Demand is registered immediately even before the worker is assigned
+    expect(
+      economy.logistics.getDemands().some(
+        d => d.buildingIndex === sawmill.index && d.type === ResourceType.Wood,
+      ),
+    ).toBe(true);
+
+    const workerAI = new WorkerAI(economy, um, map);
+    workerAI.tick();
+    expect(sawmill.assignedSettlers).toContain(s.id);
+  });
+
+  test('carrier delivers Wood to footprint-blocked Sawmill and immediately returns to Idle free-settler pool', () => {
+    const map = createFlatGrassMap(24);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 14, 10, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+    sawmill.assignedSettlers.push(777);
+
+    // Block building footprint around (14, 10) just like live 3D game does (3x3 footprint)
+    map.syncBuildingBlockers([{ x: 14, y: 10, hp: 100, radius: 1 }]);
+
+    economy.logistics.spawnItem(ResourceType.Wood, 8, 10);
+
+    const um = new UnitManager();
+    const carrier = um.spawnUnit(UnitKind.Settler, 8, 11);
+    carrier.ownerId = 1;
+
+    const workerAI = new WorkerAI(economy, um, map);
+
+    // Run simulation ticks until carrier walks to Wood, picks up, delivers to Sawmill doorway, and returns to Idle
+    for (let t = 0; t < 160; t++) {
+      economy.tick(1.0);
+      um.tick(map);
+      workerAI.logisticsTick();
+      if (sawmill.inputBuffer[ResourceType.Wood] >= 1) break;
+    }
+
+    expect(sawmill.inputBuffer[ResourceType.Wood]).toBeGreaterThanOrEqual(1);
+    // Carrier is immediately unassigned & back in the free-settler pool
+    expect(carrier.assignedBuilding).toBeNull();
+    expect(carrier.carrying).toBeNull();
+    expect(carrier.logisticsTargetItemId).toBeNull();
+    expect(carrier.logisticsTargetBuildingIndex).toBeNull();
+    expect(carrier.isIdle()).toBe(true);
+  });
+
+  test('unreachable Wood item does not lock reservation or strand carrier', () => {
+    const map = createFlatGrassMap(20);
+    // Surround (16, 16) with impassable Water
+    for (let y = 14; y <= 18; y++) {
+      for (let x = 14; x <= 18; x++) {
+        if (x === 16 && y === 16) continue;
+        map.setTerrain(x, y, Terrain.Water);
+      }
+    }
+
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 6, 6, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+    sawmill.assignedSettlers.push(888);
+
+    const item = economy.logistics.spawnItem(ResourceType.Wood, 16, 16)!;
+    const um = new UnitManager();
+    const carrier = um.spawnUnit(UnitKind.Settler, 6, 8);
+    carrier.ownerId = 1;
+
+    economy.tick(1.0);
+    const workerAI = new WorkerAI(economy, um, map);
+    workerAI.logisticsTick();
+
+    expect(item.isReserved).toBe(false);
+    expect(carrier.isIdle()).toBe(true);
+    expect(carrier.logisticsTargetItemId).toBeNull();
+  });
 });
+

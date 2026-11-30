@@ -5,7 +5,7 @@
  * Fully migrated from engine/src/worker_ai.rs
  */
 
-import { Economy, BuildingData, isFoodMine, MINE_FOODS } from './Economy';
+import { Economy, BuildingData } from './Economy';
 import { UnitManager } from './UnitManager';
 import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
@@ -58,7 +58,7 @@ export class WorkerAI {
         const items = this.economy.logistics.getItems();
         const item = items.find(i => i.id === unit.logisticsTargetItemId);
         if (!item) {
-          // Item got lost/removed, reset state
+          // Item got lost/removed, reset state and return carrier to free-settler pool
           unit.logisticsTargetItemId = null;
           unit.logisticsTargetBuildingIndex = null;
           unit.state = UnitState.Idle;
@@ -66,8 +66,10 @@ export class WorkerAI {
           continue;
         }
 
-        const dist = Math.sqrt((unit.x - item.x) ** 2 + (unit.y - item.y) ** 2);
-        if (dist < 1.5) {
+        const dist = Math.hypot(unit.x - item.x, unit.y - item.y);
+        // Pathfinder snaps building-blocked goals up to r=2 (~2.83 tiles); match that reach
+        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 2.3;
+        if (dist <= pickupDist) {
           // Pick up item and immediately transition to delivery in Case B below
           this.economy.logistics.removeItem(item.id);
           unit.carrying = { resource: item.type, amount: 1 };
@@ -84,6 +86,14 @@ export class WorkerAI {
             if (path) {
               unit.moveAlong(path);
               unit.state = UnitState.Moving;
+            } else {
+              // Unreachable item: release reservation and immediately return carrier to Idle pool
+              item.isReserved = false;
+              unit.logisticsTargetItemId = null;
+              unit.logisticsTargetBuildingIndex = null;
+              unit.state = UnitState.Idle;
+              unit.path = null;
+              continue;
             }
           }
         }
@@ -92,8 +102,13 @@ export class WorkerAI {
       // Case B: Carrying item to a building
       if (unit.carrying && unit.logisticsTargetBuildingIndex !== null) {
         const building = this.economy.getBuilding(unit.logisticsTargetBuildingIndex);
-        if (!building) {
-          // Building was destroyed, drop/discard the item
+        if (!building || building.hp <= 0) {
+          // Building was destroyed: drop carried good cleanly onto the ground and free carrier
+          this.economy.logistics.spawnItem(
+            unit.carrying.resource,
+            Math.floor(unit.x),
+            Math.floor(unit.y),
+          );
           unit.carrying = null;
           unit.logisticsTargetBuildingIndex = null;
           unit.state = UnitState.Idle;
@@ -101,15 +116,16 @@ export class WorkerAI {
           continue;
         }
 
-        const dist = Math.sqrt((unit.x - building.x) ** 2 + (unit.y - building.y) ** 2);
+        const dist = Math.hypot(unit.x - building.x, unit.y - building.y);
+        // Pathfinder snaps blocked building centers up to r=2 (hypot(2,2) = 2.83)
         const arrivalDist =
           building.kind === BuildingType.Castle ||
           building.kind === BuildingType.Fortress ||
           building.kind === BuildingType.DarkFortress
-            ? 2.4
-            : 1.8;
-        if (dist < arrivalDist) {
-          // Deliver resource
+            ? 3.4
+            : 2.95;
+        if (dist <= arrivalDist) {
+          // Deliver resource and immediately return carrier to the free-settler pool
           const res = unit.carrying.resource;
           building.inputBuffer[res as number] += unit.carrying.amount;
           unit.carrying = null;
@@ -127,6 +143,17 @@ export class WorkerAI {
             if (path) {
               unit.moveAlong(path);
               unit.state = UnitState.Moving;
+            } else {
+              // Building unreachable: drop item at current tile and free carrier
+              this.economy.logistics.spawnItem(
+                unit.carrying.resource,
+                Math.floor(unit.x),
+                Math.floor(unit.y),
+              );
+              unit.carrying = null;
+              unit.logisticsTargetBuildingIndex = null;
+              unit.state = UnitState.Idle;
+              unit.path = null;
             }
           }
         }
@@ -134,7 +161,7 @@ export class WorkerAI {
     }
 
     // 2. Count in-flight deliveries per (buildingIndex, resourceType) so multiple idle carriers
-    // never stampede a single 1-Wood Sawmill demand while starving constructions & other workshops.
+    // never stampede a single demand while starving constructions & other workshops.
     const allItems = this.economy.logistics.getItems();
     const itemTypeById = new Map<number, number>();
     for (const it of allItems) {
@@ -159,7 +186,7 @@ export class WorkerAI {
       }
     }
 
-    // 3. Assign idle carriers to unmatched, under-served demands belonging to the SAME owner
+    // 3. Assign idle carriers (nearest to each item) to unmatched, under-served demands
     const idleCarriers = this.unitManager.getAliveUnits().filter(
       u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
            u.assignedBuilding === null &&
@@ -172,32 +199,63 @@ export class WorkerAI {
 
     if (idleCarriers.length === 0) return;
 
-    for (const carrier of idleCarriers) {
-      const match = this.economy.logistics.matchDemand((d) => {
-        const b = this.economy.getBuilding(d.buildingIndex);
-        if (!b || b.ownerId !== carrier.ownerId) return false;
-        const key = `${d.buildingIndex}:${d.type as number}`;
-        const alreadyEnRoute = inFlightCounts.get(key) ?? 0;
-        return alreadyEnRoute < d.amount;
-      });
-      if (!match) continue; // No matching demand for this faction
+    const owners = Array.from(new Set(idleCarriers.map(c => c.ownerId)));
+    for (const ownerId of owners) {
+      const pool = idleCarriers.filter(c => c.ownerId === ownerId);
+      let safety = pool.length * 2;
+      while (pool.length > 0 && safety-- > 0) {
+        const match = this.economy.logistics.matchDemand((d) => {
+          const b = this.economy.getBuilding(d.buildingIndex);
+          if (!b || b.ownerId !== ownerId) return false;
+          const key = `${d.buildingIndex}:${d.type as number}`;
+          const alreadyEnRoute = inFlightCounts.get(key) ?? 0;
+          return alreadyEnRoute < d.amount;
+        });
+        if (!match) break;
 
-      const { demand, item } = match;
-      // Reserve item so another carrier doesn't target it and record in-flight delivery immediately
-      item.isReserved = true;
-      bumpInFlight(demand.buildingIndex, demand.type as number);
+        const { demand, item } = match;
 
-      carrier.logisticsTargetItemId = item.id;
-      carrier.logisticsTargetBuildingIndex = demand.buildingIndex;
-      carrier.state = UnitState.Moving;
+        // Pick the closest idle carrier to the item
+        let bestIdx = 0;
+        let bestDistSq = Infinity;
+        for (let i = 0; i < pool.length; i++) {
+          const c = pool[i];
+          const dSq = (c.x - item.x) ** 2 + (c.y - item.y) ** 2;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestIdx = i;
+          }
+        }
+        const carrier = pool[bestIdx];
 
-      const path = Pathfinder.findPath(
-        this.map,
-        { x: Math.floor(carrier.x), y: Math.floor(carrier.y) },
-        { x: item.x, y: item.y }
-      );
-      if (path) {
-        carrier.moveAlong(path);
+        const distToItem = Math.sqrt(bestDistSq);
+        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 2.3;
+        const path =
+          distToItem <= pickupDist
+            ? null
+            : Pathfinder.findPath(
+                this.map,
+                { x: Math.floor(carrier.x), y: Math.floor(carrier.y) },
+                { x: item.x, y: item.y },
+              );
+
+        if (distToItem > pickupDist && !path) {
+          // Item is unreachable from this carrier — skip without locking the item or carrier
+          pool.splice(bestIdx, 1);
+          continue;
+        }
+
+        // Reserve item and dispatch nearest carrier
+        pool.splice(bestIdx, 1);
+        item.isReserved = true;
+        bumpInFlight(demand.buildingIndex, demand.type as number);
+
+        carrier.logisticsTargetItemId = item.id;
+        carrier.logisticsTargetBuildingIndex = demand.buildingIndex;
+        carrier.state = UnitState.Moving;
+        if (path) {
+          carrier.moveAlong(path);
+        }
       }
     }
   }
@@ -352,27 +410,8 @@ export class WorkerAI {
         return undefined;
       }
 
-      // Check if building has inputs available or is a raw producer
-      if (isFoodMine(building.kind)) {
-        const hasAnyFood = MINE_FOODS.some(
-          f => this.economy.getResource(f) >= 1 || (building.inputBuffer[f as number] ?? 0) >= 1,
-        );
-        if (!hasAnyFood) continue;
-      } else {
-        const inputs = buildingInputs(building.kind);
-        if (inputs.length > 0) {
-          // Check if inputs are available in storage or already in building buffer
-          const hasInputs = inputs.every(inp => {
-            const disc = inp.resource as number;
-            return (
-              this.economy.getResourceByDiscriminant(disc) >= inp.amount ||
-              (building.inputBuffer[disc] ?? 0) >= inp.amount
-            );
-          });
-          if (!hasInputs) continue;
-        }
-      }
-
+      // Authentic Settlers IV rule: completed workshops staff immediately once a Tool
+      // is available, then wait inside for carriers to deliver input materials.
       return building;
     }
     return undefined;

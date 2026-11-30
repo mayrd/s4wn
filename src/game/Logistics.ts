@@ -190,10 +190,9 @@ export class LogisticsManager {
   /**
    * Find an unreserved item that matches any demand and return both:
    * - Tier 1: Construction sites (new buildings always receive planks & stone first)
-   * - Tier 2: StorageYard demands (centralized 8-stack storage)
-   * - Tier 3: Production workshops sorted by Goods Distribution priority, with
-   *           round-robin fairness across equal-priority buildings so one workshop
-   *           never starves the rest of the settlement.
+   * - Tier 2: Production workshops (e.g. Woodcutter -> Sawmill) sorted by Goods Distribution
+   *           priority with round-robin fairness so active workshops are never starved
+   * - Tier 3: StorageYard demands (centralized 8-stack overflow sink once workshops are supplied)
    */
   matchDemand(predicate?: (demand: ResourceDemand) => boolean): { demand: ResourceDemand; item: ResourceItem } | null {
     const findItemFor = (demand: ResourceDemand): ResourceItem | null => {
@@ -225,7 +224,29 @@ export class LogisticsManager {
       }
     }
 
-    // Tier 2: StorageYard demands
+    // Tier 2: Production consumer demands sorted by priority with round-robin tie-breaking
+    const eligibleConsumers = this.demands.filter(
+      d => !d.isStorageYard && !d.isConstruction && (!predicate || predicate(d)),
+    );
+    if (eligibleConsumers.length > 0) {
+      const priorities = Array.from(new Set(eligibleConsumers.map(d => d.priority ?? 3))).sort(
+        (a, b) => b - a,
+      );
+      for (const prio of priorities) {
+        const band = eligibleConsumers.filter(d => (d.priority ?? 3) === prio);
+        const offset = this.rrCursor % band.length;
+        for (let i = 0; i < band.length; i++) {
+          const demand = band[(offset + i) % band.length];
+          const item = findItemFor(demand);
+          if (item) {
+            this.rrCursor = (this.rrCursor + 1) % 100000;
+            return { demand, item };
+          }
+        }
+      }
+    }
+
+    // Tier 3: StorageYard demands (overflow / central storage sweep)
     const storageYardDemands = this.demands.filter(
       d => d.isStorageYard && !d.isConstruction && (!predicate || predicate(d)),
     );
@@ -233,29 +254,6 @@ export class LogisticsManager {
       const item = findItemFor(demand);
       if (item) {
         return { demand, item };
-      }
-    }
-
-    // Tier 3: Production consumer demands sorted by priority with round-robin tie-breaking
-    const eligibleConsumers = this.demands.filter(
-      d => !d.isStorageYard && !d.isConstruction && (!predicate || predicate(d)),
-    );
-    if (eligibleConsumers.length === 0) return null;
-
-    // Group by priority descending and rotate within each priority band
-    const priorities = Array.from(new Set(eligibleConsumers.map(d => d.priority ?? 3))).sort(
-      (a, b) => b - a,
-    );
-    for (const prio of priorities) {
-      const band = eligibleConsumers.filter(d => (d.priority ?? 3) === prio);
-      const offset = this.rrCursor % band.length;
-      for (let i = 0; i < band.length; i++) {
-        const demand = band[(offset + i) % band.length];
-        const item = findItemFor(demand);
-        if (item) {
-          this.rrCursor = (this.rrCursor + 1) % 100000;
-          return { demand, item };
-        }
       }
     }
 

@@ -145,9 +145,9 @@ describe('LogisticsStacking', () => {
       const match = logistics.matchDemand();
       expect(match).not.toBeNull();
 
-      // Should match StorageYard demand first (priority)
-      expect(match!.demand.buildingIndex).toBe(100);
-      expect(match!.demand.isStorageYard).toBe(true);
+      // Production workshops (Sawmill) take priority over StorageYard overflow sinks
+      expect(match!.demand.buildingIndex).toBe(101);
+      expect(match!.demand.isStorageYard).toBe(false);
     });
 
     test('carriers match demand with closest available item', () => {
@@ -241,11 +241,11 @@ describe('LogisticsStacking', () => {
       logistics.spawnItem(ResourceType.Wood, 1, 1);
       logistics.spawnItem(ResourceType.Planks, 6, 6);
 
-      // First match: StorageYard should match with wood (priority)
+      // First match: production workshop (Sawmill 301) is served before StorageYard (300)
       const match = logistics.matchDemand();
       expect(match).not.toBeNull();
-      expect(match!.demand.buildingIndex).toBe(300);
-      expect(match!.item.type).toBe(ResourceType.Wood);
+      expect(match!.demand.buildingIndex).toBe(301);
+      expect(match!.item.type).toBe(ResourceType.Planks);
     });
   });
 
