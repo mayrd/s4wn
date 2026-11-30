@@ -92,7 +92,7 @@ describe('SaveManager', () => {
       // Load
       const data = SaveManager.load();
       expect(data).not.toBeNull();
-      expect(data!.version).toBe(1);
+      expect(data!.version).toBe(2);
       expect(data!.gameState.gameTime).toBe(123);
       expect(data!.gameState.isPaused).toBe(true); // always loads paused
     });
@@ -126,5 +126,140 @@ describe('SaveManager', () => {
       expect(SaveManager.exportSlotJson(2)).toContain('"Romans"');
       SaveManager.deleteSave(2);
     });
+
+    it('should restore real Unit instances and full v2 extras (geologist, roads, blight, control groups, mana, stats)', async () => {
+      const { UnitManager } = await import('../../game/UnitManager');
+      const { Unit } = await import('../../game/Unit');
+      const { UnitKind } = await import('../../game/types');
+      const { GeologistSystem } = await import('../../game/GeologistSystem');
+      const { RoadNetwork } = await import('../../game/RoadNetwork');
+      const { DarkBlightSystem } = await import('../../game/DarkBlightSystem');
+      const { ControlGroupManager } = await import('../../game/ControlGroups');
+      const { MatchStatsTracker } = await import('../../game/MatchStats');
+
+      const map = new Map(12, 12);
+      map.setTerrain(4, 4, Terrain.Mountain);
+      map.get(2, 2)!.territory = 1;
+      map.get(3, 2)!.territory = 1;
+
+      const economy = new Economy();
+      const um = new UnitManager();
+      const u = um.spawnUnit(UnitKind.Swordsman, 5, 5);
+      u.ownerId = 1;
+      u.rank = 2;
+      u.experience = 45;
+      u.hp = 120;
+      u.garrisonBuildingIndex = 3;
+      u.carrying = { resource: EconResource.IronOre, amount: 2 };
+
+      const geo = new GeologistSystem(map);
+      geo.surveyAround(4, 4, 2);
+      const veinsBefore = geo.getDiscoveredVeins();
+      if (veinsBefore.length > 0) {
+        veinsBefore[0].remaining = 7;
+      }
+
+      const roads = new RoadNetwork(12, 12);
+      roads.buildStoneRoad(2, 2, map, 1);
+      roads.recordFootstep(3, 2, 0.5);
+
+      const blight = new DarkBlightSystem(12, 12);
+      map.setTerrain(8, 8, Terrain.Grass);
+      blight.setBlight(8, 8, 200, map);
+      blight.purifiedTotal = 9;
+
+      const cg = new ControlGroupManager();
+      cg.assign(1, [u.id]);
+
+      const stats = new MatchStatsTracker();
+      stats.recordBuildingConstructed(4);
+      stats.recordEnemyUnitDefeated(7);
+      stats.sampleTimeline(120, 22, 8, 45, 144, 90);
+
+      const gs = { gameTime: 120, ticks: 1200, isPaused: false, gameSpeed: 1, dayPhase: 0.4, showFullMap: false };
+      expect(
+        SaveManager.save(gs, map, economy, um, 1, 'vikings', {
+          theme: 'winter',
+          difficulty: 'hard',
+          campaignMissionId: 'm2_vikings',
+          mana: 77,
+          geologist: geo.serialize(),
+          roads: roads.serialize(),
+          darkBlight: blight.serialize(),
+          controlGroups: cg.serialize(),
+          matchStats: stats.serialize(),
+        }),
+      ).toBe(true);
+
+      const loaded = SaveManager.load(1)!;
+      expect(loaded).not.toBeNull();
+      expect(loaded.version).toBe(2);
+      expect(loaded.theme).toBe('winter');
+      expect(loaded.difficulty).toBe('hard');
+      expect(loaded.campaignMissionId).toBe('m2_vikings');
+      expect(loaded.mana).toBe(77);
+
+      const restoredUm = SaveManager.restoreUnits(loaded);
+      expect(restoredUm.units).toHaveLength(1);
+      const ru = restoredUm.units[0];
+      expect(ru).toBeInstanceOf(Unit);
+      expect(ru.ownerId).toBe(1);
+      expect(ru.rank).toBe(2);
+      expect(ru.experience).toBe(45);
+      expect(ru.hp).toBe(120);
+      expect(ru.garrisonBuildingIndex).toBe(3);
+      expect(ru.carrying).toEqual({ resource: EconResource.IronOre, amount: 2 });
+      expect(ru.canFight()).toBe(true);
+      expect(ru.takeDamage(20)).toBe(false);
+      expect(ru.hp).toBe(100);
+
+      const restoredGeo = new GeologistSystem(map);
+      restoredGeo.deserialize(loaded.geologist);
+      if (veinsBefore.length > 0) {
+        expect(restoredGeo.getDiscoveredVeins()[0].remaining).toBe(7);
+      }
+
+      const restoredRoads = new RoadNetwork(12, 12);
+      restoredRoads.deserialize(loaded.roads);
+      expect(restoredRoads.hasStoneRoad(2, 2)).toBe(true);
+      expect(restoredRoads.getWear(3, 2)).toBeCloseTo(0.5, 2);
+
+      const restoredBlight = new DarkBlightSystem(12, 12);
+      restoredBlight.deserialize(loaded.darkBlight);
+      expect(restoredBlight.isBlighted(8, 8)).toBe(true);
+      expect(restoredBlight.purifiedTotal).toBe(9);
+
+      const restoredCg = new ControlGroupManager();
+      restoredCg.deserialize(loaded.controlGroups);
+      expect(restoredCg.recall(1, new Set([u.id])).unitIds).toEqual([u.id]);
+
+      const restoredStats = new MatchStatsTracker();
+      restoredStats.deserialize(loaded.matchStats);
+      expect(restoredStats.buildingsConstructed).toBe(4);
+      expect(restoredStats.enemyUnitsDefeated).toBe(7);
+      expect(restoredStats.timeline).toHaveLength(1);
+    });
+
+    it('should remain backward-compatible when loading legacy version 1 saves', () => {
+      const map = new Map(4, 4);
+      const economy = new Economy();
+      const legacy = {
+        version: 1,
+        timestamp: 1000,
+        nation: 'romans',
+        gameState: { gameTime: 30, ticks: 300, isPaused: true, gameSpeed: 1, dayPhase: 0.25, showFullMap: false },
+        map: map.toJSON(),
+        economy: economy.toJSON(),
+        units: { nextUnitId: 2, units: [{ id: 1, kind: 0, x: 1, y: 1, hp: 100, state: 0, stance: 0 }] },
+      };
+      localStorage.setItem('s4wn_save', JSON.stringify(legacy));
+      const loaded = SaveManager.load(0);
+      expect(loaded).not.toBeNull();
+      expect(loaded!.version).toBe(1);
+      const um = SaveManager.restoreUnits(loaded!);
+      expect(um.units).toHaveLength(1);
+      expect(um.units[0].isAlive()).toBe(true);
+    });
   });
 });
+
