@@ -42,6 +42,8 @@ export class TradeRouteManager {
   private nextMissionId: number = 1;
   /** Cooldown counters per marketplace to prevent spam */
   private cooldowns: Map<number, number> = new Map();
+  /** Optional player-configured preferred export resource (null = auto surplus). */
+  private preferredExport: ResourceType | null = null;
   /** Minimum number of ticks between trade missions from the same marketplace */
   static readonly TRADE_COOLDOWN = 100;
   /** Minimum distance between marketplaces to be valid trade partners */
@@ -50,6 +52,14 @@ export class TradeRouteManager {
   static readonly TRAVEL_SPEED = 0.02;
   /** Gold generated per completed round-trip */
   static readonly GOLD_PER_TRIP = 3;
+
+  setPreferredExport(resource: ResourceType | null): void {
+    this.preferredExport = resource;
+  }
+
+  getPreferredExport(): ResourceType | null {
+    return this.preferredExport;
+  }
 
   /**
    * Find the nearest active Marketplace to the given source that is
@@ -109,7 +119,12 @@ export class TradeRouteManager {
     }
     if (exportOptions.length === 0) return false;
 
-    const exportRes = exportOptions[Math.floor(Math.random() * exportOptions.length)];
+    let exportRes: ResourceType;
+    if (this.preferredExport !== null && (availableResources[this.preferredExport] ?? 0) > 1) {
+      exportRes = this.preferredExport;
+    } else {
+      exportRes = exportOptions[Math.floor(Math.random() * exportOptions.length)];
+    }
     const cargoAmount = Math.min(2, availableResources[exportRes]);
 
     const mission: TradeMission = {
@@ -244,6 +259,7 @@ export class TradeRouteManager {
       })),
       nextMissionId: this.nextMissionId,
       cooldowns: Object.fromEntries(this.cooldowns),
+      preferredExport: this.preferredExport,
     };
   }
 
@@ -266,5 +282,6 @@ export class TradeRouteManager {
     this.cooldowns = new Map(Object.entries(data.cooldowns || {}).map(
       ([k, v]) => [parseInt(k), v as number],
     ));
+    this.preferredExport = typeof data.preferredExport === 'number' ? data.preferredExport : null;
   }
 }

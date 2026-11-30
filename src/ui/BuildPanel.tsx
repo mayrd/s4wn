@@ -24,6 +24,7 @@ const BUILDING_TABS: Record<Exclude<TabId, 'recruit' | 'divine'>, BuildingType[]
     BuildingType.Sawmill,
     BuildingType.Stonecutter,
     BuildingType.StorageYard,
+    BuildingType.Marketplace,
     BuildingType.SmallResidence,
     BuildingType.LandingDock,
     BuildingType.Shipyard,

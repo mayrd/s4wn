@@ -4,6 +4,8 @@ import { ResourceType } from '../economy/types';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
 import { getChainsForNation } from '../game/ProductionChains';
+import { MARKET_OFFERS } from '../game/MarketExchange';
+import { ResourceIcon } from './ResourceIcon';
 
 interface EconomyPanelProps {
   snap: GameSnapshot;
@@ -86,11 +88,13 @@ const STATUS_BADGE: Record<
 
 export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
   const { locale, t } = useTranslation();
-  const [tab, setTab] = useState<'stockpile' | 'overview' | 'chains'>('stockpile');
+  const [tab, setTab] = useState<'stockpile' | 'overview' | 'chains' | 'trade'>(
+    snap.economyInitialTab ?? 'stockpile',
+  );
 
   return (
     <div class="outcome-backdrop" data-testid="economy-panel">
-      <div class="outcome-card" style={{ width: '580px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
+      <div class="outcome-card" style={{ width: '600px', maxHeight: '85vh', overflowY: 'auto', textAlign: 'left' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
           <h2 class="selection-title" style={{ margin: 0 }}>
             {t('eco.title')}
@@ -120,6 +124,13 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
             onClick={() => setTab('chains')}
           >
             {t('eco.tabChains')}
+          </button>
+          <button
+            class={`btn btn-sm ${tab === 'trade' ? 'btn-active' : ''}`}
+            data-testid="eco-tab-trade"
+            onClick={() => setTab('trade')}
+          >
+            ⚖️ {t('eco.tabTrade')}
           </button>
         </div>
 
@@ -378,6 +389,171 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {tab === 'trade' && (
+          <div data-testid="eco-trade-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: '6px',
+                background: snap.trade.hasTradeHub
+                  ? 'rgba(46, 125, 50, 0.18)'
+                  : 'rgba(212, 130, 50, 0.18)',
+                border: `1px solid ${snap.trade.hasTradeHub ? 'rgba(129, 199, 132, 0.45)' : 'rgba(230, 184, 92, 0.45)'}`,
+                fontSize: '0.78rem',
+                color: '#f3e5c3',
+              }}
+            >
+              {snap.trade.hasTradeHub
+                ? t('trade.hubsSummary', {
+                    markets: snap.trade.marketCount,
+                    docks: snap.trade.dockCount,
+                    gold: snap.resources[ResourceType.Gold] ?? 0,
+                  })
+                : `⚠️ ${t('trade.needHub')}`}
+            </div>
+
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f3e5c3', marginBottom: '6px' }}>
+                ⚖️ {t('trade.exchangeTitle')}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {MARKET_OFFERS.map((offer) => {
+                  const stock = snap.resources[offer.resource] ?? 0;
+                  const gold = snap.resources[ResourceType.Gold] ?? 0;
+                  const canSell = snap.trade.hasTradeHub && stock >= offer.lotSize;
+                  const canBuy = snap.trade.hasTradeHub && gold >= offer.buyGold;
+                  return (
+                    <div
+                      key={offer.resource}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr auto auto auto',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '4px 8px',
+                        borderRadius: '5px',
+                        background: 'rgba(255,255,255,0.04)',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem' }}>
+                        <ResourceIcon resource={offer.resource} size={15} />
+                        {tResourceName(offer.resource, locale)}
+                      </span>
+                      <span style={{ fontSize: '0.75rem', color: '#cbb99a', minWidth: '36px', textAlign: 'right' }}>
+                        {stock}
+                      </span>
+                      <button
+                        class="btn btn-sm"
+                        data-testid={`btn-sell-${offer.resource}`}
+                        disabled={!canSell}
+                        onClick={() => commands.marketSell(offer.resource)}
+                      >
+                        {t('trade.sell', { lot: offer.lotSize, gold: offer.sellGold })}
+                      </button>
+                      <button
+                        class="btn btn-sm"
+                        data-testid={`btn-buy-${offer.resource}`}
+                        disabled={!canBuy}
+                        onClick={() => commands.marketBuy(offer.resource)}
+                      >
+                        {t('trade.buy', { lot: offer.lotSize, gold: offer.buyGold })}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '10px' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f3e5c3', marginBottom: '6px' }}>
+                🚢 {t('trade.routesTitle')}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
+                <label style={{ fontSize: '0.74rem', color: '#cbb99a', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  {t('trade.landExport')}
+                  <select
+                    class="btn btn-sm"
+                    data-testid="select-land-export"
+                    value={snap.trade.landPreferredExport === null ? '' : String(snap.trade.landPreferredExport)}
+                    onChange={(e) => {
+                      const v = (e.target as HTMLSelectElement).value;
+                      commands.setTradePreferredExport('land', v === '' ? null : (Number(v) as ResourceType));
+                    }}
+                  >
+                    <option value="">{t('trade.autoSurplus')}</option>
+                    {MARKET_OFFERS.map((o) => (
+                      <option key={o.resource} value={o.resource}>
+                        {tResourceName(o.resource, locale)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ fontSize: '0.74rem', color: '#cbb99a', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  {t('trade.seaExport')}
+                  <select
+                    class="btn btn-sm"
+                    data-testid="select-sea-export"
+                    value={snap.trade.seaPreferredExport === null ? '' : String(snap.trade.seaPreferredExport)}
+                    onChange={(e) => {
+                      const v = (e.target as HTMLSelectElement).value;
+                      commands.setTradePreferredExport('sea', v === '' ? null : (Number(v) as ResourceType));
+                    }}
+                  >
+                    <option value="">{t('trade.autoSurplus')}</option>
+                    {MARKET_OFFERS.map((o) => (
+                      <option key={o.resource} value={o.resource}>
+                        {tResourceName(o.resource, locale)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {snap.trade.missions.length === 0 ? (
+                <div style={{ fontSize: '0.74rem', color: '#9c8c72', fontStyle: 'italic' }}>
+                  {t('trade.noMissions')}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  {snap.trade.missions.map((m) => {
+                    const pct = Math.round(Math.max(0, Math.min(1, m.progress)) * 100);
+                    return (
+                      <div
+                        key={m.id}
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: '5px',
+                          background: 'rgba(255,255,255,0.04)',
+                          fontSize: '0.74rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
+                          <span>
+                            {m.kind === 'sea' ? '⛵' : '🫏'} {m.cargoAmount}× {tResourceName(m.exportResource, locale)}
+                          </span>
+                          <span style={{ color: '#e6b85c' }}>
+                            {m.returning ? t('trade.returning') : t('trade.outbound')} ({pct}%)
+                          </span>
+                        </div>
+                        <div style={{ height: '4px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px' }}>
+                          <div
+                            style={{
+                              width: `${pct}%`,
+                              height: '100%',
+                              background: m.kind === 'sea' ? '#4fc3f7' : '#e6b85c',
+                              borderRadius: '2px',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
