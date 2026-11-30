@@ -32,11 +32,6 @@ import { createCutoutWindMaterial } from './WindMaterial';
 import { GlbAssetCache } from './GlbAssetCache';
 import { attachFogOfWarPlugin } from './FogOfWarPlugin';
 
-interface CloudEntry {
-  mesh: Mesh;
-  speed: number;
-}
-
 interface WindOpts {
   swayAmp: number;
   swayFreq: number;
@@ -55,7 +50,6 @@ export class EnvironmentRenderer {
   private windMats: ShaderMaterial[] = [];
   private namedWindMats = new Map<string, ShaderMaterial>();
   private textures: Texture[] = [];
-  private clouds: CloudEntry[] = [];
   private glbCanopyMeshes: Mesh[] = [];
   private elapsed = 0;
   private lowQuality = false;
@@ -65,6 +59,7 @@ export class EnvironmentRenderer {
     private map: GameMap,
     private glbCache?: GlbAssetCache,
     private fowTexture?: RawTexture | null,
+    private onShadowCaster?: (mesh: Mesh) => void,
   ) {}
 
   /** Reduce prop density on CPU software renderers (SwiftShader/llvmpipe) to avoid alpha-cutout overdraw stalls. */
@@ -266,22 +261,27 @@ export class EnvironmentRenderer {
       }
     };
 
-    const addGlbBatch = (url: string, mats: number[], prefix: string, sway = false) => {
+    const addGlbBatch = (url: string, mats: number[], prefix: string, sway = false, castShadow = false) => {
       if (!glb || mats.length === 0) return;
       const created = glb.createThinInstanceMeshes(url, new Float32Array(mats), prefix);
       if (created) {
         applyGlbFow(created);
+        if (castShadow && !this.lowQuality && this.onShadowCaster) {
+          for (const m of created) {
+            this.onShadowCaster(m);
+          }
+        }
         this.meshes.push(...created);
         if (sway) registerCanopySway(created);
       }
     };
 
-    addGlbBatch(REQUIRED_ASSETS.nature.pine_tree, pineGlbMats, 'env-pine-glb', true);
-    addGlbBatch(REQUIRED_ASSETS.nature.oak_tree, oakGlbMats, 'env-oak-glb', true);
-    addGlbBatch(REQUIRED_ASSETS.nature.meadow_bush, bushGlbMats, 'env-bush-glb', true);
-    addGlbBatch(REQUIRED_ASSETS.nature.shore_reeds, reedGlbMats, 'env-reeds-glb', true);
-    addGlbBatch(REQUIRED_ASSETS.nature.mountain_boulder, rockGlbMats, 'env-rock-glb', false);
-    addGlbBatch(REQUIRED_ASSETS.nature.desert_cactus, cactusGlbMats, 'env-cactus-glb', false);
+    addGlbBatch(REQUIRED_ASSETS.nature.pine_tree, pineGlbMats, 'env-pine-glb', true, true);
+    addGlbBatch(REQUIRED_ASSETS.nature.oak_tree, oakGlbMats, 'env-oak-glb', true, true);
+    addGlbBatch(REQUIRED_ASSETS.nature.meadow_bush, bushGlbMats, 'env-bush-glb', true, false);
+    addGlbBatch(REQUIRED_ASSETS.nature.shore_reeds, reedGlbMats, 'env-reeds-glb', true, false);
+    addGlbBatch(REQUIRED_ASSETS.nature.mountain_boulder, rockGlbMats, 'env-rock-glb', false, true);
+    addGlbBatch(REQUIRED_ASSETS.nature.desert_cactus, cactusGlbMats, 'env-cactus-glb', false, false);
 
     const makeCrossCard = (prefix: string, width: number, height: number): Mesh => {
       const p1 = MeshBuilder.CreatePlane(`${prefix}-p1`, { width, height }, this.scene);
@@ -303,11 +303,8 @@ export class EnvironmentRenderer {
       this.createCutoutBatch('flower-red', () => makeCrossCard('flr', 0.48, 0.44), flowerTex, new Color3(0.96, 0.30, 0.34), flowerRed, { swayAmp: 0.24, swayFreq: 2.7, baseY: -0.22, maxDist: 56 });
     }
 
-    // Dappled soft shadows beneath pines & oaks (1 draw call total)
+    // Dappled soft contact shadows beneath pines & oaks (1 draw call total)
     this.createShadowBatch(treeShadows);
-
-    // ── High-Altitude Drifting Clouds ─────────────────────────────────
-    this.buildClouds(w, h);
   }
 
   private loadFoliageTex(url: string): Texture {
@@ -328,7 +325,7 @@ export class EnvironmentRenderer {
     mat.diffuseColor = new Color3(0.06, 0.10, 0.06);
     mat.specularColor = Color3.Black();
     mat.disableLighting = true;
-    mat.alpha = 0.26;
+    mat.alpha = 0.24;
     mat.fogEnabled = false;
     attachFogOfWarPlugin(mat, this.fowTexture, this.map.width, this.map.height);
     if (!this.fowTexture) mat.freeze();
@@ -341,39 +338,12 @@ export class EnvironmentRenderer {
     this.meshes.push(disc);
   }
 
-  private buildClouds(w: number, h: number): void {
-    const cloudMat = new StandardMaterial('sky-cloud-mat', this.scene);
-    cloudMat.diffuseColor = new Color3(0.96, 0.97, 1.0);
-    cloudMat.emissiveColor = new Color3(0.65, 0.68, 0.72);
-    cloudMat.specularColor = Color3.Black();
-    cloudMat.maxSimultaneousLights = 1;
-    cloudMat.fogEnabled = false;
-    cloudMat.freeze();
-
-    for (let i = 0; i < 6; i++) {
-      const c = MeshBuilder.CreateSphere(`cloud-${i}`, { diameterX: 6 + (i % 3) * 2.5, diameterY: 1.4, diameterZ: 4 + (i % 3) * 1.8, segments: 4 }, this.scene);
-      c.position.set(hash2(i, 1, 99) * w, 34 + (i % 3) * 2.5, hash2(i, 2, 99) * h);
-      c.material = cloudMat;
-      c.isPickable = false;
-      this.clouds.push({ mesh: c, speed: 0.45 + (i % 3) * 0.2 });
-      this.meshes.push(c);
-    }
-  }
-
   update(dt: number): void {
     this.elapsed += dt;
     const camPos = this.scene.activeCamera?.position;
     for (const mat of this.windMats) {
       mat.setFloat('uTime', this.elapsed);
       if (camPos) mat.setVector3('uCameraPos', camPos);
-    }
-
-    const w = this.map.width;
-    for (const c of this.clouds) {
-      c.mesh.position.x += c.speed * dt;
-      if (c.mesh.position.x > w + 16) {
-        c.mesh.position.x = -16;
-      }
     }
 
     // Gentle living breeze sway on Anno-1800 GLB leaf, needle & reed canopies
@@ -444,7 +414,6 @@ export class EnvironmentRenderer {
     this.windMats = [];
     this.namedWindMats.clear();
     this.textures = [];
-    this.clouds = [];
     this.glbCanopyMeshes = [];
   }
 }

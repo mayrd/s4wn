@@ -155,7 +155,7 @@ export class GlbAssetCache {
   constructor(private scene: Scene) {}
 
   /** Preload only the specified nations (including architectural variations) + shared 3D resource, nature & specialist GLBs. */
-  async preloadNations(nations: PlayableNation[]): Promise<void> {
+  async preloadNations(nations: PlayableNation[], includeCityProps = true): Promise<void> {
     const urls = new Set<string>();
     for (const nation of nations) {
       const pack = REQUIRED_ASSETS.models[nation];
@@ -174,6 +174,14 @@ export class GlbAssetCache {
     }
     for (const u of Object.values(REQUIRED_ASSETS.specialists)) {
       urls.add(u);
+    }
+    for (const u of Object.values(REQUIRED_ASSETS.ships)) {
+      urls.add(u);
+    }
+    if (includeCityProps) {
+      for (const u of Object.values(REQUIRED_ASSETS.props)) {
+        urls.add(u);
+      }
     }
 
     await Promise.all(

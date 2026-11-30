@@ -40,6 +40,8 @@ import {
   NatureCatalogEntry,
   SPECIALIST_MODEL_CATALOG,
   SpecialistCatalogEntry,
+  SHIP_AND_PROP_CATALOG,
+  ShipOrPropCatalogEntry,
   ALL_NATIONS,
   NATION_META,
   PlayableNation,
@@ -64,7 +66,7 @@ interface ModelStats {
 type ExplorerFilter = 'all' | PlayableNation | 'resources' | 'world';
 
 type ExplorerItem =
-  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry }
+  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry | ShipOrPropCatalogEntry }
   | { kind: 'procedural'; id: string; label: string; subtitle: string; filterGroup: 'world'; entry: ProceduralModelEntry };
 
 const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
@@ -100,6 +102,15 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
     id: entry.id,
     label: entry.label,
     subtitle: 'nature · .glb',
+    filterGroup: 'world',
+    url: entry.url,
+    entry,
+  })),
+  ...SHIP_AND_PROP_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'glb',
+    id: entry.id,
+    label: entry.label,
+    subtitle: entry.category === 'ship' ? 'ship · .glb' : 'city prop · .glb',
     filterGroup: 'world',
     url: entry.url,
     entry,

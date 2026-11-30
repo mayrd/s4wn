@@ -103,6 +103,13 @@ const EXTRA_ITEM_TRANSLATIONS: Record<string, ExplorerTranslationsMap> = {
   'wildlife-butterfly': { en: 'Meadow Butterfly', de: 'Wiesenschmetterling', fr: 'Papillon des prés', es: 'Mariposa de pradera' },
   'wildlife-firefly': { en: 'Glowing Firefly', de: 'Glühwürmchen', fr: 'Luciole lumineuse', es: 'Luciérnaga brillante' },
   'wildlife-fish': { en: 'Silver Lake Fish', de: 'Silberfisch (See)', fr: 'Poisson argenté', es: 'Pez plateado de lago' },
+  'ship-cargo_ship': { en: 'Merchant Cargo Caravel', de: 'Handels-Frachtkaravelle', fr: 'Caravelle marchande', es: 'Carabela mercante' },
+  'ship-warship': { en: 'Twin-Masted War Galleon', de: 'Zweimast-Kriegsgaleone', fr: 'Galion de guerre', es: 'Galeón de guerra' },
+  'ship-ferry_ship': { en: 'Troop Transport Ferry', de: 'Truppentransport-Fähre', fr: 'Ferry de transport', es: 'Barco de transporte' },
+  'city-market_stall': { en: 'Medieval Market Stall', de: 'Mittelalterlicher Marktstand', fr: 'Étal de marché médiéval', es: 'Puesto de mercado medieval' },
+  'city-barrel_cart': { en: 'Oak Barrel Handcart', de: 'Eichenfass-Handkarren', fr: 'Charrette à tonneaux', es: 'Carro de barriles de roble' },
+  'city-street_lantern': { en: 'Cobblestone Street Lantern', de: 'Straßenlaterne', fr: 'Lanterne de rue', es: 'Farol callejero' },
+  'city-timber_fence': { en: 'Timber Fence & Planter', de: 'Holzzaun & Blumenkasten', fr: 'Clôture en bois et jardinière', es: 'Valla de madera y jardinera' },
 };
 
 const VARIANT_SUFFIX: Record<Locale, string> = {
