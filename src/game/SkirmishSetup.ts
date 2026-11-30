@@ -18,6 +18,11 @@ import {
   applyCustomMapToGameMap,
 } from './ScenarioPresets';
 import { DifficultyLevel } from './EnemyAI';
+import {
+  VictoryConditionId,
+  applySeededMapVariation,
+  evaluateVictoryCondition,
+} from './VictoryConditions';
 
 export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
@@ -32,6 +37,8 @@ export interface SkirmishConfig {
   scenario?: ScenarioId;
   customMap?: CustomMapPayload;
   difficulty?: DifficultyLevel;
+  seed?: number;
+  victoryMode?: VictoryConditionId;
 }
 
 const DEFAULT_CONFIG: SkirmishConfig = {
@@ -88,6 +95,9 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     carveSkirmishGeography(map);
     if (config.scenario) {
       applyScenarioGeography(map, config.scenario);
+    }
+    if (typeof config.seed === 'number' && Number.isFinite(config.seed)) {
+      applySeededMapVariation(map, config.seed);
     }
   }
 
@@ -358,26 +368,10 @@ export function recruitPlayerUnit(
   return { ok: true, unitId: unit.id };
 }
 
-/** Evaluate victory / defeat for Milestone 1 skirmish. */
-export function checkMatchOutcome(loop: GameLoop): MatchOutcome {
-  const playerCastles = loop.economy.buildings.filter(
-    b => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle && b.hp > 0,
-  );
-  if (playerCastles.length === 0) return 'defeat';
-
-  const enemySoldiers = loop.unitManager.getAliveUnits().filter(
-    u => u.ownerId === ENEMY_ID && u.canFight(),
-  );
-  const enemyMilitaryBuildings = loop.economy.buildings.filter(
-    b =>
-      b.ownerId === ENEMY_ID &&
-      (b.kind === BuildingType.Castle || b.kind === BuildingType.GuardTower) &&
-      b.hp > 0,
-  );
-
-  // Victory when all enemy defenders are defeated or all enemy military buildings are destroyed
-  if (enemySoldiers.length === 0 || enemyMilitaryBuildings.length === 0) {
-    return 'victory';
-  }
-  return 'playing';
+/** Evaluate victory / defeat for skirmish under the selected Victory Condition. */
+export function checkMatchOutcome(
+  loop: GameLoop,
+  victoryMode: VictoryConditionId = 'domination',
+): MatchOutcome {
+  return evaluateVictoryCondition(victoryMode, loop).outcome;
 }

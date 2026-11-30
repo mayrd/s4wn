@@ -4,6 +4,7 @@ import { REQUIRED_ASSETS, HUMAN_NATIONS, NATION_META, PlayableNation } from '../
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
 import { SCENARIO_PRESETS, ScenarioId } from '../game/ScenarioPresets';
 import { DifficultyLevel } from '../game/EnemyAI';
+import { VictoryConditionId } from '../game/VictoryConditions';
 import {
   CAMPAIGN_MISSIONS,
   isMissionUnlocked,
@@ -28,6 +29,8 @@ const MAP_SIZES: Array<[MapSizeOption, string]> = [
   [100, '100×100'],
 ];
 
+const VICTORY_MODES: VictoryConditionId[] = ['domination', 'economic', 'monument', 'diplomatic'];
+
 export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const { locale, setLocale, t } = useTranslation();
   const [nation, setNation] = useState<PlayableNation>('romans');
@@ -35,6 +38,8 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [theme, setTheme] = useState<ThemeId>('spring');
   const [scenario, setScenario] = useState<ScenarioId>('standard');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('normal');
+  const [victoryMode, setVictoryMode] = useState<VictoryConditionId>('domination');
+  const [mapSeedInput, setMapSeedInput] = useState<string>('');
   const [showCampaign, setShowCampaign] = useState(false);
   const [showMp, setShowMp] = useState(false);
   const [mpUrl, setMpUrl] = useState(
@@ -179,10 +184,68 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           </div>
         </div>
 
+        <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.72rem', color: '#c2b294', minWidth: '58px' }}>{t('menu.victoryMode')}:</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px', flex: 1 }}>
+            {VICTORY_MODES.map((vm) => (
+              <button
+                key={vm}
+                class={`btn btn-sm ${victoryMode === vm ? 'btn-active' : ''}`}
+                data-testid={`victory-${vm}`}
+                style={{ fontSize: '0.68rem', padding: '3px 5px' }}
+                onClick={() => setVictoryMode(vm)}
+              >
+                {t(`menu.victory.${vm}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.72rem', color: '#c2b294', minWidth: '58px' }}>{t('menu.mapSeed')}:</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            data-testid="input-map-seed"
+            value={mapSeedInput}
+            placeholder={t('menu.mapSeedPlaceholder')}
+            onInput={(e) => setMapSeedInput((e.target as HTMLInputElement).value.replace(/[^0-9]/g, '').slice(0, 9))}
+            style={{
+              flex: 1,
+              background: 'rgba(20, 16, 12, 0.85)',
+              color: '#f2e6cf',
+              border: '1px solid rgba(212, 169, 92, 0.45)',
+              borderRadius: '4px',
+              padding: '4px 6px',
+              fontSize: '0.74rem',
+            }}
+          />
+          <button
+            type="button"
+            class="btn btn-sm"
+            data-testid="btn-random-seed"
+            title={t('menu.randomSeed')}
+            onClick={() => setMapSeedInput(String(Math.floor(100000 + Math.random() * 899999)))}
+          >
+            🎲
+          </button>
+        </div>
+
         <button
           class="btn btn-primary"
           data-testid="btn-new-skirmish"
-          onClick={() => commands.startNewSkirmish(nation, mapSize, theme, scenario, difficulty)}
+          onClick={() => {
+            const parsedSeed = mapSeedInput.trim() !== '' ? Number.parseInt(mapSeedInput.trim(), 10) : undefined;
+            commands.startNewSkirmish(
+              nation,
+              mapSize,
+              theme,
+              scenario,
+              difficulty,
+              victoryMode,
+              Number.isFinite(parsedSeed) ? parsedSeed : undefined,
+            );
+          }}
         >
           {t('menu.startSkirmish', { nation: meta.label })}
         </button>
