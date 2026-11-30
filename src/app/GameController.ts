@@ -297,6 +297,7 @@ export class GameController {
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
     this.resourceRenderer = new ResourceRenderer(this.scene, map, this.glbCache);
     this.roadRenderer = new RoadRenderer(this.scene, map, fowTex);
+    this.roadRenderer.setLowQuality(isLowTier);
     this.roadRenderer.build(this.gameLoop.roadNetwork);
     this.shipRenderer = new ShipRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
     this.cityLifeRenderer = new CityLifeRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
@@ -308,8 +309,8 @@ export class GameController {
     // Apply selected seasonal / atmospheric theme across sky, IBL, lights, terrain, roads, water & foliage
     this.applyTheme(this.themeId);
 
-    // Preload the 2 active nations', 19 shared 3D resources, 11 sculpted nature, 3 ship & 4 city prop .glb prefabs
-    void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
+    // Preload the 2 active nations', 19 shared 3D resources, 11 sculpted nature, 3 ship & (on GPU) 4 city prop .glb prefabs
+    void this.glbCache.preloadNations([nation, getOpposingNation(nation)], !isLowTier).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
@@ -1029,8 +1030,13 @@ export class GameController {
     this.envRenderer.setLowQuality(isLow);
     this.envRenderer.rebuild();
     this.envRenderer.applyTheme(theme);
+    this.roadRenderer.setLowQuality(isLow);
     this.cityLifeRenderer.setLowQuality(isLow);
-    if (!isLow) this.cityLifeRenderer.invalidate();
+    if (!isLow) {
+      void this.glbCache.preloadNations([], true).then(() => {
+        if (!this.disposed) this.cityLifeRenderer.invalidate();
+      });
+    }
     this.weatherRenderer.setEnabled(!isLow);
     this.setStatus(`Graphics: ${QUALITY_PRESETS[next].label}`);
     this.pushSnapshot();

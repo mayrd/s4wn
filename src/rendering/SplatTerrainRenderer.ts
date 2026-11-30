@@ -30,6 +30,75 @@ import { VisualTheme } from '../game/VisualThemes';
 import { REQUIRED_ASSETS } from './AssetRegistry';
 import { versionedAssetUrl } from '../app/AssetManifest';
 
+const LOW_VERTEX_SHADER = `
+precision mediump float;
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec2 uv;
+
+uniform mat4 worldViewProjection;
+uniform mat4 world;
+
+varying vec2 vUV;
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+
+void main() {
+  vUV = uv;
+  vec4 wp = world * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vNormal = normalize((world * vec4(normal, 0.0)).xyz);
+  gl_Position = worldViewProjection * vec4(position, 1.0);
+}
+`;
+
+const LOW_FRAGMENT_SHADER = `
+precision mediump float;
+
+varying vec2 vUV;
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+
+uniform sampler2D splatA;
+uniform sampler2D splatB;
+uniform sampler2D texGrass;
+uniform sampler2D texForest;
+uniform sampler2D texDesert;
+uniform sampler2D texMountain;
+uniform sampler2D texSnow;
+uniform sampler2D texWater;
+uniform sampler2D texSwamp;
+
+uniform vec3 sunDir;
+uniform float tileRepeat;
+uniform vec3 uThemeTint;
+
+void main() {
+  vec4 wA = texture2D(splatA, vUV);
+  vec4 wB = texture2D(splatB, vUV);
+  float sum = max(wA.r + wA.g + wA.b + wA.a + wB.r + wB.g + wB.b, 0.001);
+  vec2 uvFine = vWorldPos.xz * tileRepeat;
+
+  vec3 col = vec3(0.0);
+  if (wA.r > 0.01) col += texture2D(texGrass, uvFine).rgb * wA.r;
+  if (wA.g > 0.01) col += texture2D(texForest, uvFine).rgb * wA.g;
+  if (wA.b > 0.01) col += texture2D(texDesert, uvFine).rgb * wA.b;
+  if (wA.a > 0.01) col += texture2D(texMountain, uvFine).rgb * wA.a;
+  if (wB.r > 0.01) col += texture2D(texSnow, uvFine).rgb * wB.r;
+  if (wB.g > 0.01) col += texture2D(texWater, uvFine).rgb * wB.g;
+  if (wB.b > 0.01) col += texture2D(texSwamp, uvFine).rgb * wB.b;
+  col /= sum;
+
+  if (wB.a > 0.02) {
+    col = mix(col, vec3(0.14, 0.09, 0.20), clamp(wB.a * 0.9, 0.0, 0.9));
+  }
+
+  float ndl = max(dot(normalize(vNormal), normalize(sunDir)), 0.0);
+  float light = 0.50 + 0.54 * ndl;
+  gl_FragColor = vec4(col * uThemeTint * light, 1.0);
+}
+`;
+
 const VERTEX_SHADER = `
 precision highp float;
 attribute vec3 position;
@@ -326,7 +395,7 @@ export class SplatTerrainRenderer {
     this.shadowTex = shadowTex;
     this.shadowMapSize = mapSize;
     this.shadowFloat = isFloat;
-    if (!this.material) return;
+    if (!this.material || this.lowQuality) return;
     if (shadowTex) {
       this.material.setTexture('uShadowMap', shadowTex);
       this.material.setFloat('uHasShadow', 1.0);
@@ -339,14 +408,16 @@ export class SplatTerrainRenderer {
 
   /** Sync directional shadow projection matrix & depth bounds each frame. */
   updateShadowMatrix(mat: Matrix | null, depthValues: { x: number; y: number }): void {
-    if (!this.material || !mat || !this.shadowTex) return;
+    if (!this.material || this.lowQuality || !mat || !this.shadowTex) return;
     this.material.setMatrix('uShadowMatrix', mat);
     this.material.setVector2('uShadowDepthValues', new Vector2(depthValues.x, depthValues.y));
   }
 
   update(dt: number): void {
     this.elapsed += dt;
-    this.material?.setFloat('uTime', this.elapsed);
+    if (!this.lowQuality) {
+      this.material?.setFloat('uTime', this.elapsed);
+    }
   }
 
   setSubdivision(subdiv: number): void {
@@ -357,13 +428,20 @@ export class SplatTerrainRenderer {
     }
   }
 
-  /** Enable fast single-octave shader mode on SwiftShader / 'low' quality GPUs. */
+  /** Enable lean low-overhead shader mode on SwiftShader / 'low' quality GPUs. */
   setLowQuality(low: boolean): void {
+    const changed = this.lowQuality !== low;
     this.lowQuality = low;
-    this.material?.setFloat('uLowQuality', low ? 1.0 : 0.0);
+    if (changed && this.mesh) {
+      this.rebuild();
+    } else if (!low) {
+      this.material?.setFloat('uLowQuality', 0.0);
+    }
   }
 
   build(): Mesh {
+    Effect.ShadersStore['s4wnTerrainLowVertexShader'] = LOW_VERTEX_SHADER;
+    Effect.ShadersStore['s4wnTerrainLowFragmentShader'] = LOW_FRAGMENT_SHADER;
     Effect.ShadersStore['s4wnTerrainVertexShader'] = VERTEX_SHADER;
     Effect.ShadersStore['s4wnTerrainFragmentShader'] = FRAGMENT_SHADER;
 
@@ -408,35 +486,46 @@ export class SplatTerrainRenderer {
     vd.normals = normals;
     vd.applyToMesh(mesh);
 
+    const shaderName = this.lowQuality ? 's4wnTerrainLow' : 's4wnTerrain';
     const mat = new ShaderMaterial(
       'terrainSplatMat',
       this.scene,
-      { vertex: 's4wnTerrain', fragment: 's4wnTerrain' },
-      {
-        attributes: ['position', 'normal', 'uv'],
-        uniforms: [
-          'world',
-          'worldViewProjection',
-          'uShadowMatrix',
-          'sunDir',
-          'tileRepeat',
-          'uThemeTint',
-          'uGritTint',
-          'uCliffTint',
-          'uLowQuality',
-          'uTime',
-          'uHasShadow',
-          'uShadowFloat',
-          'uShadowMapSize',
-          'uShadowDepthValues',
-        ],
-        samplers: [
-          'splatA', 'splatB',
-          'texGrass', 'texForest', 'texDesert', 'texMountain',
-          'texSnow', 'texWater', 'texSwamp', 'texDetailNormal',
-          'uShadowMap',
-        ],
-      },
+      { vertex: shaderName, fragment: shaderName },
+      this.lowQuality
+        ? {
+            attributes: ['position', 'normal', 'uv'],
+            uniforms: ['world', 'worldViewProjection', 'sunDir', 'tileRepeat', 'uThemeTint'],
+            samplers: [
+              'splatA', 'splatB',
+              'texGrass', 'texForest', 'texDesert', 'texMountain',
+              'texSnow', 'texWater', 'texSwamp',
+            ],
+          }
+        : {
+            attributes: ['position', 'normal', 'uv'],
+            uniforms: [
+              'world',
+              'worldViewProjection',
+              'uShadowMatrix',
+              'sunDir',
+              'tileRepeat',
+              'uThemeTint',
+              'uGritTint',
+              'uCliffTint',
+              'uLowQuality',
+              'uTime',
+              'uHasShadow',
+              'uShadowFloat',
+              'uShadowMapSize',
+              'uShadowDepthValues',
+            ],
+            samplers: [
+              'splatA', 'splatB',
+              'texGrass', 'texForest', 'texDesert', 'texMountain',
+              'texSnow', 'texWater', 'texSwamp', 'texDetailNormal',
+              'uShadowMap',
+            ],
+          },
     );
 
     const [splatA, splatB] = this.createSplatTextures();
@@ -448,7 +537,7 @@ export class SplatTerrainRenderer {
       const tex = new Texture(versionedAssetUrl(url), this.scene);
       tex.wrapU = Texture.WRAP_ADDRESSMODE;
       tex.wrapV = Texture.WRAP_ADDRESSMODE;
-      tex.anisotropicFilteringLevel = 4;
+      tex.anisotropicFilteringLevel = this.lowQuality ? 1 : 4;
       this.textures.push(tex);
       return tex;
     };
@@ -460,20 +549,22 @@ export class SplatTerrainRenderer {
     mat.setTexture('texSnow', loadTiled(REQUIRED_ASSETS.terrain.snow));
     mat.setTexture('texWater', loadTiled(REQUIRED_ASSETS.terrain.water));
     mat.setTexture('texSwamp', loadTiled(REQUIRED_ASSETS.terrain.swamp));
-    mat.setTexture('texDetailNormal', loadTiled(REQUIRED_ASSETS.terrain.detailNormal));
-    mat.setTexture('uShadowMap', this.shadowTex ?? splatA);
-    mat.setMatrix('uShadowMatrix', Matrix.Identity());
-    mat.setFloat('uHasShadow', this.shadowTex ? 1.0 : 0.0);
-    mat.setFloat('uShadowFloat', this.shadowFloat ? 1.0 : 0.0);
-    mat.setFloat('uShadowMapSize', Math.max(256, this.shadowMapSize));
-    mat.setVector2('uShadowDepthValues', new Vector2(-4, 116));
     mat.setVector3('sunDir', new Vector3(0.45, 0.85, 0.35));
     mat.setFloat('tileRepeat', 0.38);
     mat.setVector3('uThemeTint', new Vector3(1, 1, 1));
-    mat.setVector3('uGritTint', new Vector3(0.66, 0.58, 0.45));
-    mat.setVector3('uCliffTint', new Vector3(0.96, 0.93, 0.86));
-    mat.setFloat('uLowQuality', this.lowQuality ? 1.0 : 0.0);
-    mat.setFloat('uTime', this.elapsed);
+    if (!this.lowQuality) {
+      mat.setTexture('texDetailNormal', loadTiled(REQUIRED_ASSETS.terrain.detailNormal));
+      mat.setTexture('uShadowMap', this.shadowTex ?? splatA);
+      mat.setMatrix('uShadowMatrix', Matrix.Identity());
+      mat.setFloat('uHasShadow', this.shadowTex ? 1.0 : 0.0);
+      mat.setFloat('uShadowFloat', this.shadowFloat ? 1.0 : 0.0);
+      mat.setFloat('uShadowMapSize', Math.max(256, this.shadowMapSize));
+      mat.setVector2('uShadowDepthValues', new Vector2(-4, 116));
+      mat.setVector3('uGritTint', new Vector3(0.66, 0.58, 0.45));
+      mat.setVector3('uCliffTint', new Vector3(0.96, 0.93, 0.86));
+      mat.setFloat('uLowQuality', 0.0);
+      mat.setFloat('uTime', this.elapsed);
+    }
     mat.backFaceCulling = false;
 
     mesh.material = mat;
@@ -501,8 +592,10 @@ export class SplatTerrainRenderer {
   /** Apply full VisualTheme terrain material parameters (base tint + mid-slope grit + cliff rock). */
   applyTheme(theme: VisualTheme): void {
     this.applyThemeTint(theme.terrainTint);
-    this.material?.setVector3('uGritTint', new Vector3(theme.gritTint[0], theme.gritTint[1], theme.gritTint[2]));
-    this.material?.setVector3('uCliffTint', new Vector3(theme.cliffTint[0], theme.cliffTint[1], theme.cliffTint[2]));
+    if (!this.lowQuality) {
+      this.material?.setVector3('uGritTint', new Vector3(theme.gritTint[0], theme.gritTint[1], theme.gritTint[2]));
+      this.material?.setVector3('uCliffTint', new Vector3(theme.cliffTint[0], theme.cliffTint[1], theme.cliffTint[2]));
+    }
   }
 
   private splatBData: Uint8Array | null = null;

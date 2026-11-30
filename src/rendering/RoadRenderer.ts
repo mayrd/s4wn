@@ -123,6 +123,7 @@ export class RoadRenderer {
   private detailNormal: Texture | null = null;
   private material: ShaderMaterial | null = null;
   private buffer: Uint8Array;
+  private lowQuality = false;
 
   constructor(
     private scene: Scene,
@@ -130,6 +131,13 @@ export class RoadRenderer {
     private fowTexture?: RawTexture | null,
   ) {
     this.buffer = new Uint8Array(map.width * map.height * 4);
+  }
+
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
+    if (low && this.mesh) {
+      this.mesh.setEnabled(false);
+    }
   }
 
   build(roads: RoadNetwork): void {
@@ -247,7 +255,7 @@ export class RoadRenderer {
       for (let x = 0; x < w; x++) {
         const idx = (z * w + x) * 4;
         const stone = roads.hasStoneRoad(x, z);
-        const dirt = roads.getWear(x, z);
+        const dirt = this.lowQuality ? 0 : roads.getWear(x, z);
         if (stone || dirt > 0.04) hasAny = true;
 
         this.buffer[idx] = Math.round(Math.min(1, dirt) * 255);
