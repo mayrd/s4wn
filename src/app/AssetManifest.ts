@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'detailed-v8';
+export const ASSET_VERSION = 'detailed-v9';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -104,6 +104,8 @@ export const REQUIRED_ASSETS = {
     swamp: '/terrain/terrain_swamp.png',
     detailNormal: '/terrain/terrain_detail_normal.png',
     buildingApron: '/textures/terrain_apron.png',
+    roadCobble: '/textures/road_cobble.png',
+    roadDirt: '/textures/road_dirt.png',
   },
   foliage: {
     grassTuft: '/textures/foliage/grass_tuft.png',
@@ -304,7 +306,35 @@ export const REQUIRED_ASSETS = {
     thief: '/models/specialists/thief.glb',
     gardener: '/models/specialists/gardener.glb',
   },
+  ships: {
+    cargo_ship: '/models/ships/cargo_ship.glb',
+    warship: '/models/ships/warship.glb',
+    ferry_ship: '/models/ships/ferry_ship.glb',
+  },
+  props: {
+    market_stall: '/models/props/market_stall.glb',
+    barrel_cart: '/models/props/barrel_cart.glb',
+    street_lantern: '/models/props/street_lantern.glb',
+    timber_fence: '/models/props/timber_fence.glb',
+  },
 } as const;
+
+export interface ShipOrPropCatalogEntry {
+  id: string;
+  category: 'ship' | 'city_prop';
+  label: string;
+  url: string;
+}
+
+export const SHIP_AND_PROP_CATALOG: ShipOrPropCatalogEntry[] = [
+  { id: 'ship-cargo_ship', category: 'ship', label: 'Merchant Cargo Caravel (.glb)', url: REQUIRED_ASSETS.ships.cargo_ship },
+  { id: 'ship-warship', category: 'ship', label: 'Twin-Masted War Galleon (.glb)', url: REQUIRED_ASSETS.ships.warship },
+  { id: 'ship-ferry_ship', category: 'ship', label: 'Troop Transport Ferry (.glb)', url: REQUIRED_ASSETS.ships.ferry_ship },
+  { id: 'city-market_stall', category: 'city_prop', label: 'Medieval Market Stall (.glb)', url: REQUIRED_ASSETS.props.market_stall },
+  { id: 'city-barrel_cart', category: 'city_prop', label: 'Oak Barrel Handcart (.glb)', url: REQUIRED_ASSETS.props.barrel_cart },
+  { id: 'city-street_lantern', category: 'city_prop', label: 'Cobblestone Street Lantern (.glb)', url: REQUIRED_ASSETS.props.street_lantern },
+  { id: 'city-timber_fence', category: 'city_prop', label: 'Timber Fence & Planter (.glb)', url: REQUIRED_ASSETS.props.timber_fence },
+];
 
 export interface SpecialistCatalogEntry {
   id: string;

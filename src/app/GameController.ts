@@ -50,6 +50,8 @@ import { ShipRenderer } from '../rendering/ShipRenderer';
 import { WildlifeRenderer } from '../rendering/WildlifeRenderer';
 import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
 import { WeatherRenderer } from '../rendering/WeatherRenderer';
+import { AtmosphereRenderer } from '../rendering/AtmosphereRenderer';
+import { CityLifeRenderer } from '../rendering/CityLifeRenderer';
 import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
@@ -80,6 +82,7 @@ export class GameController {
   private hemiLight: HemisphericLight;
   private sunLight: DirectionalLight;
   private gameLoop: GameLoop;
+  private atmosphereRenderer: AtmosphereRenderer;
   private terrainRenderer: SplatTerrainRenderer;
   private waterRenderer: WaterRenderer;
   private fogRenderer: FogOfWarRenderer;
@@ -89,6 +92,7 @@ export class GameController {
   private scenicRenderer: ScenicPropsRenderer;
   private roadRenderer: RoadRenderer;
   private shipRenderer: ShipRenderer;
+  private cityLifeRenderer: CityLifeRenderer;
   private postFx: PostFxManager;
   private glbCache: GlbAssetCache;
   private buildingRenderer: BuildingRenderer;
@@ -230,30 +234,6 @@ export class GameController {
       this.lastProdCount.set(b.index, b.productionCounter);
     }
 
-    // Build all world renderers
-    this.terrainRenderer = new SplatTerrainRenderer(this.scene, map);
-    this.terrainRenderer.build();
-
-    this.fogRenderer = new FogOfWarRenderer(this.scene, map);
-    this.fogRenderer.build();
-    const fowTex = this.fogRenderer.getTexture();
-
-    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height, map, fowTex);
-
-    this.territoryRenderer = new TerritoryRenderer(this.scene, map);
-    this.territoryRenderer.build();
-
-    this.glbCache = new GlbAssetCache(this.scene);
-
-    this.envRenderer = new EnvironmentRenderer(this.scene, map, this.glbCache, fowTex);
-    this.envRenderer.build();
-
-    this.wildlifeRenderer = new WildlifeRenderer(this.scene, map, fowTex);
-    this.wildlifeRenderer.build();
-
-    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map, this.glbCache, fowTex);
-    this.scenicRenderer.build();
-
     // Center camera on Player 1 Castle
     const pCastle = this.gameLoop.economy.buildings.find(b => b.ownerId === PLAYER_ID);
     const startX = pCastle ? pCastle.x : Math.floor(map.width * 0.28);
@@ -262,39 +242,75 @@ export class GameController {
     this.startCamZ = startZ;
     this.cameraController = new CameraController(this.scene, canvas, map, startX, startZ);
 
-    // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA) & Cascaded Shadow Maps
+    // GPU-tiered Post-FX (ACES Filmic + Bloom + FXAA + SSAO2 + Soft Directional Shadows)
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
     const isLowTier = this.postFx.getTier() === 'low';
-    this.envRenderer.setLowQuality(isLowTier);
+    const registerShadowCaster = (mesh: Parameters<PostFxManager['registerShadowCaster']>[0]) =>
+      this.postFx.registerShadowCaster(mesh);
+
+    // Atmospheric Rayleigh/Mie sky dome + procedural PBR sky IBL cubemap
+    this.atmosphereRenderer = new AtmosphereRenderer(this.scene);
+    this.atmosphereRenderer.setLowQuality(isLowTier);
+    this.atmosphereRenderer.build();
+
+    // Build all world renderers
+    this.terrainRenderer = new SplatTerrainRenderer(this.scene, map, isLowTier ? 1 : 2);
     this.terrainRenderer.setLowQuality(isLowTier);
+    this.terrainRenderer.build();
+    this.terrainRenderer.setShadowSource(
+      this.postFx.getShadowMap(),
+      this.postFx.getShadowMapSize(),
+      this.postFx.isShadowFloat(),
+    );
+
+    this.fogRenderer = new FogOfWarRenderer(this.scene, map);
+    this.fogRenderer.build();
+    const fowTex = this.fogRenderer.getTexture();
+
+    this.waterRenderer = new WaterRenderer(this.scene, map.width, map.height, map, fowTex);
     this.waterRenderer.setLowQuality(isLowTier);
     this.waterRenderer.build();
-    if (!isLowTier) {
-      this.terrainRenderer.setSubdivision(2);
-    }
 
-    // Apply selected seasonal / atmospheric theme across sky, lights, terrain, water & foliage
-    this.applyTheme(this.themeId);
+    this.territoryRenderer = new TerritoryRenderer(this.scene, map);
+    this.territoryRenderer.build();
+
+    this.glbCache = new GlbAssetCache(this.scene);
+
+    this.envRenderer = new EnvironmentRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
+    this.envRenderer.setLowQuality(isLowTier);
+    this.envRenderer.build();
+
+    this.wildlifeRenderer = new WildlifeRenderer(this.scene, map, fowTex);
+    this.wildlifeRenderer.build();
+
+    this.scenicRenderer = new ScenicPropsRenderer(this.scene, map, this.glbCache, fowTex);
+    this.scenicRenderer.build();
 
     this.buildingRenderer = new BuildingRenderer(
       this.scene,
       map,
       this.glbCache,
       nation,
-      (mesh) => this.postFx.registerShadowCaster(mesh),
+      registerShadowCaster,
     );
     this.unitRenderer = new UnitRenderer(this.scene, map, this.glbCache, nation);
     this.effectsRenderer = new EffectsRenderer(this.scene, map);
     this.resourceRenderer = new ResourceRenderer(this.scene, map, this.glbCache);
-    this.roadRenderer = new RoadRenderer(this.scene, map);
+    this.roadRenderer = new RoadRenderer(this.scene, map, fowTex);
+    this.roadRenderer.setLowQuality(isLowTier);
     this.roadRenderer.build(this.gameLoop.roadNetwork);
-    this.shipRenderer = new ShipRenderer(this.scene, map);
+    this.shipRenderer = new ShipRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
+    this.cityLifeRenderer = new CityLifeRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
+    this.cityLifeRenderer.setLowQuality(isLowTier);
     this.weatherRenderer = new WeatherRenderer(this.scene, map.width, map.height);
-    this.weatherRenderer.setEnabled(this.postFx.getTier() !== 'low');
+    this.weatherRenderer.setEnabled(!isLowTier);
     this.weatherRenderer.applyTheme(this.themeId);
 
-    // Preload the 2 active nations', 19 shared 3D resources, and 11 sculpted nature .glb prefabs asynchronously
-    void this.glbCache.preloadNations([nation, getOpposingNation(nation)]).then(() => {
+    // Apply selected seasonal / atmospheric theme across sky, IBL, lights, terrain, roads, water & foliage
+    this.applyTheme(this.themeId);
+
+    // Preload the 2 active nations', 19 shared 3D resources, 11 sculpted nature, 3 ship & (on GPU) 4 city prop .glb prefabs
+    void this.glbCache.preloadNations([nation, getOpposingNation(nation)], !isLowTier).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
       this.unitRenderer.rebuildAll();
@@ -302,6 +318,8 @@ export class GameController {
       this.envRenderer.rebuild();
       this.envRenderer.applyTheme(getVisualTheme(this.themeId));
       this.scenicRenderer.rebuild();
+      this.shipRenderer.rebuildAll();
+      this.cityLifeRenderer.invalidate();
     });
 
     if (this.playbackReplay) {
@@ -528,6 +546,12 @@ export class GameController {
     this.gameLoop.viewCuller.setCenter(camPos.x, camPos.z);
 
     this.gameLoop.update(dt);
+    this.atmosphereRenderer.update(dt);
+    this.postFx.updateShadowFocus(camPos.x, camPos.z);
+    this.terrainRenderer.updateShadowMatrix(
+      this.postFx.getShadowTransformMatrix(),
+      this.postFx.getShadowDepthValues(),
+    );
     this.terrainRenderer.update(dt);
     this.waterRenderer.update(dt);
     this.envRenderer.update(dt);
@@ -650,6 +674,7 @@ export class GameController {
       this.elapsedSec,
       this.gameLoop.navalFleet.getVessels(),
     );
+    this.cityLifeRenderer.sync(this.gameLoop.economy.buildings, this.gameLoop.roadNetwork, dt);
     this.resourceRenderer.sync(this.gameLoop.economy.logistics.getItems());
     this.unitRenderer.sync(
       this.gameLoop.unitManager.units,
@@ -669,6 +694,8 @@ export class GameController {
       this.sunLight.intensity = 0.94 - dusk * 0.42;
       this.hemiLight.intensity = 0.78 - dusk * 0.34;
       this.sunLight.direction.set(-0.45 - dusk * 0.35, -0.85 + dusk * 0.48, -0.35);
+      this.atmosphereRenderer.setDuskAmount(dusk);
+      this.cityLifeRenderer.setDuskAmount(dusk);
     }
 
     this.uiSyncAccum += dt;
@@ -685,6 +712,8 @@ export class GameController {
   toggleDayDusk(): void {
     this.dayDuskCycle = !this.dayDuskCycle;
     if (!this.dayDuskCycle) {
+      this.atmosphereRenderer.setDuskAmount(0);
+      this.cityLifeRenderer.setDuskAmount(0);
       this.applyTheme(this.themeId);
     }
     this.setStatus(this.dayDuskCycle ? '🌅 Day/Dusk cycle enabled' : '☀️ Static daylight restored');
@@ -984,9 +1013,30 @@ export class GameController {
     const next = nextQualityTier(this.postFx.getTier());
     this.postFx.setTier(next);
     const isLow = next === 'low';
+    const theme = getVisualTheme(this.themeId);
+    this.atmosphereRenderer.setLowQuality(isLow);
+    this.atmosphereRenderer.applyTheme(theme);
     this.terrainRenderer.setLowQuality(isLow);
     this.terrainRenderer.setSubdivision(isLow ? 1 : 2);
-    this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
+    this.terrainRenderer.setShadowSource(
+      this.postFx.getShadowMap(),
+      this.postFx.getShadowMapSize(),
+      this.postFx.isShadowFloat(),
+    );
+    this.terrainRenderer.applyTheme(theme);
+    this.waterRenderer.setLowQuality(isLow);
+    this.waterRenderer.rebuild();
+    this.waterRenderer.applyTheme(theme);
+    this.envRenderer.setLowQuality(isLow);
+    this.envRenderer.rebuild();
+    this.envRenderer.applyTheme(theme);
+    this.roadRenderer.setLowQuality(isLow);
+    this.cityLifeRenderer.setLowQuality(isLow);
+    if (!isLow) {
+      void this.glbCache.preloadNations([], true).then(() => {
+        if (!this.disposed) this.cityLifeRenderer.invalidate();
+      });
+    }
     this.weatherRenderer.setEnabled(!isLow);
     this.setStatus(`Graphics: ${QUALITY_PRESETS[next].label}`);
     this.pushSnapshot();
@@ -1002,9 +1052,11 @@ export class GameController {
     this.hemiLight.groundColor = new Color3(...t.hemiGround);
     this.sunLight.diffuse = new Color3(...t.sunColor);
     this.sunLight.intensity = t.sunIntensity;
+    this.atmosphereRenderer.applyTheme(t);
     this.terrainRenderer.applyTheme(t);
     this.waterRenderer.applyTheme(t);
     this.envRenderer.applyTheme(t);
+    this.roadRenderer.applyTheme(t);
   }
 
   setGameSpeed(speed: number): void {
@@ -1715,6 +1767,7 @@ export class GameController {
     this.inputController.dispose();
     this.cameraController.dispose();
     this.postFx.dispose();
+    this.cityLifeRenderer.dispose();
     this.roadRenderer.dispose();
     this.shipRenderer.dispose();
     this.resourceRenderer.dispose();
@@ -1729,6 +1782,7 @@ export class GameController {
     this.territoryRenderer.dispose();
     this.waterRenderer.dispose();
     this.terrainRenderer.dispose();
+    this.atmosphereRenderer.dispose();
     this.scene.dispose();
     this.engine.dispose();
   }

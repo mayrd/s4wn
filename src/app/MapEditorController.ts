@@ -26,6 +26,7 @@ import { SplatTerrainRenderer } from '../rendering/SplatTerrainRenderer';
 import { WaterRenderer } from '../rendering/WaterRenderer';
 import { EnvironmentRenderer } from '../rendering/EnvironmentRenderer';
 import { ScenicPropsRenderer } from '../rendering/ScenicPropsRenderer';
+import { AtmosphereRenderer } from '../rendering/AtmosphereRenderer';
 import { CameraController } from './CameraController';
 import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
@@ -40,6 +41,7 @@ export class MapEditorController {
   private hemiLight: HemisphericLight;
   private sunLight: DirectionalLight;
   private map: GameMap;
+  private atmosphereRenderer!: AtmosphereRenderer;
   private terrainRenderer!: SplatTerrainRenderer;
   private waterRenderer!: WaterRenderer;
   private envRenderer!: EnvironmentRenderer;
@@ -83,8 +85,6 @@ export class MapEditorController {
     this.glbCache = new GlbAssetCache(this.scene);
 
     this.map = this.createFreshMap(initialSize);
-    this.buildWorldRenderers();
-
     this.cameraController = new CameraController(
       this.scene,
       canvas,
@@ -94,9 +94,12 @@ export class MapEditorController {
     );
     this.postFx = new PostFxManager(this.scene, this.cameraController.camera, this.sunLight, this.engine);
     const isLow = this.postFx.getTier() === 'low';
-    this.envRenderer.setLowQuality(isLow);
-    this.terrainRenderer.setLowQuality(isLow);
-    this.waterRenderer.setLowQuality(isLow);
+
+    this.atmosphereRenderer = new AtmosphereRenderer(this.scene);
+    this.atmosphereRenderer.setLowQuality(isLow);
+    this.atmosphereRenderer.build();
+
+    this.buildWorldRenderers();
     this.applyTheme(this.themeId);
 
     // Preload sculpted nature GLBs asynchronously
@@ -116,6 +119,13 @@ export class MapEditorController {
       if (this.disposed) return;
       const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
       this.cameraController.update(dt);
+      const camPos = this.cameraController.getTargetXZ();
+      this.atmosphereRenderer.update(dt);
+      this.postFx.updateShadowFocus(camPos.x, camPos.z);
+      this.terrainRenderer.updateShadowMatrix(
+        this.postFx.getShadowTransformMatrix(),
+        this.postFx.getShadowDepthValues(),
+      );
       this.terrainRenderer.update(dt);
       this.waterRenderer.update(dt);
       this.envRenderer.update(dt);
@@ -140,12 +150,23 @@ export class MapEditorController {
     this.terrainRenderer = new SplatTerrainRenderer(this.scene, this.map, highQuality ? 2 : 1);
     this.terrainRenderer.setLowQuality(!highQuality);
     this.terrainRenderer.build();
+    this.terrainRenderer.setShadowSource(
+      this.postFx.getShadowMap(),
+      this.postFx.getShadowMapSize(),
+      this.postFx.isShadowFloat(),
+    );
 
     this.waterRenderer = new WaterRenderer(this.scene, this.map.width, this.map.height, this.map);
     this.waterRenderer.setLowQuality(!highQuality);
     this.waterRenderer.build();
 
-    this.envRenderer = new EnvironmentRenderer(this.scene, this.map, this.glbCache);
+    this.envRenderer = new EnvironmentRenderer(
+      this.scene,
+      this.map,
+      this.glbCache,
+      null,
+      (mesh) => this.postFx.registerShadowCaster(mesh),
+    );
     this.envRenderer.setLowQuality(!highQuality);
     this.envRenderer.build();
 
@@ -215,6 +236,7 @@ export class MapEditorController {
     this.scene.fogColor = new Color3(theme.fogColor[0], theme.fogColor[1], theme.fogColor[2]);
     this.hemiLight.intensity = theme.hemiIntensity;
     this.sunLight.intensity = theme.sunIntensity;
+    this.atmosphereRenderer.applyTheme(theme);
     this.terrainRenderer.applyTheme(theme);
     this.waterRenderer.applyTheme(theme);
     this.envRenderer.applyTheme(theme);
@@ -305,6 +327,7 @@ export class MapEditorController {
     this.disposed = true;
     window.removeEventListener('resize', this.onResize);
     this.terrainRenderer?.dispose();
+    this.atmosphereRenderer?.dispose();
     this.waterRenderer?.dispose();
     this.envRenderer?.dispose();
     this.scenicRenderer?.dispose();
