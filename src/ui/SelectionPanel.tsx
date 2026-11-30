@@ -450,6 +450,17 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
               </>
             )}
             {isComplete &&
+              (selectedBuilding.kind === BuildingType.Marketplace ||
+                selectedBuilding.kind === BuildingType.LandingDock) && (
+                <button
+                  class="btn btn-sm btn-primary"
+                  data-testid="btn-open-trade"
+                  onClick={() => commands.openTradePanel()}
+                >
+                  ⚖️ {t('sel.openTrade')}
+                </button>
+              )}
+            {isComplete &&
               (selectedBuilding.kind === BuildingType.Shipyard ||
                 selectedBuilding.kind === BuildingType.LandingDock) && (
                 <>

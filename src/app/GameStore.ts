@@ -150,6 +150,24 @@ export interface BuildingOverviewEntry {
   status: BuildingHealthStatus;
 }
 
+export interface ActiveTradeMissionSnapshot {
+  id: number;
+  kind: 'land' | 'sea';
+  exportResource: ResourceType;
+  cargoAmount: number;
+  progress: number;
+  returning: boolean;
+}
+
+export interface TradeSnapshot {
+  hasTradeHub: boolean;
+  marketCount: number;
+  dockCount: number;
+  landPreferredExport: ResourceType | null;
+  seaPreferredExport: ResourceType | null;
+  missions: ActiveTradeMissionSnapshot[];
+}
+
 export interface GameSnapshot {
   screen: ScreenMode;
   nation: PlayableNation;
@@ -163,10 +181,12 @@ export interface GameSnapshot {
   hasSave: boolean;
   pauseMenuOpen: boolean;
   economyPanelOpen: boolean;
+  economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade';
   roadMode: boolean;
   wareFlowVisible: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
   targetQuantities: TargetQuantityRule[];
+  trade: TradeSnapshot;
   alerts: GameAlert[];
   unreadAlertCount: number;
   buildingOverview: BuildingOverviewEntry[];
@@ -227,6 +247,10 @@ export interface GameCommands {
   toggleWareFlow: () => void;
   setDistributionPriority: (resource: ResourceType, building: BuildingType, priority: number) => void;
   setTargetQuantity: (resource: ResourceType, target: number) => void;
+  marketSell: (resource: ResourceType) => void;
+  marketBuy: (resource: ResourceType) => void;
+  setTradePreferredExport: (kind: 'land' | 'sea', resource: ResourceType | null) => void;
+  openTradePanel: () => void;
   markAlertRead: (id: number) => void;
   dismissAlert: (id: number) => void;
   clearAlerts: () => void;
@@ -299,10 +323,19 @@ export class GameStore {
       hasSave,
       pauseMenuOpen: false,
       economyPanelOpen: false,
+      economyInitialTab: 'stockpile',
       roadMode: false,
       wareFlowVisible: false,
       distributionRules: [],
       targetQuantities: [],
+      trade: {
+        hasTradeHub: false,
+        marketCount: 0,
+        dockCount: 0,
+        landPreferredExport: null,
+        seaPreferredExport: null,
+        missions: [],
+      },
       alerts: [],
       unreadAlertCount: 0,
       buildingOverview: [],

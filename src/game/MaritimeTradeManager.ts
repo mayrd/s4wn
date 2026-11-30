@@ -43,6 +43,8 @@ export class MaritimeTradeManager {
   private nextMissionId: number = 1000; // Separate ID range from land trade
   /** Cooldown counters per LandingDock to prevent spam */
   private cooldowns: Map<number, number> = new Map();
+  /** Optional player-configured preferred maritime export resource (null = auto surplus). */
+  private preferredExport: ResourceType | null = null;
   /** Minimum number of ticks between trade missions from the same dock */
   static readonly TRADE_COOLDOWN = 150; // Slower than land trade (100)
   /** Minimum distance between docks to be valid trade partners */
@@ -53,6 +55,14 @@ export class MaritimeTradeManager {
   static readonly GOLD_PER_TRIP = 8; // More valuable than land trade (3)
   /** How many tiles away from a water tile a dock can be for valid placement */
   static readonly MAX_DISTANCE_FROM_WATER = 2;
+
+  setPreferredExport(resource: ResourceType | null): void {
+    this.preferredExport = resource;
+  }
+
+  getPreferredExport(): ResourceType | null {
+    return this.preferredExport;
+  }
 
   /**
    * Find the nearest active LandingDock to the given source that is
@@ -112,7 +122,12 @@ export class MaritimeTradeManager {
     }
     if (exportOptions.length === 0) return false;
 
-    const exportRes = exportOptions[Math.floor(Math.random() * exportOptions.length)];
+    let exportRes: ResourceType;
+    if (this.preferredExport !== null && (availableResources[this.preferredExport] ?? 0) >= 3) {
+      exportRes = this.preferredExport;
+    } else {
+      exportRes = exportOptions[Math.floor(Math.random() * exportOptions.length)];
+    }
     const cargoAmount = Math.min(5, availableResources[exportRes]);
 
     const mission: MaritimeMission = {
@@ -237,6 +252,7 @@ export class MaritimeTradeManager {
       })),
       nextMissionId: this.nextMissionId,
       cooldowns: Object.fromEntries(this.cooldowns),
+      preferredExport: this.preferredExport,
     };
   }
 
@@ -259,5 +275,6 @@ export class MaritimeTradeManager {
     this.cooldowns = new Map(Object.entries(data.cooldowns || {}).map(
       ([k, v]) => [parseInt(k), v as number],
     ));
+    this.preferredExport = typeof data.preferredExport === 'number' ? data.preferredExport : null;
   }
 }

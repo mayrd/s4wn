@@ -65,6 +65,7 @@ import { findWaterfallSites } from '../game/ScenicFeatures';
 import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
 import { ControlGroupManager } from '../game/ControlGroups';
 import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
+import { executeMarketBuy, executeMarketSell, hasCompletedTradeHub } from '../game/MarketExchange';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
 import {
@@ -134,6 +135,7 @@ export class GameController {
   private outcomeAnnounced = false;
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
+  private economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' = 'stockpile';
   private roadMode = false;
   private lastRoadTile: { x: number; z: number } | null = null;
   private wareFlowVisible = false;
@@ -960,6 +962,39 @@ export class GameController {
 
   toggleEconomyPanel(): void {
     this.economyPanelOpen = !this.economyPanelOpen;
+    if (this.economyPanelOpen) {
+      this.economyInitialTab = 'stockpile';
+    }
+    this.pushSnapshot();
+  }
+
+  openTradePanel(): void {
+    this.economyInitialTab = 'trade';
+    this.economyPanelOpen = true;
+    this.pauseMenuOpen = false;
+    this.pushSnapshot();
+  }
+
+  marketSell(resource: ResourceType): void {
+    const res = executeMarketSell(this.gameLoop.economy, resource, PLAYER_ID);
+    soundManager.play(res.ok ? 'build' : 'error', res.ok ? 0.35 : 0.4);
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
+  marketBuy(resource: ResourceType): void {
+    const res = executeMarketBuy(this.gameLoop.economy, resource, PLAYER_ID);
+    soundManager.play(res.ok ? 'build' : 'error', res.ok ? 0.35 : 0.4);
+    this.setStatus(res.message);
+    this.pushSnapshot();
+  }
+
+  setTradePreferredExport(kind: 'land' | 'sea', resource: ResourceType | null): void {
+    if (kind === 'land') {
+      this.gameLoop.economy.tradeRoutes.setPreferredExport(resource);
+    } else {
+      this.gameLoop.economy.maritimeTrade.setPreferredExport(resource);
+    }
     this.pushSnapshot();
   }
 
@@ -1916,10 +1951,40 @@ export class GameController {
       hasSave: SaveManager.hasSave(),
       pauseMenuOpen: this.pauseMenuOpen,
       economyPanelOpen: this.economyPanelOpen,
+      economyInitialTab: this.economyInitialTab,
       roadMode: this.roadMode,
       wareFlowVisible: this.wareFlowVisible,
       distributionRules: this.gameLoop.distribution.getRules(),
       targetQuantities: this.gameLoop.distribution.getTargetQuantities(),
+      trade: {
+        hasTradeHub: hasCompletedTradeHub(eco, PLAYER_ID),
+        marketCount: eco.buildings.filter(
+          (b) => b.ownerId === PLAYER_ID && b.hp > 0 && b.constructionProgress >= 1.0 && b.kind === BuildingType.Marketplace,
+        ).length,
+        dockCount: eco.buildings.filter(
+          (b) => b.ownerId === PLAYER_ID && b.hp > 0 && b.constructionProgress >= 1.0 && b.kind === BuildingType.LandingDock,
+        ).length,
+        landPreferredExport: eco.tradeRoutes.getPreferredExport(),
+        seaPreferredExport: eco.maritimeTrade.getPreferredExport(),
+        missions: [
+          ...eco.tradeRoutes.getMissions().map((m) => ({
+            id: m.id,
+            kind: 'land' as const,
+            exportResource: m.exportResource,
+            cargoAmount: m.cargoAmount,
+            progress: m.progress,
+            returning: m.returning,
+          })),
+          ...eco.maritimeTrade.getMissions().map((m) => ({
+            id: m.id,
+            kind: 'sea' as const,
+            exportResource: m.exportResource,
+            cargoAmount: m.cargoAmount,
+            progress: m.progress,
+            returning: m.returning,
+          })),
+        ],
+      },
       alerts: this.gameLoop.alertInbox.getAlerts(),
       unreadAlertCount: this.gameLoop.alertInbox.getUnreadCount(),
       buildingOverview,
