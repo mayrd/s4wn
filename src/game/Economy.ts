@@ -511,7 +511,7 @@ export class Economy {
           this.logistics.registerDemand(
             building.index,
             r,
-            1,
+            4,
             building.x,
             building.y,
             true, // isStorageYard = true
@@ -613,8 +613,8 @@ export class Economy {
       // Get productionInterval from nation.json or fallback to hardcoded
       const interval = this.getProductionInterval(building.kind);
       if (interval <= 0) continue;
-      // Get requiresSettler from nation.json or fallback to hardcoded
-      if (this.getRequiresSettler(building.kind) && building.assignedSettlers.length === 0) continue;
+      const needsSettler = this.getRequiresSettler(building.kind);
+      const hasSettler = !needsSettler || building.assignedSettlers.length > 0;
 
       // Widelands-inspired Target Quantity cap: auto-pause Player 1 production once stock meets target
       const buildingOutputs = this.getBuildingOutputs(building.kind);
@@ -629,8 +629,9 @@ export class Economy {
       }
       building.targetPaused = false;
 
-      // Register missing input demands on EVERY tick so carriers immediately pick up outputs
-      // from upstream producers (e.g., Woodcutter -> Sawmill, Farm -> Mill)
+      // Register missing input demands on EVERY tick (up to a 2-cycle buffer) so carriers
+      // immediately haul upstream outputs (e.g., Woodcutter -> Sawmill, Farm -> Mill)
+      // even while the workshop's worker is still walking over.
       const inputs = this.getBuildingInputs(building.kind);
       const foodMine = isFoodMine(building.kind);
       let chosenMineFood: ResourceType | null = null;
@@ -652,48 +653,50 @@ export class Economy {
             canProduce = false;
           }
         }
+        // Keep mine food buffer topped up to 2
+        if ((building.inputBuffer[fav as number] ?? 0) < 2) {
+          const prio = priorityResolver ? priorityResolver(fav, building.kind) : 3;
+          this.logistics.registerDemand(building.index, fav, 2 - (building.inputBuffer[fav as number] ?? 0), building.x, building.y, false, 0, prio);
+          this.dispatchStockpileForDemand(fav, building.ownerId, building.x, building.y);
+        }
+        if (!canProduce) {
+          for (const alt of MINE_FOODS) {
+            if (alt === fav) continue;
+            if ((this.resources[alt as number] ?? 0) > 0) {
+              const prio = priorityResolver ? priorityResolver(alt, building.kind) : 3;
+              this.logistics.registerDemand(building.index, alt, 1, building.x, building.y, false, 0, Math.max(1, prio - 1));
+              this.dispatchStockpileForDemand(alt, building.ownerId, building.x, building.y);
+            }
+          }
+        }
       } else {
         canProduce = inputs.every(inp => {
           const disc = inp.resource as number;
           return building.inputBuffer[disc] >= inp.amount;
         });
-      }
-
-      if (!canProduce) {
-        if (foodMine) {
-          const fav = getMineFavoriteFood(building.kind);
-          const prio = priorityResolver ? priorityResolver(fav, building.kind) : 3;
-          this.logistics.registerDemand(building.index, fav, 1, building.x, building.y, false, 0, prio);
-          this.dispatchStockpileForDemand(fav, building.ownerId, building.x, building.y);
-          // Also accept any other available food in stockpile so mines never hard-lock
-          for (const alt of MINE_FOODS) {
-            if (alt === fav) continue;
-            if ((this.resources[alt as number] ?? 0) > 0) {
-              this.logistics.registerDemand(building.index, alt, 1, building.x, building.y, false, 0, Math.max(1, prio - 1));
-              this.dispatchStockpileForDemand(alt, building.ownerId, building.x, building.y);
-            }
-          }
-        } else {
-          for (const inp of inputs) {
-            const disc = inp.resource as number;
-            const needed = inp.amount - building.inputBuffer[disc];
-            if (needed > 0) {
-              const prio = priorityResolver ? priorityResolver(disc as ResourceType, building.kind) : 3;
-              this.logistics.registerDemand(
-                building.index,
-                disc as ResourceType,
-                needed,
-                building.x,
-                building.y,
-                false,
-                0,
-                prio,
-              );
-              this.dispatchStockpileForDemand(disc as ResourceType, building.ownerId, building.x, building.y);
-            }
+        for (const inp of inputs) {
+          const disc = inp.resource as number;
+          const targetBuf = Math.max(inp.amount, 2);
+          const needed = targetBuf - (building.inputBuffer[disc] ?? 0);
+          if (needed > 0) {
+            const prio = priorityResolver ? priorityResolver(disc as ResourceType, building.kind) : 3;
+            this.logistics.registerDemand(
+              building.index,
+              disc as ResourceType,
+              needed,
+              building.x,
+              building.y,
+              false,
+              0,
+              prio,
+            );
+            this.dispatchStockpileForDemand(disc as ResourceType, building.ownerId, building.x, building.y);
           }
         }
-        // Without required input materials, the workshop must not advance production progress.
+      }
+
+      // Without an assigned worker or required input materials, never advance production.
+      if (!hasSettler || !canProduce) {
         building.productionCounter = 0;
         building.productionProgress = 0;
         continue;
