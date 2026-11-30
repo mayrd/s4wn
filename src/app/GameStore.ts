@@ -168,6 +168,15 @@ export interface TradeSnapshot {
   missions: ActiveTradeMissionSnapshot[];
 }
 
+export interface DiplomacySnapshot {
+  stance: import('../game/Diplomacy').DiplomaticStance;
+  relation: number;
+  ceasefireSeconds: number;
+  sharedVision: boolean;
+  tributesSent: number;
+  history: string[];
+}
+
 export interface GameSnapshot {
   screen: ScreenMode;
   nation: PlayableNation;
@@ -181,12 +190,14 @@ export interface GameSnapshot {
   hasSave: boolean;
   pauseMenuOpen: boolean;
   economyPanelOpen: boolean;
+  diplomacyPanelOpen: boolean;
   economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade';
   roadMode: boolean;
   wareFlowVisible: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
   targetQuantities: TargetQuantityRule[];
   trade: TradeSnapshot;
+  diplomacy: DiplomacySnapshot;
   alerts: GameAlert[];
   unreadAlertCount: number;
   buildingOverview: BuildingOverviewEntry[];
@@ -252,6 +263,12 @@ export interface GameCommands {
   marketBuy: (resource: ResourceType) => void;
   setTradePreferredExport: (kind: 'land' | 'sea', resource: ResourceType | null) => void;
   openTradePanel: () => void;
+  toggleDiplomacyPanel: () => void;
+  sendTribute: (resource: ResourceType) => void;
+  proposeCeasefire: () => void;
+  proposePeace: () => void;
+  proposeAlliance: () => void;
+  declareWar: () => void;
   markAlertRead: (id: number) => void;
   dismissAlert: (id: number) => void;
   clearAlerts: () => void;
@@ -325,6 +342,7 @@ export class GameStore {
       hasSave,
       pauseMenuOpen: false,
       economyPanelOpen: false,
+      diplomacyPanelOpen: false,
       economyInitialTab: 'stockpile',
       roadMode: false,
       wareFlowVisible: false,
@@ -337,6 +355,14 @@ export class GameStore {
         landPreferredExport: null,
         seaPreferredExport: null,
         missions: [],
+      },
+      diplomacy: {
+        stance: 'war',
+        relation: 20,
+        ceasefireSeconds: 0,
+        sharedVision: false,
+        tributesSent: 0,
+        history: [],
       },
       alerts: [],
       unreadAlertCount: 0,

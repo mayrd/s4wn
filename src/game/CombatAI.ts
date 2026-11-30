@@ -11,12 +11,24 @@ import { UnitKind, UnitStance } from './types';
 export class CombatAI {
   constructor(
     private unitManager: UnitManager,
+    private isHostile: (ownerA: number, ownerB: number) => boolean = (a, b) =>
+      a === 0 || b === 0 || a !== b,
   ) {}
 
   tick(): void {
     const military = this.unitManager.getAliveUnits().filter(u => u.canFight());
 
     for (const unit of military) {
+      // Clear target immediately if diplomacy turned non-hostile (e.g. Ceasefire / Peace)
+      if (unit.attackTargetId !== null) {
+        const curTarget = this.unitManager.getUnit(unit.attackTargetId);
+        if (curTarget && !this.isHostile(unit.ownerId, curTarget.ownerId)) {
+          unit.attackTargetId = null;
+          unit.projectileTargetX = null;
+          unit.projectileTargetY = null;
+        }
+      }
+
       // 1. Low Health Retreat: If HP < 20%, stop attacking and go passive
       if (unit.hp < unit.getMaxHp() * 0.2) {
         if (unit.attackTargetId !== null) {
@@ -50,7 +62,7 @@ export class CombatAI {
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
-      if (unit.ownerId !== 0 && other.ownerId === unit.ownerId) continue;
+      if (!this.isHostile(unit.ownerId, other.ownerId)) continue;
 
       const dist = Math.sqrt(
         (unit.x - other.x) ** 2 + (unit.y - other.y) ** 2
@@ -95,7 +107,7 @@ export class CombatAI {
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
-      if (unit.ownerId !== 0 && other.ownerId === unit.ownerId) continue;
+      if (!this.isHostile(unit.ownerId, other.ownerId)) continue;
 
       const dist = Math.sqrt(
         (unit.x - other.x) ** 2 + (unit.y - other.y) ** 2

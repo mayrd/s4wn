@@ -107,6 +107,13 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
           {t('top.eco')}
         </button>
         <button
+          class={`btn btn-sm ${snapshot.diplomacyPanelOpen ? 'btn-active' : ''}`}
+          data-testid="btn-diplomacy"
+          onClick={() => commands.toggleDiplomacyPanel()}
+        >
+          🕊️ {t('top.diplomacy')}
+        </button>
+        <button
           class={`btn btn-sm ${snapshot.wareFlowVisible ? 'btn-active' : ''}`}
           data-testid="btn-ware-flow"
           onClick={() => commands.toggleWareFlow()}
