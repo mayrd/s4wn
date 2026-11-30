@@ -168,6 +168,7 @@ export class GameController {
     customMap?: CustomMapPayload,
     campaignMissionId?: string,
     mpSession?: { client: MultiplayerClient; room: RoomStatePayload; playerId: 1 | 2 },
+    difficulty: import('../game/EnemyAI').DifficultyLevel = 'normal',
   ) {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
@@ -219,6 +220,7 @@ export class GameController {
       nation: this.playerNation,
       scenario: mode === 'tutorial' ? 'standard' : scenario,
       customMap,
+      difficulty,
     });
     if (mode === 'load') {
       if (this.gameLoop.load()) {
@@ -1243,11 +1245,37 @@ export class GameController {
 
   demolishBuilding(index: number): void {
     const b = this.gameLoop.economy.getBuilding(index);
-    if (b && b.ownerId === PLAYER_ID) {
-      this.gameLoop.economy.damageBuilding(index, b.hp + 999);
-      this.setStatus(`Demolished ${buildingName(b.kind)}`);
+    if (!b || b.ownerId !== PLAYER_ID) return;
+    const bName = buildingName(b.kind);
+    const res = this.gameLoop.economy.demolishBuilding(index);
+    if (!res.ok) {
+      this.setStatus(res.reason ?? 'Cannot demolish building');
       this.pushSnapshot();
+      return;
     }
+    this.gameLoop.constructionManager.removeSite(index);
+    // Immediately unassign released workers & release garrisoned soldiers
+    for (const uid of res.releasedUnitIds) {
+      const u = this.gameLoop.unitManager.getUnit(uid);
+      if (!u) continue;
+      if (u.assignedBuilding === index) {
+        u.isInsideBuilding = false;
+        u.workPhase = 'idle';
+        u.workTool = null;
+        u.unassign();
+      }
+      if (u.garrisonBuildingIndex === index) {
+        u.ungarrison();
+        u.x = b.x;
+        u.y = b.y;
+      }
+    }
+    this.gameLoop.territoryManager.updateTerritory();
+    const refundSummary = res.refunded.length > 0
+      ? ` (+${res.refunded.map(r => `${r.amount} ${resourceName(r.resource)}`).join(', ')})`
+      : '';
+    this.setStatus(`Demolished ${bName}${refundSummary}`);
+    this.pushSnapshot();
   }
 
   setSelectedUnitsStance(stance: UnitStance): void {
@@ -1526,6 +1554,12 @@ export class GameController {
               ? 8
               : undefined;
 
+      const playerTools = eco.getResource(ResourceType.Tools);
+      const playerCastleCount = eco.buildings.filter(
+        b => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle && b.hp > 0,
+      ).length;
+      const canDemolish = !(rawB.kind === BuildingType.Castle && playerCastleCount <= 1);
+
       selectedBuilding = {
         index: rawB.index,
         kind: rawB.kind,
@@ -1540,7 +1574,12 @@ export class GameController {
         diggerAssigned: site?.diggerAssigned ?? null,
         builderAssigned: site?.builderAssigned ?? null,
         isActive: rawB.isActive,
-        healthStatus: evaluateBuildingStatus(rawB, outputPileCount),
+        healthStatus: evaluateBuildingStatus(
+          rawB,
+          outputPileCount,
+          8,
+          rawB.ownerId === PLAYER_ID ? playerTools : undefined,
+        ),
         inputs,
         outputs,
         productionProgress,
@@ -1559,6 +1598,7 @@ export class GameController {
         storageItems: isStorage ? eco.getStorageInventory(rawB.index) : undefined,
         storageCapacityBonus: isStorage ? 50 : undefined,
         housingBonus,
+        canDemolish,
       };
     }
 
@@ -1603,11 +1643,12 @@ export class GameController {
       }
     }
 
+    const overviewTools = eco.getResource(ResourceType.Tools);
     const buildingOverview = eco.buildings
       .filter((b) => b.ownerId === PLAYER_ID && b.hp > 0)
       .map((b) => {
         const pile = eco.logistics.getStackCountNear(b.x, b.y, 1.8);
-        const status = evaluateBuildingStatus(b, pile);
+        const status = evaluateBuildingStatus(b, pile, 8, overviewTools);
         return { index: b.index, kind: b.kind, x: b.x, y: b.y, status };
       });
 

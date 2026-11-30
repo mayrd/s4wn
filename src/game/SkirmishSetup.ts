@@ -17,6 +17,7 @@ import {
   applyScenarioGeography,
   applyCustomMapToGameMap,
 } from './ScenarioPresets';
+import { DifficultyLevel } from './EnemyAI';
 
 export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
@@ -30,6 +31,7 @@ export interface SkirmishConfig {
   nation?: SkirmishNation;
   scenario?: ScenarioId;
   customMap?: CustomMapPayload;
+  difficulty?: DifficultyLevel;
 }
 
 const DEFAULT_CONFIG: SkirmishConfig = {
@@ -173,7 +175,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   const ex = Math.floor(map.width * 0.72);
   const ey = Math.floor(map.height * 0.72);
   addCompletedBuilding(eco, BuildingType.Castle, ex, ey, ENEMY_ID);
-  addCompletedBuilding(eco, BuildingType.GuardTower, ex - 6, ey - 5, ENEMY_ID);
+  const enemyTower = addCompletedBuilding(eco, BuildingType.GuardTower, ex - 6, ey - 5, ENEMY_ID);
 
   const eUnits: Array<[UnitKind, number, number]> = [
     [UnitKind.Swordsman, ex - 4, ey - 4],
@@ -185,6 +187,16 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     const u = loop.unitManager.spawnUnit(kind, ux, uy);
     u.ownerId = ENEMY_ID;
     u.stance = UnitStance.StandGround;
+  }
+  // Garrison 1 starting defender inside the enemy GuardTower so it holds territory
+  const towerGuard = loop.unitManager.spawnUnit(UnitKind.Swordsman, enemyTower.x, enemyTower.y);
+  towerGuard.ownerId = ENEMY_ID;
+  towerGuard.stance = UnitStance.StandGround;
+  eco.garrisonUnit(enemyTower.index, towerGuard.id);
+  towerGuard.garrison(enemyTower.index);
+
+  if (config.difficulty) {
+    loop.enemyAI.setDifficulty(config.difficulty);
   }
 
   // Compute initial territory & fog of war immediately
@@ -254,11 +266,39 @@ export function recruitPlayerUnit(
   kind: UnitKind,
 ): { ok: boolean; reason?: string; unitId?: number } {
   const eco = loop.economy;
-  const spawnBuilding = eco.getCompleteBuildings().find(
-    b => b.ownerId === PLAYER_ID && (b.kind === BuildingType.Barracks || b.kind === BuildingType.Castle),
-  );
+  const completeOwned = eco.getCompleteBuildings().filter(b => b.ownerId === PLAYER_ID);
+  // Prefer completed Barracks for military recruitment; fall back to Castle
+  const barracks = completeOwned.find(b => b.kind === BuildingType.Barracks);
+  const castle = completeOwned.find(b => b.kind === BuildingType.Castle);
+  const spawnBuilding =
+    (kind === UnitKind.Swordsman || kind === UnitKind.Bowman || kind === UnitKind.SquadLeader)
+      ? (barracks ?? castle)
+      : (castle ?? barracks);
   if (!spawnBuilding) {
     return { ok: false, reason: 'No completed Castle or Barracks available' };
+  }
+
+  // Settlers IV rule: soldiers & specialists convert 1 Free Settler instead of spawning from thin air
+  const needsSettlerConversion =
+    kind === UnitKind.Swordsman ||
+    kind === UnitKind.Bowman ||
+    kind === UnitKind.SquadLeader ||
+    kind === UnitKind.Geologist ||
+    kind === UnitKind.Thief ||
+    kind === UnitKind.Gardener;
+
+  const freeSettler = needsSettlerConversion
+    ? loop.unitManager.getAliveUnits().find(
+        u =>
+          u.ownerId === PLAYER_ID &&
+          (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
+          u.assignedBuilding === null &&
+          u.constructionRole === null,
+      )
+    : undefined;
+
+  if (needsSettlerConversion && !freeSettler) {
+    return { ok: false, reason: 'Requires 1 free Settler (build Residence)' };
   }
 
   if (kind === UnitKind.Swordsman || kind === UnitKind.Bowman) {
@@ -284,11 +324,17 @@ export function recruitPlayerUnit(
     }
     eco.resources[ResourceType.Planks] -= 2;
     eco.resources[ResourceType.Tools] -= 1;
-  } else if (kind === UnitKind.Geologist) {
+  } else if (kind === UnitKind.Geologist || kind === UnitKind.Thief || kind === UnitKind.Gardener) {
     if ((eco.resources[ResourceType.Tools] ?? 0) < 1) {
       return { ok: false, reason: 'Requires 1 Tool (build Toolsmith)' };
     }
     eco.resources[ResourceType.Tools] -= 1;
+  }
+
+  // Convert the chosen free Settler into the recruited soldier/specialist
+  if (freeSettler) {
+    const idx = loop.unitManager.units.findIndex(u => u.id === freeSettler.id);
+    if (idx !== -1) loop.unitManager.units.splice(idx, 1);
   }
 
   const angle = Math.random() * Math.PI * 2;
@@ -299,6 +345,15 @@ export function recruitPlayerUnit(
   unit.stance = unit.canFight() ? UnitStance.Aggressive : UnitStance.Passive;
   if (kind === UnitKind.Geologist) {
     unit.workTool = 'hammer';
+  }
+  // March newly recruited soldiers to the Barracks rally point if configured
+  if (
+    unit.canFight() &&
+    spawnBuilding.kind === BuildingType.Barracks &&
+    spawnBuilding.workCenterX !== undefined &&
+    spawnBuilding.workCenterY !== undefined
+  ) {
+    loop.unitManager.moveUnitTo(unit.id, spawnBuilding.workCenterX, spawnBuilding.workCenterY, loop.map);
   }
   return { ok: true, unitId: unit.id };
 }

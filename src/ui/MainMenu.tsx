@@ -3,6 +3,7 @@ import { GameCommands, MapSizeOption } from '../app/GameStore';
 import { REQUIRED_ASSETS, HUMAN_NATIONS, NATION_META, PlayableNation } from '../app/AssetManifest';
 import { THEME_ORDER, VISUAL_THEMES, ThemeId } from '../game/VisualThemes';
 import { SCENARIO_PRESETS, ScenarioId } from '../game/ScenarioPresets';
+import { DifficultyLevel } from '../game/EnemyAI';
 import {
   CAMPAIGN_MISSIONS,
   isMissionUnlocked,
@@ -33,6 +34,7 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [mapSize, setMapSize] = useState<MapSizeOption>(80);
   const [theme, setTheme] = useState<ThemeId>('spring');
   const [scenario, setScenario] = useState<ScenarioId>('standard');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('normal');
   const [showCampaign, setShowCampaign] = useState(false);
   const [showMp, setShowMp] = useState(false);
   const [mpUrl, setMpUrl] = useState(
@@ -161,10 +163,26 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
           ))}
         </div>
 
+        <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.72rem', color: '#c2b294', minWidth: '58px' }}>{t('menu.difficulty')}:</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px', flex: 1 }}>
+            {(['easy', 'normal', 'hard'] as DifficultyLevel[]).map((lvl) => (
+              <button
+                key={lvl}
+                class={`btn btn-sm ${difficulty === lvl ? 'btn-active' : ''}`}
+                data-testid={`difficulty-${lvl}`}
+                onClick={() => setDifficulty(lvl)}
+              >
+                {t(`menu.diff.${lvl}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <button
           class="btn btn-primary"
           data-testid="btn-new-skirmish"
-          onClick={() => commands.startNewSkirmish(nation, mapSize, theme, scenario)}
+          onClick={() => commands.startNewSkirmish(nation, mapSize, theme, scenario, difficulty)}
         >
           {t('menu.startSkirmish', { nation: meta.label })}
         </button>

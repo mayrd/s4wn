@@ -5,11 +5,11 @@
  * Fully migrated from engine/src/worker_ai.rs
  */
 
-import { Economy, BuildingData } from './Economy';
+import { Economy, BuildingData, isFoodMine, MINE_FOODS } from './Economy';
 import { UnitManager } from './UnitManager';
 import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
-import { BuildingType, buildingInputs, requiresSettler } from '../economy/types';
+import { BuildingType, ResourceType, buildingInputs, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
 import { tickWorkerActivity, isFieldJobBuilding, WorkerVisualEvent } from './WorkerActivity';
 
@@ -327,6 +327,12 @@ export class WorkerAI {
     for (const settler of idleSettlers) {
       const building = this.findBuildingNeedingSettler(settler.ownerId);
       if (building) {
+        // Settlers IV rule: assigning a workshop worker consumes 1 generic Tool
+        if (settler.ownerId === 1) {
+          if (!this.economy.removeResource(ResourceType.Tools, 1)) {
+            continue;
+          }
+        }
         building.assignedSettlers.push(settler.id);
         settler.assignTo(building.index);
       }
@@ -341,15 +347,30 @@ export class WorkerAI {
       if (building.assignedSettlers.length >= building.maxSettlers) continue;
       if (building.destructionTimer !== null) continue;
 
+      // For Player 1, skip if no Tool is available to equip the worker
+      if (ownerId === 1 && this.economy.getResource(ResourceType.Tools) < 1) {
+        return undefined;
+      }
+
       // Check if building has inputs available or is a raw producer
-      const inputs = buildingInputs(building.kind);
-      if (inputs.length > 0) {
-        // Check if inputs are available in storage
-        const hasInputs = inputs.every(inp => {
-          const disc = inp.resource as number;
-          return this.economy.getResourceByDiscriminant(disc) >= inp.amount;
-        });
-        if (!hasInputs) continue;
+      if (isFoodMine(building.kind)) {
+        const hasAnyFood = MINE_FOODS.some(
+          f => this.economy.getResource(f) >= 1 || (building.inputBuffer[f as number] ?? 0) >= 1,
+        );
+        if (!hasAnyFood) continue;
+      } else {
+        const inputs = buildingInputs(building.kind);
+        if (inputs.length > 0) {
+          // Check if inputs are available in storage or already in building buffer
+          const hasInputs = inputs.every(inp => {
+            const disc = inp.resource as number;
+            return (
+              this.economy.getResourceByDiscriminant(disc) >= inp.amount ||
+              (building.inputBuffer[disc] ?? 0) >= inp.amount
+            );
+          });
+          if (!hasInputs) continue;
+        }
       }
 
       return building;

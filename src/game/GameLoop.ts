@@ -191,6 +191,7 @@ export class GameLoop {
     // Combat AI & Enemy Outpost AI
     this.combatAI.tick();
     this.enemyAI.tick();
+    this.tickPlayerDefenseAndHealing();
 
     // Autonomous Pioneer border expansion, Geologist surveying, Dark Blight, Donkey Carts & Naval Fleet
     this.tickDarkBlight();
@@ -510,6 +511,134 @@ export class GameLoop {
           u.assignedBuilding === null &&
           u.constructionRole === null,
       ).length;
+  }
+
+  /**
+   * Settlers IV military & defense rules:
+   * 1. Completed Healer huts heal nearby wounded friendly soldiers (+12 HP every 20 ticks).
+   * 2. Player Castle and garrisoned Guard Towers / Fortresses fire defensive arrows at enemies in range.
+   * 3. Empty Guard Towers / Fortresses auto-pull an idle nearby soldier or can be captured by enemy soldiers.
+   */
+  public tickPlayerDefenseAndHealing(): void {
+    if (!this.economy?.buildings || typeof this.unitManager.getAliveUnits !== 'function') return;
+    const alive = this.unitManager.getAliveUnits();
+    const completeBuildings = this.economy.buildings.filter(
+      (b) => b.hp > 0 && b.constructionProgress >= 1.0,
+    );
+
+    // 1. Healer huts restore HP to nearby wounded friendly soldiers
+    if (this.state.ticks % 20 === 0) {
+      for (const b of completeBuildings) {
+        if (b.kind !== BuildingType.Healer || !b.isActive) continue;
+        for (const u of alive) {
+          if (u.ownerId !== b.ownerId || !u.canFight() || u.isGarrisoned()) continue;
+          const max = u.getMaxHp();
+          if (u.hp < max && Math.hypot(u.x - b.x, u.y - b.y) <= 10) {
+            u.hp = Math.min(max, u.hp + 12);
+          }
+        }
+      }
+    }
+
+    // 2. Player Castle & garrisoned Guard Towers / Fortresses fire defensive arrows
+    if (this.state.ticks % 15 === 0) {
+      const enemies = alive.filter((u) => u.ownerId !== 1 && !u.isGarrisoned());
+      if (enemies.length > 0) {
+        for (const b of completeBuildings) {
+          if (b.ownerId !== 1) continue;
+          const garrisonCount = b.garrisonUnitIds?.length ?? 0;
+          const canFire =
+            b.kind === BuildingType.Castle ||
+            ((b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) && garrisonCount >= 1);
+          if (!canFire) continue;
+
+          let target = null;
+          let bestDist = 7.5;
+          for (const e of enemies) {
+            const d = Math.hypot(e.x - b.x, e.y - b.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              target = e;
+            }
+          }
+          if (target) {
+            target.takeDamage(12 + garrisonCount * 3);
+            this.enemyAI.recentProjectiles.push({
+              fromX: b.x,
+              fromY: b.y,
+              toX: target.x,
+              toY: target.y,
+            });
+          }
+        }
+      }
+    }
+
+    // 3. Auto-garrison empty towers & allow enemy soldiers to capture undefended towers
+    if (this.state.ticks % 10 === 0) {
+      let territoryChanged = false;
+      for (const b of completeBuildings) {
+        if (b.kind !== BuildingType.GuardTower && b.kind !== BuildingType.Fortress) continue;
+        const garrisonCount = b.garrisonUnitIds?.length ?? 0;
+        if (garrisonCount > 0) continue;
+
+        // Check for an enemy soldier capturing the empty tower (no friendly soldier within 4 tiles)
+        const friendlyNearby = alive.some(
+          (u) => u.ownerId === b.ownerId && u.canFight() && !u.isGarrisoned() && Math.hypot(u.x - b.x, u.y - b.y) <= 4,
+        );
+        if (!friendlyNearby) {
+          const capturer = alive.find(
+            (u) =>
+              u.ownerId !== b.ownerId &&
+              u.canFight() &&
+              !u.isGarrisoned() &&
+              Math.hypot(u.x - b.x, u.y - b.y) <= 2.6,
+          );
+          if (capturer) {
+            const prevOwner = b.ownerId;
+            b.ownerId = capturer.ownerId;
+            this.economy.garrisonUnit(b.index, capturer.id);
+            capturer.garrison(b.index);
+            territoryChanged = true;
+            this.alertInbox.push(
+              {
+                category: 'warfare',
+                title: capturer.ownerId === 1 ? 'Tower Captured!' : 'Tower Lost!',
+                detail:
+                  capturer.ownerId === 1
+                    ? `Your soldiers captured a ${b.kind === BuildingType.Fortress ? 'Fortress' : 'Guard Tower'} at (${b.x}, ${b.y})`
+                    : `Enemy forces captured your tower at (${b.x}, ${b.y})`,
+                x: b.x,
+                y: b.y,
+                tick: this.state.ticks,
+                dedupeKey: `tower-cap-${b.index}-${prevOwner}-${b.ownerId}`,
+              },
+              60,
+            );
+            continue;
+          }
+        }
+
+        // Auto-garrison an idle nearby friendly soldier (within 8 tiles) so new towers claim territory smoothly
+        const idleGuard = alive.find(
+          (u) =>
+            u.ownerId === b.ownerId &&
+            u.canFight() &&
+            !u.isGarrisoned() &&
+            u.isIdle() &&
+            u.attackTargetId === null &&
+            Math.hypot(u.x - b.x, u.y - b.y) <= 8,
+        );
+        if (idleGuard) {
+          this.economy.garrisonUnit(b.index, idleGuard.id);
+          idleGuard.garrison(b.index);
+          territoryChanged = true;
+        }
+      }
+      if (territoryChanged) {
+        this.territoryManager.updateTerritory();
+      }
+    }
   }
 
   /** Completed Residences generate new free Settlers up to settlement housing capacity. */

@@ -74,6 +74,7 @@ async function startMatch(
     room: import('./core/MultiplayerNetcode').RoomStatePayload;
     playerId: 1 | 2;
   },
+  difficulty: import('./game/EnemyAI').DifficultyLevel = 'normal',
 ): Promise<void> {
   if (controller) {
     controller.dispose();
@@ -96,13 +97,16 @@ async function startMatch(
     customMap,
     campaignMissionId,
     mpSession,
+    difficulty,
   );
   (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
 }
 
 store.commands = {
-  startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring', scenario = 'standard') => {
-    void startMatch('new', nation, mapSize, theme, undefined, scenario).catch((err) => errorHandler.handleError('StartMatch', err));
+  startNewSkirmish: (nation = 'romans', mapSize = 80, theme = 'spring', scenario = 'standard', difficulty = 'normal') => {
+    void startMatch('new', nation, mapSize, theme, undefined, scenario, undefined, undefined, undefined, difficulty).catch((err) =>
+      errorHandler.handleError('StartMatch', err),
+    );
   },
   startMultiplayerMatch: (session) => {
     const peer = session.room.peers.find((p) => p.playerId === session.playerId);

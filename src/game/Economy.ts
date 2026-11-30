@@ -44,6 +44,40 @@ export interface BuildingData {
   storageAllowed?: Partial<Record<ResourceType, boolean>>;
 }
 
+/** All food types accepted by mines (Settlers IV flexible mine food rule). */
+export const MINE_FOODS: readonly ResourceType[] = [
+  ResourceType.Bread,
+  ResourceType.Fish,
+  ResourceType.Meat,
+] as const;
+
+/** True if the building is a mineral mine that runs on food. */
+export function isFoodMine(kind: BuildingType): boolean {
+  return (
+    kind === BuildingType.CoalMine ||
+    kind === BuildingType.IronOreMine ||
+    kind === BuildingType.GoldMine ||
+    kind === BuildingType.SulfurMine ||
+    kind === BuildingType.Mine
+  );
+}
+
+/** Favorite food for each mine type (yields +1 bonus ore when fed). */
+export function getMineFavoriteFood(kind: BuildingType): ResourceType {
+  switch (kind) {
+    case BuildingType.CoalMine:
+      return ResourceType.Bread;
+    case BuildingType.IronOreMine:
+    case BuildingType.Mine:
+      return ResourceType.Meat;
+    case BuildingType.GoldMine:
+    case BuildingType.SulfurMine:
+      return ResourceType.Fish;
+    default:
+      return ResourceType.Bread;
+  }
+}
+
 export class Economy {
   resources: number[] = new Array(RESOURCE_COUNT).fill(0);
   buildings: BuildingData[] = [];
@@ -69,6 +103,7 @@ export class Economy {
     // Default starting resources (overridden by nation.json via applyStartingResources)
     this.resources[ResourceType.Planks] = 20;
     this.resources[ResourceType.Stone] = 10;
+    this.resources[ResourceType.Tools] = 8;
     this.logistics = logistics || new LogisticsManager();
     this.tradeRoutes = new TradeRouteManager();
     this.maritimeTrade = new MaritimeTradeManager();
@@ -289,6 +324,115 @@ export class Economy {
     return true;
   }
 
+  /**
+   * Safely demolish a building with Settlers IV rules:
+   * - Cannot demolish an owner's last remaining Castle
+   * - Refunds 50% of construction Planks & Stone (or delivered materials if incomplete) as physical crates
+   * - Returns released worker & garrison unit IDs so callers can unassign them immediately
+   */
+  demolishBuilding(index: number): {
+    ok: boolean;
+    reason?: string;
+    refunded: CostItem[];
+    releasedUnitIds: number[];
+  } {
+    const building = this.getBuilding(index);
+    if (!building) {
+      return { ok: false, reason: 'Building not found', refunded: [], releasedUnitIds: [] };
+    }
+    if (building.kind === BuildingType.Castle) {
+      const castles = this.buildings.filter(
+        b => b.ownerId === building.ownerId && b.kind === BuildingType.Castle && b.hp > 0,
+      );
+      if (castles.length <= 1) {
+        return { ok: false, reason: 'Cannot demolish your last Castle', refunded: [], releasedUnitIds: [] };
+      }
+    }
+
+    const refunded: CostItem[] = [];
+    const cost = this.getBuildingCost(building.kind);
+    const isComplete = building.constructionProgress >= 1.0;
+
+    for (const c of cost) {
+      const refundAmt = isComplete
+        ? Math.floor(c.amount * 0.5)
+        : Math.min(c.amount, building.inputBuffer[c.resource as number] ?? 0);
+      if (refundAmt > 0) {
+        refunded.push({ resource: c.resource, amount: refundAmt });
+        if (building.ownerId === 1) {
+          this.addResource(c.resource, refundAmt);
+        }
+        for (let i = 0; i < refundAmt; i++) {
+          this.logistics.spawnItem(c.resource, building.x, building.y);
+        }
+      }
+    }
+
+    const releasedUnitIds = [
+      ...building.assignedSettlers,
+      ...(building.garrisonUnitIds ?? []),
+    ];
+    building.assignedSettlers = [];
+    building.garrisonUnitIds = [];
+    this.logistics.removeDemand(building.index);
+    this.removeBuilding(building.index);
+
+    return { ok: true, refunded, releasedUnitIds };
+  }
+
+  /**
+   * Dispatch a physical crate from the nearest Storage Yard (or Castle) when
+   * a construction site or workshop demands a resource that exists in stockpile
+   * but has no unreserved physical crate on the ground yet.
+   */
+  dispatchStockpileForDemand(
+    resource: ResourceType,
+    ownerId: number,
+    nearX: number,
+    nearY: number,
+    allowVirtualStockpile = true,
+    forcePaidDispatch = false,
+  ): boolean {
+    const existingUnreserved = this.logistics
+      .getItems()
+      .filter(i => i.type === resource && !i.isReserved).length;
+    if (existingUnreserved > 0) return false;
+
+    const hubs = this.buildings
+      .filter(
+        b =>
+          b.ownerId === ownerId &&
+          b.hp > 0 &&
+          b.constructionProgress >= 1.0 &&
+          (this.isStorageBuilding(b.kind) || b.kind === BuildingType.Castle),
+      )
+      .sort((a, b) => {
+        const aHas = (a.inputBuffer[resource as number] ?? 0) > 0 ? 0 : 1;
+        const bHas = (b.inputBuffer[resource as number] ?? 0) > 0 ? 0 : 1;
+        if (aHas !== bHas) return aHas - bHas;
+        const da = (a.x - nearX) ** 2 + (a.y - nearY) ** 2;
+        const db = (b.x - nearX) ** 2 + (b.y - nearY) ** 2;
+        return da - db;
+      });
+
+    if (hubs.length === 0) return false;
+    const hub = hubs[0];
+    const disc = resource as number;
+
+    if (this.isStorageBuilding(hub.kind) && (hub.inputBuffer[disc] ?? 0) > 0) {
+      hub.inputBuffer[disc]--;
+      this.logistics.spawnItem(resource, hub.x, hub.y);
+      return true;
+    }
+
+    if ((allowVirtualStockpile && ownerId === 1 && (this.resources[disc] ?? 0) > 0) || forcePaidDispatch) {
+      this.logistics.spawnItem(resource, hub.x, hub.y);
+      return true;
+    }
+
+    return false;
+  }
+
   /** True if building kind is a Storage Yard or Storehouse. */
   isStorageBuilding(kind: BuildingType): boolean {
     return kind === BuildingType.StorageYard || kind === BuildingType.Storehouse;
@@ -488,27 +632,65 @@ export class Economy {
       // Register missing input demands on EVERY tick so carriers immediately pick up outputs
       // from upstream producers (e.g., Woodcutter -> Sawmill, Farm -> Mill)
       const inputs = this.getBuildingInputs(building.kind);
-      const canProduce = inputs.every(inp => {
-        const disc = inp.resource as number;
-        return building.inputBuffer[disc] >= inp.amount;
-      });
+      const foodMine = isFoodMine(building.kind);
+      let chosenMineFood: ResourceType | null = null;
+      let favoriteMineBonus = false;
+
+      let canProduce: boolean;
+      if (foodMine) {
+        const fav = getMineFavoriteFood(building.kind);
+        if ((building.inputBuffer[fav as number] ?? 0) >= 1) {
+          chosenMineFood = fav;
+          favoriteMineBonus = true;
+          canProduce = true;
+        } else {
+          const alt = MINE_FOODS.find(f => (building.inputBuffer[f as number] ?? 0) >= 1);
+          if (alt !== undefined) {
+            chosenMineFood = alt;
+            canProduce = true;
+          } else {
+            canProduce = false;
+          }
+        }
+      } else {
+        canProduce = inputs.every(inp => {
+          const disc = inp.resource as number;
+          return building.inputBuffer[disc] >= inp.amount;
+        });
+      }
 
       if (!canProduce) {
-        for (const inp of inputs) {
-          const disc = inp.resource as number;
-          const needed = inp.amount - building.inputBuffer[disc];
-          if (needed > 0) {
-            const prio = priorityResolver ? priorityResolver(disc as ResourceType, building.kind) : 3;
-            this.logistics.registerDemand(
-              building.index,
-              disc as ResourceType,
-              needed,
-              building.x,
-              building.y,
-              false,
-              0,
-              prio,
-            );
+        if (foodMine) {
+          const fav = getMineFavoriteFood(building.kind);
+          const prio = priorityResolver ? priorityResolver(fav, building.kind) : 3;
+          this.logistics.registerDemand(building.index, fav, 1, building.x, building.y, false, 0, prio);
+          this.dispatchStockpileForDemand(fav, building.ownerId, building.x, building.y);
+          // Also accept any other available food in stockpile so mines never hard-lock
+          for (const alt of MINE_FOODS) {
+            if (alt === fav) continue;
+            if ((this.resources[alt as number] ?? 0) > 0) {
+              this.logistics.registerDemand(building.index, alt, 1, building.x, building.y, false, 0, Math.max(1, prio - 1));
+              this.dispatchStockpileForDemand(alt, building.ownerId, building.x, building.y);
+            }
+          }
+        } else {
+          for (const inp of inputs) {
+            const disc = inp.resource as number;
+            const needed = inp.amount - building.inputBuffer[disc];
+            if (needed > 0) {
+              const prio = priorityResolver ? priorityResolver(disc as ResourceType, building.kind) : 3;
+              this.logistics.registerDemand(
+                building.index,
+                disc as ResourceType,
+                needed,
+                building.x,
+                building.y,
+                false,
+                0,
+                prio,
+              );
+              this.dispatchStockpileForDemand(disc as ResourceType, building.ownerId, building.x, building.y);
+            }
           }
         }
         // Without required input materials, the workshop must not advance production progress.
@@ -533,17 +715,28 @@ export class Economy {
         building.productionProgress = 0;
 
         if (canProduce) {
-          // Consume inputs
-          for (const inp of inputs) {
-            const disc = inp.resource as number;
-            building.inputBuffer[disc] -= inp.amount;
+          // Consume inputs from building buffer AND sync global stockpile
+          if (foodMine && chosenMineFood !== null) {
+            const disc = chosenMineFood as number;
+            building.inputBuffer[disc] = Math.max(0, building.inputBuffer[disc] - 1);
+            if (building.ownerId === 1) {
+              this.resources[disc] = Math.max(0, (this.resources[disc] ?? 0) - 1);
+            }
+          } else {
+            for (const inp of inputs) {
+              const disc = inp.resource as number;
+              building.inputBuffer[disc] -= inp.amount;
+              if (building.ownerId === 1) {
+                this.resources[disc] = Math.max(0, (this.resources[disc] ?? 0) - inp.amount);
+              }
+            }
           }
 
-          // Produce outputs (from nation.json or hardcoded fallback)
+          // Produce outputs (from nation.json or hardcoded fallback; +1 bonus ore for favorite mine food)
           const outputs = this.getBuildingOutputs(building.kind);
           for (const out of outputs) {
             const disc = out.resource as number;
-            building.outputBuffer[disc] += out.amount;
+            building.outputBuffer[disc] += out.amount + (favoriteMineBonus ? 1 : 0);
           }
 
           // Transfer outputs to global storage AND spawn physical world items

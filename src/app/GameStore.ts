@@ -96,6 +96,7 @@ export interface SelectedBuildingSnapshot {
   storageItems?: StorageItemStatus[];
   storageCapacityBonus?: number;
   housingBonus?: number;
+  canDemolish?: boolean;
 }
 
 export interface SelectedUnitSnapshot {
@@ -197,6 +198,7 @@ export interface GameCommands {
     mapSize?: MapSizeOption,
     theme?: ThemeId,
     scenario?: import('../game/ScenarioPresets').ScenarioId,
+    difficulty?: import('../game/EnemyAI').DifficultyLevel,
   ) => void;
   startCampaignMission: (missionId: string) => void;
   startMultiplayerMatch: (session: {
