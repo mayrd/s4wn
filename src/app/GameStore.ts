@@ -207,6 +207,7 @@ export interface GameSnapshot {
   housingCap: number;
   militaryCount: number;
   placingBuilding: BuildingType | null;
+  placingDecoration: import('../game/Decorations').DecorationTier | null;
   selectedBuilding: SelectedBuildingSnapshot | null;
   selectedUnits: SelectedUnitSnapshot[];
   tacticalOrderMode: 'patrol' | 'attack_move' | null;
@@ -278,6 +279,7 @@ export interface GameCommands {
   cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
+  setPlacingDecoration: (tier: import('../game/Decorations').DecorationTier | null) => void;
   recruitUnit: (kind: UnitKind) => void;
   promoteSelectedUnits: () => void;
   commissionVessel: (buildingIndex: number, kind: 'warship' | 'ferry') => void;
@@ -366,6 +368,7 @@ export class GameStore {
       housingCap: 28,
       militaryCount: 0,
       placingBuilding: null,
+      placingDecoration: null,
       selectedBuilding: null,
       selectedUnits: [],
       tacticalOrderMode: null,

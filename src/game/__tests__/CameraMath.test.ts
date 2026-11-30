@@ -54,4 +54,29 @@ describe('CameraMath', () => {
     expect(right.x).toBeCloseTo(37, 5);
     expect(right.z).toBeCloseTo(32, 5);
   });
+
+  test('computePinchZoomRadius zooms in on spread, zooms out on pinch, and clamps bounds', async () => {
+    const { computePinchZoomRadius, computeTwoFingerDelta } = await import('../CameraMath');
+    // Spreading fingers apart (100px -> 125px) zooms IN (smaller radius)
+    expect(computePinchZoomRadius(40, 100, 125)).toBeCloseTo(32, 3);
+    // Pinching together (125px -> 100px) zooms OUT (larger radius)
+    expect(computePinchZoomRadius(40, 125, 100)).toBeCloseTo(50, 3);
+    // Clamps to min/max bounds
+    expect(computePinchZoomRadius(7, 100, 200, 6, 85)).toBe(6);
+    expect(computePinchZoomRadius(80, 200, 100, 6, 85)).toBe(85);
+    // Zero-distance guard
+    expect(computePinchZoomRadius(30, 0, 100)).toBe(30);
+
+    const delta = computeTwoFingerDelta(
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 120, y: 110 },
+      { x: 240, y: 110 },
+    );
+    expect(delta.dx).toBeCloseTo(30, 5);
+    expect(delta.dy).toBeCloseTo(10, 5);
+    expect(delta.prevDist).toBeCloseTo(100, 5);
+    expect(delta.curDist).toBeCloseTo(120, 5);
+  });
 });
+

@@ -925,3 +925,21 @@ html, body {
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+/* ── Touch / Tablet Responsive Ergonomics ── */
+#renderCanvas {
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .btn,
+  .tab-btn,
+  .build-item {
+    min-height: 36px;
+  }
+
+  .top-bar {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}

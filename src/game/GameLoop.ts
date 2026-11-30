@@ -25,6 +25,7 @@ import { DarkBlightSystem, isDarkBlightBuilding } from './DarkBlightSystem';
 import { NavalFleet } from './NavalFleet';
 import { tickDonkeyCarts } from './MilitaryWarfare';
 import { MatchStatsTracker } from './MatchStats';
+import { DecorationManager } from './Decorations';
 import { Terrain, UnitKind, UnitState } from './types';
 
 export interface GameState {
@@ -59,6 +60,7 @@ export class GameLoop {
   alertInbox: AlertInbox;
   darkBlight: DarkBlightSystem;
   navalFleet: NavalFleet;
+  decorations: DecorationManager = new DecorationManager();
   matchStats: MatchStatsTracker = new MatchStatsTracker();
 
   private prevBuildingHp = new Map<number, number>();
@@ -969,6 +971,7 @@ export class GameLoop {
       roads: this.roadNetwork.serialize(),
       darkBlight: this.darkBlight.serialize(),
       matchStats: this.matchStats.serialize(),
+      decorations: this.decorations.serialize(),
       ...(extras ?? {}),
     };
     return SaveManager.save(
@@ -1016,6 +1019,11 @@ export class GameLoop {
     this.matchStats = new MatchStatsTracker();
     if (data.matchStats) {
       this.matchStats.deserialize(data.matchStats);
+    }
+    this.decorations = new DecorationManager();
+    if (data.decorations) {
+      this.decorations.deserialize(data.decorations);
+      this.economy.decorationCombatBonus = this.decorations.getTotalCombatBonus(1);
     }
     this.matchStatsSeeded = false;
     this.tickAccumulator = 0;

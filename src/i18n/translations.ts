@@ -43,6 +43,8 @@ export const EN_TRANSLATIONS = {
   'tab.mining': 'Mining',
   'tab.military': 'Military',
   'tab.divine': 'Divine',
+  'tab.decor': 'Decor',
+  'decor.combatBonusHint': 'Monument — grants +{bonus} Combat Strength (Kampfkraft) to all your soldiers',
   'tab.recruit': 'Recruit',
 
   // Recruit Units
@@ -290,6 +292,8 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'tab.mining': 'Bergbau',
   'tab.military': 'Militär',
   'tab.divine': 'Magie',
+  'tab.decor': 'Zierde',
+  'decor.combatBonusHint': 'Denkmal — verleiht allen Soldaten +{bonus} Kampfkraft',
   'tab.recruit': 'Rekrutieren',
 
   'recruit.bowman': '{nation}-Bogenschütze',
@@ -527,6 +531,8 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'tab.mining': 'Mines',
   'tab.military': 'Armée',
   'tab.divine': 'Magie',
+  'tab.decor': 'Décor',
+  'decor.combatBonusHint': 'Monument — octroie +{bonus} Force de combat à tous vos soldats',
   'tab.recruit': 'Recruter',
 
   'recruit.bowman': 'Archer {nation}',
@@ -764,6 +770,8 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'tab.mining': 'Minería',
   'tab.military': 'Militar',
   'tab.divine': 'Magia',
+  'tab.decor': 'Adornos',
+  'decor.combatBonusHint': 'Monumento — otorga +{bonus} Fuerza de combate a todos tus soldados',
   'tab.recruit': 'Reclutar',
 
   'recruit.bowman': 'Arquero {nation}',
