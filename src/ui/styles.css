@@ -302,6 +302,64 @@ html, body {
   color: var(--text-muted);
 }
 
+.build-cost-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.cost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.72rem;
+  color: #e6dcc7;
+}
+
+.cost-chip.cost-missing {
+  color: #ff8b85;
+}
+
+.control-groups-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 268px;
+  display: flex;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.cg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border-gold);
+}
+
+.cg-key {
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.cg-count {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+@keyframes minimapPingPulse {
+  0% { opacity: 1; stroke-width: 2.2; }
+  70% { opacity: 0.25; stroke-width: 1; }
+  100% { opacity: 1; stroke-width: 2.2; }
+}
+
+.minimap-ping {
+  animation: minimapPingPulse 1.2s ease-in-out infinite;
+}
+
 /* ── Bottom Selection Card & Status Toast ────────────────────────── */
 
 .selection-card {

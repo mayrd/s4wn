@@ -78,6 +78,13 @@ export class InputController {
     return this.selectedUnitIds;
   }
 
+  /** Programmatically select a set of unit IDs (used by Ctrl+1..9 control groups & Tab cycling). */
+  setSelectedUnitIds(ids: Iterable<number>): void {
+    this.selectedBuildingIndex = null;
+    this.selectedUnitIds = new Set(ids);
+    this.callbacks.onSelectionChanged(new Set(this.selectedUnitIds), null);
+  }
+
   getSelectedBuildingIndex(): number | null {
     return this.selectedBuildingIndex;
   }

@@ -222,6 +222,7 @@ store.commands = {
   setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),
   pioneerExpandHere: () => controller?.pioneerExpandHere(),
   focusCamera: (x, z) => controller?.focusCamera(x, z),
+  recallControlGroup: (slot) => controller?.recallControlGroup(slot),
   skipTutorialStep: () => controller?.skipTutorialStep(),
   closeTutorial: () => controller?.closeTutorial(),
   toggleDebug: () => controller?.toggleDebug(),

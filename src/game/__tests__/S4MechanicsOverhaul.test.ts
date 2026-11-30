@@ -265,6 +265,8 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
     loop.tickPlayerDefenseAndHealing();
     expect(emptyTower.ownerId).toBe(PLAYER_ID);
     expect(emptyTower.garrisonUnitIds).toContain(capturer.id);
+    const capEvents = loop.drainCombatVisualEvents();
+    expect(capEvents.some(e => e.type === 'tower_capture' && e.ownerId === PLAYER_ID)).toBe(true);
 
     loop.state.ticks = 15;
     loop.tickPlayerDefenseAndHealing();
@@ -273,6 +275,9 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
     loop.state.ticks = 20;
     loop.tickPlayerDefenseAndHealing();
     expect(wounded.hp).toBeGreaterThan(40);
+    const healEvents = loop.drainCombatVisualEvents();
+    expect(healEvents.some(e => e.type === 'heal')).toBe(true);
+    expect(loop.drainCombatVisualEvents()).toHaveLength(0);
   });
 
   test('Phase 4: EnemyAI difficulty scales intervals, garrison cap, and tower damage across easy/normal/hard', () => {

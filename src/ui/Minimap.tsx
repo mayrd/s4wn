@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { MinimapSnapshot, GameCommands } from '../app/GameStore';
+import { useTranslation } from '../i18n/i18n';
 
 interface MinimapProps {
   minimap: MinimapSnapshot;
@@ -7,8 +8,10 @@ interface MinimapProps {
 }
 
 export function Minimap({ minimap, commands }: MinimapProps) {
+  const { t } = useTranslation();
   const size = 160;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const draggingRef = useRef(false);
   const sx = (x: number) => (x / minimap.width) * size;
   const sy = (y: number) => (y / minimap.height) * size;
 
@@ -25,21 +28,42 @@ export function Minimap({ minimap, commands }: MinimapProps) {
     ctx.putImageData(imgData, 0, 0);
   }, [minimap.terrainRgba, minimap.width, minimap.height]);
 
-  const onClick = (e: MouseEvent) => {
+  const panToEvent = (e: PointerEvent) => {
     const target = e.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
-    const rx = (e.clientX - rect.left) / rect.width;
-    const ry = (e.clientY - rect.top) / rect.height;
+    const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     commands.focusCamera(rx * minimap.width, ry * minimap.height);
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    draggingRef.current = true;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    panToEvent(e);
+  };
+
+  const onPointerMove = (e: PointerEvent) => {
+    if (!draggingRef.current) return;
+    panToEvent(e);
+  };
+
+  const onPointerUp = (e: PointerEvent) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
   };
 
   return (
     <div
       class="minimap-box"
       data-testid="minimap"
-      onClick={onClick}
-      title="Click to move camera"
-      style={{ width: `${size}px`, height: `${size}px`, overflow: 'hidden' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      title={t('minimap.hint')}
+      style={{ width: `${size}px`, height: `${size}px`, overflow: 'hidden', touchAction: 'none' }}
     >
       <canvas
         ref={canvasRef}
@@ -69,6 +93,20 @@ export function Minimap({ minimap, commands }: MinimapProps) {
         ))}
         {minimap.playerUnits.map((u, i) => (
           <circle key={`pu-${i}`} cx={sx(u.x)} cy={sy(u.y)} r="2" fill="#ff8a80" />
+        ))}
+
+        {/* Pulsing alert / combat pings */}
+        {(minimap.pings ?? []).map((p, i) => (
+          <circle
+            key={`ping-${i}`}
+            class="minimap-ping"
+            cx={sx(p.x)}
+            cy={sy(p.y)}
+            r="6"
+            fill="none"
+            stroke={p.category === 'warfare' ? '#ff5252' : '#ffd54f'}
+            strokeWidth="1.6"
+          />
         ))}
 
         {/* Camera viewport reticle */}

@@ -35,6 +35,13 @@ export interface GameState {
   showFullMap: boolean;
 }
 
+export interface CombatVisualEvent {
+  type: 'heal' | 'tower_capture';
+  x: number;
+  y: number;
+  ownerId?: number;
+}
+
 export class GameLoop {
   economy: Economy;
   unitManager: UnitManager;
@@ -55,6 +62,15 @@ export class GameLoop {
   private prevBuildingHp = new Map<number, number>();
   private completedBuildingIds = new Set<number>();
   private blightSeeded = false;
+  private combatVisualEvents: CombatVisualEvent[] = [];
+
+  /** Drain queued visual events (healing bursts, tower captures) for the 3D renderer. */
+  drainCombatVisualEvents(): CombatVisualEvent[] {
+    if (this.combatVisualEvents.length === 0) return [];
+    const out = this.combatVisualEvents;
+    this.combatVisualEvents = [];
+    return out;
+  }
 
   state: GameState = {
     gameTime: 0,
@@ -535,6 +551,7 @@ export class GameLoop {
           const max = u.getMaxHp();
           if (u.hp < max && Math.hypot(u.x - b.x, u.y - b.y) <= 10) {
             u.hp = Math.min(max, u.hp + 12);
+            this.combatVisualEvents.push({ type: 'heal', x: u.x, y: u.y, ownerId: u.ownerId });
           }
         }
       }
@@ -599,6 +616,7 @@ export class GameLoop {
             b.ownerId = capturer.ownerId;
             this.economy.garrisonUnit(b.index, capturer.id);
             capturer.garrison(b.index);
+            this.combatVisualEvents.push({ type: 'tower_capture', x: b.x, y: b.y, ownerId: capturer.ownerId });
             territoryChanged = true;
             this.alertInbox.push(
               {
