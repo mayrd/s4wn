@@ -97,6 +97,8 @@ export interface SelectedBuildingSnapshot {
   storageCapacityBonus?: number;
   housingBonus?: number;
   canDemolish?: boolean;
+  workCenterX?: number;
+  workCenterY?: number;
 }
 
 export interface SelectedUnitSnapshot {
@@ -124,6 +126,7 @@ export interface MinimapSnapshot {
   enemyBuildings: Array<{ x: number; y: number }>;
   playerUnits: Array<{ x: number; y: number }>;
   enemyUnits: Array<{ x: number; y: number }>;
+  pings?: Array<{ x: number; y: number; category: string }>;
   cameraX: number;
   cameraZ: number;
 }
@@ -185,6 +188,7 @@ export interface GameSnapshot {
   placingBuilding: BuildingType | null;
   selectedBuilding: SelectedBuildingSnapshot | null;
   selectedUnits: SelectedUnitSnapshot[];
+  controlGroups: Array<{ slot: number; count: number }>;
   selectionBox: SelectionBox | null;
   statusMessage: string | null;
   tutorial: TutorialSnapshot | null;
@@ -256,6 +260,7 @@ export interface GameCommands {
   setSelectedUnitsStance: (stance: UnitStance) => void;
   pioneerExpandHere: () => void;
   focusCamera: (x: number, z: number) => void;
+  recallControlGroup: (slot: number) => void;
   skipTutorialStep: () => void;
   closeTutorial: () => void;
   toggleDebug: () => void;
@@ -322,6 +327,7 @@ export class GameStore {
       placingBuilding: null,
       selectedBuilding: null,
       selectedUnits: [],
+      controlGroups: [],
       selectionBox: null,
       statusMessage: null,
       tutorial: null,

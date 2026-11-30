@@ -62,6 +62,7 @@ import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { findWaterfallSites } from '../game/ScenicFeatures';
 import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
+import { ControlGroupManager } from '../game/ControlGroups';
 import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -146,6 +147,8 @@ export class GameController {
   private weatherRenderer!: WeatherRenderer;
   private dayDuskCycle = false;
   private rallyPoint: { x: number; z: number } | null = null;
+  private controlGroups = new ControlGroupManager();
+  private soldierCycleIdx = 0;
   private resourceHistory: Record<number, number[]> = {};
   private campaignMissionId: string | null = null;
   private mpClient: MultiplayerClient | null = null;
@@ -457,12 +460,58 @@ export class GameController {
     window.addEventListener('resize', this.onResize);
 
     this.onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const k = e.key.toLowerCase();
+      if (k >= '1' && k <= '9') {
+        const slot = Number(k);
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          const sel = Array.from(this.inputController.getSelectedUnitIds());
+          if (sel.length > 0) {
+            this.controlGroups.assign(slot, sel);
+            this.setStatus(`Assigned ${sel.length} unit${sel.length > 1 ? 's' : ''} to Group ${slot}`);
+            this.pushSnapshot();
+          }
+        } else {
+          this.recallControlGroup(slot);
+        }
+        return;
+      }
       if (k === 'h') {
         this.cameraController.focusOn(this.startCamX, this.startCamZ);
         this.setStatus('Centered on Castle');
         this.pushSnapshot();
+      } else if (k === ' ') {
+        e.preventDefault();
+        const alerts = this.gameLoop.alertInbox.getAlerts();
+        const target = alerts.find(a => !a.read) ?? alerts[0];
+        if (target) {
+          this.cameraController.focusOn(target.x, target.y);
+          this.gameLoop.alertInbox.markRead(target.id);
+          this.setStatus(`🔔 ${target.title}`);
+        } else {
+          this.cameraController.focusOn(this.startCamX, this.startCamZ);
+          this.setStatus('Centered on Castle');
+        }
+        this.pushSnapshot();
+      } else if (k === 'e') {
+        this.toggleEconomyPanel();
+      } else if (k === 'r') {
+        this.toggleRoadMode();
+      } else if (k === 'p') {
+        this.togglePause();
+      } else if (k === 'tab') {
+        e.preventDefault();
+        const fighters = this.gameLoop.unitManager
+          .getAliveUnits()
+          .filter(u => u.ownerId === PLAYER_ID && u.canFight() && !u.isGarrisoned());
+        if (fighters.length > 0) {
+          const u = fighters[this.soldierCycleIdx % fighters.length];
+          this.soldierCycleIdx = (this.soldierCycleIdx + 1) % fighters.length;
+          this.inputController.setSelectedUnitIds([u.id]);
+          this.cameraController.focusOn(u.x, u.y);
+          this.pushSnapshot();
+        }
       } else if (k === 't') {
         this.cycleTheme();
       } else if (k === 'm') {
@@ -571,6 +620,14 @@ export class GameController {
         this.effectsRenderer.spawnWorkChips(ev.x, ev.y, ev.kind);
         const foley = ev.kind === 'stone' ? 'pickaxe_clink' : ev.kind === 'grain' ? 'scythe_swish' : 'axe_chop';
         soundManager.playSpatial(foley, ev.x, ev.y, camPos.x, camPos.z, camRadius, 0.65);
+      }
+    }
+    for (const cev of this.gameLoop.drainCombatVisualEvents()) {
+      if (cev.type === 'heal') {
+        this.effectsRenderer.spawnHealBurst(cev.x, cev.y);
+      } else if (cev.type === 'tower_capture') {
+        this.effectsRenderer.spawnCaptureBurst(cev.x, cev.y, cev.ownerId ?? 1);
+        soundManager.play('horn', 0.55);
       }
     }
 
@@ -1289,6 +1346,23 @@ export class GameController {
     this.cameraController.focusOn(x, z);
   }
 
+  recallControlGroup(slot: number): void {
+    const aliveUnits = this.gameLoop.unitManager.getAliveUnits().filter(u => u.ownerId === PLAYER_ID);
+    const aliveSet = new Set(aliveUnits.map(u => u.id));
+    const { unitIds, shouldFocus } = this.controlGroups.recall(slot, aliveSet);
+    if (unitIds.length === 0) return;
+    this.inputController.setSelectedUnitIds(unitIds);
+    if (shouldFocus) {
+      const members = aliveUnits.filter(u => unitIds.includes(u.id));
+      if (members.length > 0) {
+        const cx = members.reduce((s, u) => s + u.x, 0) / members.length;
+        const cy = members.reduce((s, u) => s + u.y, 0) / members.length;
+        this.cameraController.focusOn(cx, cy);
+      }
+    }
+    this.pushSnapshot();
+  }
+
   toggleDebug(): void {
     this.debugState = { ...this.debugState, open: !this.debugState.open };
     this.pushSnapshot();
@@ -1599,12 +1673,21 @@ export class GameController {
         storageCapacityBonus: isStorage ? 50 : undefined,
         housingBonus,
         canDemolish,
+        workCenterX: rawB.workCenterX,
+        workCenterY: rawB.workCenterY,
       };
     }
 
-    // Show 3D Work-Area Flag whenever a gatherer building with a work-area is selected
+    // Show 3D Work-Area / Rally Flag whenever a gatherer or Barracks is selected
     this.updateWorkAreaFlag(
-      rawB && rawB.constructionProgress >= 1.0 && (rawB.workCenterX !== undefined || rawB.kind === BuildingType.Woodcutter || rawB.kind === BuildingType.Stonecutter || rawB.kind === BuildingType.Farm || rawB.kind === BuildingType.Fisherman)
+      rawB &&
+        rawB.constructionProgress >= 1.0 &&
+        (rawB.workCenterX !== undefined ||
+          rawB.kind === BuildingType.Woodcutter ||
+          rawB.kind === BuildingType.Stonecutter ||
+          rawB.kind === BuildingType.Farm ||
+          rawB.kind === BuildingType.Fisherman ||
+          rawB.kind === BuildingType.Barracks)
         ? { x: rawB.workCenterX ?? rawB.x, z: rawB.workCenterY ?? rawB.y }
         : null,
     );
@@ -1696,6 +1779,7 @@ export class GameController {
       militaryCount: playerUnits.filter(u => u.canFight()).length,
       selectedBuilding,
       selectedUnits,
+      controlGroups: this.controlGroups.getSummary(new Set(playerUnits.map(u => u.id))),
       statusMessage: this.statusMessage,
       tutorial: this.tutorial.getSnapshot(),
       minimap: {
@@ -1715,6 +1799,11 @@ export class GameController {
         enemyUnits: enemyUnits
           .filter(u => this.gameLoop.map.getVisibility(Math.floor(u.x), Math.floor(u.y)) > 0.08)
           .map(u => ({ x: u.x, y: u.y })),
+        pings: this.gameLoop.alertInbox
+          .getAlerts()
+          .filter(a => this.gameLoop.state.ticks - a.tick <= 150)
+          .slice(0, 6)
+          .map(a => ({ x: a.x, y: a.y, category: a.category })),
         cameraX: cam.x,
         cameraZ: cam.z,
       },

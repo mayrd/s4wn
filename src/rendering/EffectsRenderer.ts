@@ -201,14 +201,74 @@ export class EffectsRenderer {
     }
   }
 
+  /** Soft emerald healing pulse + sparkles when a Healer hut restores soldier HP. */
+  spawnHealBurst(x: number, z: number): void {
+    const wy = this.map.getHeightAt(x, z) + 0.14;
+    const ring = MeshBuilder.CreateTorus(
+      `heal-ring-${Date.now()}`,
+      { diameter: 0.75, thickness: 0.06, tessellation: 16 },
+      this.scene,
+    );
+    ring.position.set(x, wy, z);
+    ring.isPickable = false;
+    const mat = new StandardMaterial(`heal-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(0.32, 0.95, 0.52);
+    mat.emissiveColor = new Color3(0.24, 0.85, 0.44);
+    mat.disableLighting = true;
+    mat.alpha = 0.85;
+    ring.material = mat;
+    this.pulses.push({ mesh: ring, mat, age: 0, maxAge: 0.7 });
+
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI * 2 * i) / 4;
+      this.spawnColoredSparkle(
+        x + Math.cos(a) * 0.25,
+        z + Math.sin(a) * 0.25,
+        Math.cos(a) * 0.35,
+        Math.sin(a) * 0.35,
+        new Color3(0.38, 0.96, 0.56),
+      );
+    }
+  }
+
+  /** Faction-colored celebratory ring + golden sparks when a Guard Tower / Fortress is captured. */
+  spawnCaptureBurst(x: number, z: number, ownerId: number): void {
+    const wy = this.map.getHeightAt(x, z) + 0.2;
+    const ring = MeshBuilder.CreateTorus(
+      `capture-ring-${Date.now()}`,
+      { diameter: 1.8, thickness: 0.11, tessellation: 20 },
+      this.scene,
+    );
+    ring.position.set(x, wy, z);
+    ring.isPickable = false;
+    const col = ownerId === 1 ? new Color3(0.95, 0.28, 0.24) : new Color3(0.35, 0.58, 0.98);
+    const mat = new StandardMaterial(`capture-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = col;
+    mat.emissiveColor = col;
+    mat.disableLighting = true;
+    mat.alpha = 0.9;
+    ring.material = mat;
+    this.pulses.push({ mesh: ring, mat, age: 0, maxAge: 1.0 });
+
+    this.spawnFloatingLabel(x, z, ownerId === 1 ? '⚑ Captured!' : '⚑ Lost!', ownerId === 1 ? '#ffd54f' : '#ff8a80');
+    for (let i = 0; i < 8; i++) {
+      const a = (Math.PI * 2 * i) / 8;
+      this.spawnColoredSparkle(x + Math.cos(a) * 0.5, z + Math.sin(a) * 0.5, Math.cos(a) * 0.9, Math.sin(a) * 0.9, col);
+    }
+  }
+
   private spawnSparkle(x: number, z: number, vx: number, vz: number): void {
+    this.spawnColoredSparkle(x, z, vx, vz, new Color3(1.0, 0.88, 0.35));
+  }
+
+  private spawnColoredSparkle(x: number, z: number, vx: number, vz: number, col: Color3): void {
     const mesh = MeshBuilder.CreateBox('sparkle', { size: 0.16 }, this.scene);
     mesh.position.set(x, this.map.getHeightAt(x, z) + 1.2, z);
     mesh.isPickable = false;
 
     const mat = new StandardMaterial('sparkle-mat', this.scene);
-    mat.diffuseColor = new Color3(1.0, 0.88, 0.35);
-    mat.emissiveColor = new Color3(0.95, 0.78, 0.25);
+    mat.diffuseColor = col;
+    mat.emissiveColor = col.scale(0.85);
     mat.disableLighting = true;
     mat.alpha = 0.95;
     mesh.material = mat;

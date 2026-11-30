@@ -351,6 +351,15 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
             </div>
           )}
 
+        {/* Completed Barracks: Rally Point Info */}
+        {isComplete && selectedBuilding.kind === BuildingType.Barracks && selectedBuilding.workCenterX !== undefined && selectedBuilding.workCenterY !== undefined && (
+          <div class="selection-section">
+            <div class="selection-subnote" style={{ marginTop: 0 }}>
+              ⚑ {t('sel.rallyAt', { x: selectedBuilding.workCenterX, y: selectedBuilding.workCenterY })}
+            </div>
+          </div>
+        )}
+
         {isOwned && (
           <div class="selection-actions">
             {isComplete && (isProducer || isStorage) && (
@@ -367,6 +376,15 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                 onClick={() => commands.relocateWorkArea(selectedBuilding.index)}
               >
                 {t('sel.setWorkArea')}
+              </button>
+            )}
+            {isComplete && selectedBuilding.kind === BuildingType.Barracks && (
+              <button
+                class="btn btn-sm"
+                data-testid="btn-set-rally-point"
+                onClick={() => commands.relocateWorkArea(selectedBuilding.index)}
+              >
+                {t('sel.setRallyPoint')}
               </button>
             )}
             {isComplete && (selectedBuilding.maxGarrison ?? 0) > 0 && (

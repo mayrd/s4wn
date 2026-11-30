@@ -49,6 +49,24 @@ export function App({ store }: AppProps) {
         />
       )}
 
+      {snap.controlGroups.length > 0 && (
+        <div class="control-groups-bar" data-testid="control-groups-bar">
+          {snap.controlGroups.map((g) => (
+            <button
+              key={g.slot}
+              type="button"
+              class="btn btn-sm cg-pill"
+              data-testid={`control-group-${g.slot}`}
+              title={`Group ${g.slot} (${g.count}) — click or press ${g.slot}`}
+              onClick={() => commands.recallControlGroup(g.slot)}
+            >
+              <span class="cg-key">{g.slot}</span>
+              <span class="cg-count">{g.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {snap.statusMessage && (
         <div class="status-toast" data-testid="status-toast">
           {snap.statusMessage}

@@ -60,6 +60,9 @@ interface RenderedBuilding {
   sockets: BuildingSocketMap | null;
   statusBeacon: Mesh | null;
   beaconBaseY: number;
+  hpBg: Mesh;
+  hpFill: Mesh;
+  hpFillMat: StandardMaterial;
 }
 
 export class BuildingRenderer implements BuildingSocketProvider {
@@ -212,6 +215,21 @@ export class BuildingRenderer implements BuildingSocketProvider {
           }
         } else if (entry.statusBeacon) {
           entry.statusBeacon.isVisible = false;
+        }
+        // Floating 3D HP bar — automatically shown whenever a building is damaged
+        const hpRatio = b.maxHp > 0 ? Math.max(0, Math.min(1, b.hp / b.maxHp)) : 1;
+        const showHp = hpRatio < 0.99;
+        entry.hpBg.isVisible = showHp;
+        entry.hpFill.isVisible = showHp;
+        if (showHp) {
+          entry.hpFill.scaling.x = Math.max(0.01, hpRatio);
+          entry.hpFill.position.x = -(1 - hpRatio) * 0.7;
+          entry.hpFillMat.diffuseColor =
+            hpRatio > 0.5
+              ? new Color3(0.25, 0.85, 0.3)
+              : hpRatio > 0.25
+                ? new Color3(0.95, 0.75, 0.2)
+                : new Color3(0.92, 0.22, 0.22);
         }
       }
     }
@@ -372,6 +390,31 @@ export class BuildingRenderer implements BuildingSocketProvider {
       statusBeacon.parent = node;
     }
 
+    // Floating billboarded 3D HP bar (hidden until building takes damage)
+    const hpBarY = beaconBaseY + 0.42;
+    const hpBgMat = new StandardMaterial(`${prefix}-hp-bg-mat`, this.scene);
+    hpBgMat.diffuseColor = new Color3(0.08, 0.08, 0.08);
+    hpBgMat.emissiveColor = new Color3(0.05, 0.05, 0.05);
+    hpBgMat.disableLighting = true;
+    const hpBg = MeshBuilder.CreatePlane(`${prefix}-hp-bg`, { width: 1.48, height: 0.16 }, this.scene);
+    hpBg.parent = node;
+    hpBg.position.set(0, hpBarY, 0);
+    hpBg.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    hpBg.material = hpBgMat;
+    hpBg.isPickable = false;
+    hpBg.isVisible = false;
+
+    const hpFillMat = new StandardMaterial(`${prefix}-hp-fill-mat`, this.scene);
+    hpFillMat.diffuseColor = new Color3(0.25, 0.85, 0.3);
+    hpFillMat.emissiveColor = new Color3(0.18, 0.55, 0.2);
+    hpFillMat.disableLighting = true;
+    const hpFill = MeshBuilder.CreatePlane(`${prefix}-hp-fill`, { width: 1.4, height: 0.11 }, this.scene);
+    hpFill.parent = hpBg;
+    hpFill.position.set(0, 0, -0.01);
+    hpFill.material = hpFillMat;
+    hpFill.isPickable = false;
+    hpFill.isVisible = false;
+
     const visibleToPlayer =
       owner !== 2 || this.map.getVisibility(Math.floor(b.x), Math.floor(b.y)) > 0.08;
     node.setEnabled(visibleToPlayer);
@@ -387,6 +430,9 @@ export class BuildingRenderer implements BuildingSocketProvider {
       sockets,
       statusBeacon,
       beaconBaseY,
+      hpBg,
+      hpFill,
+      hpFillMat,
     });
   }
 
