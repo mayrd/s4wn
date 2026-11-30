@@ -37,7 +37,7 @@ export interface GameState {
 }
 
 export interface CombatVisualEvent {
-  type: 'heal' | 'tower_capture';
+  type: 'heal' | 'tower_capture' | 'raid_warning';
   x: number;
   y: number;
   ownerId?: number;
@@ -232,6 +232,28 @@ export class GameLoop {
     // Combat AI & Enemy Outpost AI
     this.combatAI.tick();
     this.enemyAI.tick();
+    if (typeof this.enemyAI.consumeRaidEvents === 'function') {
+      for (const raid of this.enemyAI.consumeRaidEvents()) {
+        this.alertInbox.push(
+          {
+            category: 'warfare',
+            title: 'Incoming Enemy Raid!',
+            detail: `${raid.count} enemy raiders spotted marching toward your settlement.`,
+            x: Math.round(raid.fromX),
+            y: Math.round(raid.fromY),
+            tick: this.state.ticks,
+            dedupeKey: 'enemy-raid',
+          },
+          180,
+        );
+        this.combatVisualEvents.push({
+          type: 'raid_warning',
+          x: raid.fromX,
+          y: raid.fromY,
+          ownerId: 2,
+        });
+      }
+    }
     this.tickPlayerDefenseAndHealing();
 
     // Autonomous Pioneer border expansion, Geologist surveying, Dark Blight, Donkey Carts & Naval Fleet

@@ -153,6 +153,16 @@ export class Unit {
   projectileTargetY: number | null = null;
   /** If garrisoned, the building index this unit is defending */
   garrisonBuildingIndex: number | null = null;
+  /** Active patrol route between two waypoints (cycles continuously until stopped/re-ordered). */
+  patrolRoute: {
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    headingToEnd: boolean;
+  } | null = null;
+  /** Active attack-move destination (unit engages enemies en route and resumes march). */
+  attackMoveTarget: { x: number; y: number } | null = null;
   carrying: { resource: EconomyResourceType; amount: number } | null = null;
   logisticsTargetItemId: number | null = null;
   logisticsTargetBuildingIndex: number | null = null;

@@ -34,6 +34,8 @@ interface ArrowArc {
   to: Vector3;
   age: number;
   duration: number;
+  arcHeight?: number;
+  isSiege?: boolean;
 }
 
 interface SmokePuff {
@@ -158,7 +160,53 @@ export class EffectsRenderer {
 
     const from = new Vector3(fromX, this.map.getHeightAt(fromX, fromZ) + 1.8, fromZ);
     const to = new Vector3(toX, this.map.getHeightAt(toX, toZ) + 0.6, toZ);
-    this.arrows.push({ mesh, from, to, age: 0, duration: 0.45 });
+    this.arrows.push({ mesh, from, to, age: 0, duration: 0.45, arcHeight: 2.2, isSiege: false });
+  }
+
+  /** Spawn a high-arc War Machine siege boulder/cannonball that bursts on impact. */
+  spawnSiegeBoulder(fromX: number, fromZ: number, toX: number, toZ: number): void {
+    const mesh = MeshBuilder.CreateSphere(
+      `siege-boulder-${Date.now()}`,
+      { diameter: 0.42, segments: 8 },
+      this.scene,
+    );
+    const mat = new StandardMaterial(`siege-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(0.26, 0.24, 0.22);
+    mat.emissiveColor = new Color3(0.75, 0.28, 0.05);
+    mesh.material = mat;
+    mesh.isPickable = false;
+
+    const from = new Vector3(fromX, this.map.getHeightAt(fromX, fromZ) + 2.0, fromZ);
+    const to = new Vector3(toX, this.map.getHeightAt(toX, toZ) + 0.5, toZ);
+    this.arrows.push({ mesh, from, to, age: 0, duration: 0.72, arcHeight: 4.8, isSiege: true });
+  }
+
+  /** Fiery dust/ember explosion when a siege boulder impacts a target. */
+  spawnSiegeImpact(x: number, z: number): void {
+    const wy = this.map.getHeightAt(x, z) + 0.16;
+    const ring = MeshBuilder.CreateTorus(
+      `siege-ring-${Date.now()}`,
+      { diameter: 1.4, thickness: 0.12, tessellation: 18 },
+      this.scene,
+    );
+    ring.position.set(x, wy, z);
+    ring.isPickable = false;
+    const mat = new StandardMaterial(`siege-ring-mat-${Date.now()}`, this.scene);
+    mat.diffuseColor = new Color3(1.0, 0.48, 0.12);
+    mat.emissiveColor = new Color3(0.95, 0.32, 0.06);
+    mat.alpha = 0.92;
+    ring.material = mat;
+    this.pulses.push({ mesh: ring, mat, age: 0, maxAge: 0.75 });
+
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 * i) / 6;
+      this.spawnSparkle(
+        x + Math.cos(a) * 0.45,
+        z + Math.sin(a) * 0.45,
+        Math.cos(a) * 0.9,
+        Math.sin(a) * 0.9,
+      );
+    }
   }
 
   /** Spawn a rising billboarded text popup (e.g. "+1 Wood", "Complete!"). */
@@ -293,18 +341,22 @@ export class EffectsRenderer {
       p.mat.alpha = (1 - t) * 0.9;
     }
 
-    // 2. Update flying arrow arcs
+    // 2. Update flying arrow & siege boulder arcs
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i];
       a.age += dt;
       const t = a.age / a.duration;
       if (t >= 1) {
+        if (a.isSiege) {
+          this.spawnSiegeImpact(a.to.x, a.to.z);
+          a.mesh.material?.dispose();
+        }
         a.mesh.dispose();
         this.arrows.splice(i, 1);
         continue;
       }
       const pos = Vector3.Lerp(a.from, a.to, t);
-      pos.y += Math.sin(t * Math.PI) * 2.2;
+      pos.y += Math.sin(t * Math.PI) * (a.arcHeight ?? 2.2);
       a.mesh.position.copyFrom(pos);
       a.mesh.lookAt(a.to);
     }
