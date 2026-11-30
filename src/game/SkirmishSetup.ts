@@ -135,14 +135,26 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.logistics.spawnItem(ResourceType.Stone, px - 1, py - 2);
   }
 
-  // Starting settlers & small escort
+  // Starting settlers (14 Settlers + 4 Workers = 18 civilians) & small escort
   const pUnits: Array<[UnitKind, number, number]> = [
     [UnitKind.Settler, px + 2, py + 1],
     [UnitKind.Settler, px + 3, py + 1],
     [UnitKind.Settler, px + 2, py + 2],
     [UnitKind.Settler, px + 3, py + 2],
+    [UnitKind.Settler, px + 1, py + 2],
+    [UnitKind.Settler, px + 1, py + 3],
+    [UnitKind.Settler, px + 2, py + 3],
+    [UnitKind.Settler, px + 3, py + 3],
+    [UnitKind.Settler, px - 1, py + 2],
+    [UnitKind.Settler, px - 1, py + 3],
+    [UnitKind.Settler, px + 2, py - 1],
+    [UnitKind.Settler, px + 3, py - 1],
+    [UnitKind.Settler, px + 2, py - 2],
+    [UnitKind.Settler, px + 3, py - 2],
     [UnitKind.Worker, px - 2, py + 1],
     [UnitKind.Worker, px - 2, py + 2],
+    [UnitKind.Worker, px - 3, py + 1],
+    [UnitKind.Worker, px - 3, py + 2],
     [UnitKind.Pioneer, px + 4, py - 1],
     [UnitKind.Pioneer, px + 4, py + 0],
     [UnitKind.Swordsman, px + 3, py + 4],

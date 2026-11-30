@@ -371,4 +371,57 @@ describe('Economy — StorageYard capacity', () => {
     expect(added).toBe(10); // 100 - 90 = 10 room
     expect(economy.getResource(ResourceType.Gold)).toBe(100);
   });
+
+  test('StorageYard inventory reports all 19 resources and per-resource allow/block filters logistics demands', () => {
+    const economy = new Economy();
+    const map = makeBuildableMap(10, 10, 1);
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 3, 3, map, 1)!;
+    yard.inputBuffer[ResourceType.Wood] = 7;
+    yard.inputBuffer[ResourceType.Stone] = 3;
+
+    const inv = economy.getStorageInventory(yard.index);
+    expect(inv).toHaveLength(19);
+    expect(inv.find(i => i.resource === ResourceType.Wood)).toEqual({
+      resource: ResourceType.Wood,
+      stored: 7,
+      allowed: true,
+    });
+    expect(inv.find(i => i.resource === ResourceType.Stone)?.stored).toBe(3);
+
+    // Tick registers demands for all 19 allowed resources
+    economy.tick(1.0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
+    ).toBe(true);
+
+    // Blocking Wood removes pending demand immediately and prevents re-registration on tick
+    expect(economy.toggleStorageResourceAllowed(yard.index, ResourceType.Wood)).toBe(false);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
+    ).toBe(false);
+    economy.tick(1.0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
+    ).toBe(false);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Stone),
+    ).toBe(true);
+
+    // Block All / Allow All controls
+    economy.setAllStorageResourcesAllowed(yard.index, false);
+    economy.tick(1.0);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(0);
+
+    economy.setAllStorageResourcesAllowed(yard.index, true);
+    economy.tick(1.0);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(19);
+
+    // Save/load preserves storageAllowed settings
+    economy.setStorageResourceAllowed(yard.index, ResourceType.Coal, false);
+    const saved = economy.toJSON();
+    const restored = new Economy();
+    restored.restoreFromJSON(saved);
+    expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Coal)).toBe(false);
+    expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Wood)).toBe(true);
+  });
 });

@@ -19,6 +19,7 @@ import { GameAlert } from '../game/AlertInbox';
 import { TargetQuantityRule } from '../game/EconomyDistribution';
 import { BuildingHealthStatus } from '../game/BuildCapabilities';
 import { PlayableNation } from './AssetManifest';
+import { TranslationKey } from '../i18n/translations';
 
 export interface EditorStateSnapshot {
   open: boolean;
@@ -54,6 +55,19 @@ export interface BuildingOutputStatus {
   waitingOnGround: number;
 }
 
+export interface StorageItemStatus {
+  resource: ResourceType;
+  stored: number;
+  allowed: boolean;
+}
+
+export interface UnitTaskDescriptor {
+  key: TranslationKey;
+  params?: Record<string, string | number>;
+  buildingKind?: BuildingType;
+  resourceType?: ResourceType;
+}
+
 export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
@@ -68,6 +82,7 @@ export interface SelectedBuildingSnapshot {
   diggerAssigned: number | null;
   builderAssigned: number | null;
   isActive: boolean;
+  healthStatus: BuildingHealthStatus;
   inputs: BuildingInputStatus[];
   outputs: BuildingOutputStatus[];
   productionProgress: number;
@@ -78,6 +93,9 @@ export interface SelectedBuildingSnapshot {
   maxGarrison?: number;
   outputPileCount?: number;
   outputLimit?: number;
+  storageItems?: StorageItemStatus[];
+  storageCapacityBonus?: number;
+  housingBonus?: number;
 }
 
 export interface SelectedUnitSnapshot {
@@ -93,6 +111,7 @@ export interface SelectedUnitSnapshot {
   role: 'Carrier' | 'Digger' | 'Builder' | 'Worker' | 'Pioneer' | 'Soldier' | 'Idle';
   carrying: { resource: ResourceType; amount: number } | null;
   taskSummary: string;
+  taskDescriptor?: UnitTaskDescriptor;
   onOwnedTile: boolean;
 }
 
@@ -159,6 +178,7 @@ export interface GameSnapshot {
   storageCapacity: number;
   combatStrength: number;
   population: number;
+  freeSettlers: number;
   housingCap: number;
   militaryCount: number;
   placingBuilding: BuildingType | null;
@@ -228,6 +248,8 @@ export interface GameCommands {
   commissionVessel: (buildingIndex: number, kind: 'warship' | 'ferry') => void;
   castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
+  toggleStorageResource: (buildingIndex: number, resource: ResourceType) => void;
+  setAllStorageResources: (buildingIndex: number, allowed: boolean) => void;
   demolishBuilding: (buildingIndex: number) => void;
   setSelectedUnitsStance: (stance: UnitStance) => void;
   pioneerExpandHere: () => void;
@@ -292,7 +314,8 @@ export class GameStore {
       storageCapacity: 50,
       combatStrength: 0,
       population: 0,
-      housingCap: 14,
+      freeSettlers: 0,
+      housingCap: 28,
       militaryCount: 0,
       placingBuilding: null,
       selectedBuilding: null,

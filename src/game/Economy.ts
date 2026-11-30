@@ -5,7 +5,7 @@
  * Fully migrated from engine/src/economy.rs
  */
 
-import { BuildingType, ResourceType, RESOURCE_COUNT, buildCost, buildingInputs, buildingOutputs, productionInterval, requiresSettler, buildTime, maxHp, maxSettlers, CostItem, garrisonCapacity, buildingCategory, BuildingCategory, ProdIO } from '../economy/types';
+import { BuildingType, ResourceType, RESOURCE_COUNT, ALL_RESOURCES, buildCost, buildingInputs, buildingOutputs, productionInterval, requiresSettler, buildTime, maxHp, maxSettlers, CostItem, garrisonCapacity, buildingCategory, BuildingCategory, ProdIO } from '../economy/types';
 import { Map as GameMap } from './Map';
 import { LogisticsManager } from './Logistics';
 import { TradeRouteManager } from './TradeRouteManager';
@@ -40,6 +40,8 @@ export interface BuildingData {
   workCenterY?: number;
   /** True when production is auto-paused because all outputs met their EconomyDistribution target cap. */
   targetPaused?: boolean;
+  /** Per-resource storage filter for StorageYard/Storehouse (undefined or true = allowed, false = blocked). */
+  storageAllowed?: Partial<Record<ResourceType, boolean>>;
 }
 
 export class Economy {
@@ -280,34 +282,91 @@ export class Economy {
     if (idx === -1) return false;
     // Unregister StorageYard if one was removed
     const building = this.buildings[idx];
-    if (building.kind === BuildingType.StorageYard) {
+    if (this.isStorageBuilding(building.kind)) {
       this.logistics.unregisterStorageYard(building.x, building.y);
     }
     this.buildings.splice(idx, 1);
     return true;
   }
 
+  /** True if building kind is a Storage Yard or Storehouse. */
+  isStorageBuilding(kind: BuildingType): boolean {
+    return kind === BuildingType.StorageYard || kind === BuildingType.Storehouse;
+  }
+
+  /** Check whether a StorageYard/Storehouse currently allows storing a given resource. */
+  isStorageResourceAllowed(buildingIndex: number, resource: ResourceType): boolean {
+    const building = this.getBuilding(buildingIndex);
+    if (!building || !this.isStorageBuilding(building.kind)) return false;
+    return building.storageAllowed?.[resource] !== false;
+  }
+
+  /** Allow or block a specific resource from being stored in a StorageYard/Storehouse. */
+  setStorageResourceAllowed(buildingIndex: number, resource: ResourceType, allowed: boolean): boolean {
+    const building = this.getBuilding(buildingIndex);
+    if (!building || !this.isStorageBuilding(building.kind)) return false;
+    if (!building.storageAllowed) building.storageAllowed = {};
+    building.storageAllowed[resource] = allowed;
+    if (!allowed) {
+      this.logistics.removeDemand(buildingIndex, resource);
+    }
+    return true;
+  }
+
+  /** Toggle whether a resource is allowed in a StorageYard/Storehouse. Returns new allowed state. */
+  toggleStorageResourceAllowed(buildingIndex: number, resource: ResourceType): boolean {
+    const next = !this.isStorageResourceAllowed(buildingIndex, resource);
+    this.setStorageResourceAllowed(buildingIndex, resource, next);
+    return next;
+  }
+
+  /** Allow or block all 19 resources at once for a StorageYard/Storehouse. */
+  setAllStorageResourcesAllowed(buildingIndex: number, allowed: boolean): boolean {
+    const building = this.getBuilding(buildingIndex);
+    if (!building || !this.isStorageBuilding(building.kind)) return false;
+    if (!building.storageAllowed) building.storageAllowed = {};
+    for (const r of ALL_RESOURCES) {
+      building.storageAllowed[r] = allowed;
+    }
+    if (!allowed) {
+      this.logistics.removeDemand(buildingIndex);
+    }
+    return true;
+  }
+
+  /** Return full 19-resource inventory & allow-list snapshot for a StorageYard/Storehouse. */
+  getStorageInventory(buildingIndex: number): Array<{ resource: ResourceType; stored: number; allowed: boolean }> {
+    const building = this.getBuilding(buildingIndex);
+    if (!building || !this.isStorageBuilding(building.kind)) return [];
+    return ALL_RESOURCES.map(resource => ({
+      resource,
+      stored: building.inputBuffer[resource as number] ?? 0,
+      allowed: building.storageAllowed?.[resource] !== false,
+    }));
+  }
+
   /** Register StorageYard positions for priority routing when built completes */
   registerStorageYards(): void {
     for (const building of this.buildings) {
-      if (building.kind === BuildingType.StorageYard && building.constructionProgress >= 1.0) {
+      if (this.isStorageBuilding(building.kind) && building.constructionProgress >= 1.0) {
         this.logistics.registerStorageYard(building.x, building.y);
       }
     }
   }
 
-  /** Register demand for all resource types at StorageYards and Castles (accept loose outputs) */
+  /** Register demand for allowed resource types at StorageYards (accept loose outputs) */
   registerStorageYardDemands(): void {
     for (const building of this.buildings) {
-      if (building.constructionProgress < 1.0) continue;
+      if (building.constructionProgress < 1.0 || !building.isActive) continue;
 
-      if (building.kind === BuildingType.StorageYard) {
-        // StorageYards accept any resource type (for centralized storage).
+      if (this.isStorageBuilding(building.kind)) {
+        // StorageYards accept allowed resource types (for centralized storage).
         // Castles are NOT general resource sinks — raw Wood goes to Sawmills or StorageYards.
-        for (let r = 0; r < RESOURCE_COUNT; r++) {
+        for (const r of ALL_RESOURCES) {
+          if (building.storageAllowed?.[r] === false) continue;
           this.logistics.registerDemand(
             building.index,
-            r as ResourceType,
+            r,
             1,
             building.x,
             building.y,
@@ -502,7 +561,7 @@ export class Economy {
     // Recalculate storage capacity based on completed StorageYard buildings
     this.storageCapacity = Economy.BASE_STORAGE +
       this.buildings
-        .filter(b => b.kind === BuildingType.StorageYard && b.constructionProgress >= 1.0)
+        .filter(b => this.isStorageBuilding(b.kind) && b.constructionProgress >= 1.0)
         .length * Economy.STORAGE_PER_YARD;
 
     // Register StorageYard positions and demands for priority routing
@@ -672,6 +731,7 @@ export class Economy {
         destructionProgress: b.destructionProgress,
         ownerId: b.ownerId,
         garrisonUnitIds: [...(b.garrisonUnitIds ?? [])],
+        storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
       })),
       nextBuildingIndex: this.nextBuildingIndex,
       storageCapacity: this.storageCapacity,
@@ -711,6 +771,7 @@ export class Economy {
       destructionProgress: b.destructionProgress,
       ownerId: b.ownerId,
       garrisonUnitIds: [...(b.garrisonUnitIds || [])],
+      storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
     }));
   }
 }

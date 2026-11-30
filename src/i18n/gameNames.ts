@@ -1,4 +1,5 @@
 import { BuildingType, ResourceType, buildingName, resourceName } from '../economy/types';
+import { UnitKind, UnitState } from '../game/types';
 import { Locale } from './types';
 import { i18n } from './store';
 
@@ -208,4 +209,145 @@ export function tResourceName(res: ResourceType, locale: Locale = i18n.getLocale
 export function tBuildingName(kind: BuildingType, locale: Locale = i18n.getLocale()): string {
   if (locale === 'en') return buildingName(kind);
   return BUILDING_NAMES[locale][kind] ?? buildingName(kind);
+}
+
+const UNIT_NAMES: Record<Locale, Record<UnitKind, string>> = {
+  en: {
+    [UnitKind.Settler]: 'Settler',
+    [UnitKind.Swordsman]: 'Swordsman',
+    [UnitKind.Bowman]: 'Bowman',
+    [UnitKind.Worker]: 'Worker',
+    [UnitKind.Pioneer]: 'Pioneer',
+    [UnitKind.Geologist]: 'Geologist',
+    [UnitKind.Thief]: 'Thief',
+    [UnitKind.Gardener]: 'Gardener',
+    [UnitKind.Shaman]: 'Shaman',
+    [UnitKind.SquadLeader]: 'Squad Leader',
+    [UnitKind.WarMachine]: 'War Machine',
+    [UnitKind.DonkeyCart]: 'Donkey Cart',
+  },
+  de: {
+    [UnitKind.Settler]: 'Siedler',
+    [UnitKind.Swordsman]: 'Schwertkämpfer',
+    [UnitKind.Bowman]: 'Bogenschütze',
+    [UnitKind.Worker]: 'Arbeiter',
+    [UnitKind.Pioneer]: 'Pionier',
+    [UnitKind.Geologist]: 'Geologe',
+    [UnitKind.Thief]: 'Dieb',
+    [UnitKind.Gardener]: 'Gärtner',
+    [UnitKind.Shaman]: 'Schamane',
+    [UnitKind.SquadLeader]: 'Hauptmann',
+    [UnitKind.WarMachine]: 'Kriegsmaschine',
+    [UnitKind.DonkeyCart]: 'Eselskarren',
+  },
+  fr: {
+    [UnitKind.Settler]: 'Colon',
+    [UnitKind.Swordsman]: 'Épéiste',
+    [UnitKind.Bowman]: 'Archer',
+    [UnitKind.Worker]: 'Ouvrier',
+    [UnitKind.Pioneer]: 'Pionnier',
+    [UnitKind.Geologist]: 'Géologue',
+    [UnitKind.Thief]: 'Voleur',
+    [UnitKind.Gardener]: 'Jardinier',
+    [UnitKind.Shaman]: 'Chaman',
+    [UnitKind.SquadLeader]: 'Chef d’escouade',
+    [UnitKind.WarMachine]: 'Machine de guerre',
+    [UnitKind.DonkeyCart]: 'Charrette à âne',
+  },
+  es: {
+    [UnitKind.Settler]: 'Colono',
+    [UnitKind.Swordsman]: 'Espadachín',
+    [UnitKind.Bowman]: 'Arquero',
+    [UnitKind.Worker]: 'Obrero',
+    [UnitKind.Pioneer]: 'Pionero',
+    [UnitKind.Geologist]: 'Geólogo',
+    [UnitKind.Thief]: 'Ladrón',
+    [UnitKind.Gardener]: 'Jardinero',
+    [UnitKind.Shaman]: 'Chamán',
+    [UnitKind.SquadLeader]: 'Jefe de escuadra',
+    [UnitKind.WarMachine]: 'Máquina de guerra',
+    [UnitKind.DonkeyCart]: 'Carro de burro',
+  },
+};
+
+const UNIT_ROLES: Record<Locale, Record<string, string>> = {
+  en: {
+    Carrier: 'Carrier',
+    Digger: 'Digger',
+    Builder: 'Builder',
+    Worker: 'Worker',
+    Pioneer: 'Pioneer',
+    Soldier: 'Soldier',
+    Idle: 'Idle',
+  },
+  de: {
+    Carrier: 'Träger',
+    Digger: 'Planierer',
+    Builder: 'Bauarbeiter',
+    Worker: 'Arbeiter',
+    Pioneer: 'Pionier',
+    Soldier: 'Soldat',
+    Idle: 'Frei',
+  },
+  fr: {
+    Carrier: 'Porteur',
+    Digger: 'Terrassier',
+    Builder: 'Bâtisseur',
+    Worker: 'Ouvrier',
+    Pioneer: 'Pionnier',
+    Soldier: 'Soldat',
+    Idle: 'Libre',
+  },
+  es: {
+    Carrier: 'Portador',
+    Digger: 'Excavador',
+    Builder: 'Constructor',
+    Worker: 'Obrero',
+    Pioneer: 'Pionero',
+    Soldier: 'Soldado',
+    Idle: 'Libre',
+  },
+};
+
+const UNIT_STATES: Record<Locale, Record<UnitState, string>> = {
+  en: {
+    [UnitState.Idle]: 'Idle',
+    [UnitState.Moving]: 'Moving',
+    [UnitState.Working]: 'Working',
+    [UnitState.Fighting]: 'Fighting',
+    [UnitState.Dead]: 'Dead',
+  },
+  de: {
+    [UnitState.Idle]: 'Bereit',
+    [UnitState.Moving]: 'Unterwegs',
+    [UnitState.Working]: 'Arbeitet',
+    [UnitState.Fighting]: 'Kämpft',
+    [UnitState.Dead]: 'Gefallen',
+  },
+  fr: {
+    [UnitState.Idle]: 'Inactif',
+    [UnitState.Moving]: 'En marche',
+    [UnitState.Working]: 'Travaille',
+    [UnitState.Fighting]: 'Combat',
+    [UnitState.Dead]: 'Mort',
+  },
+  es: {
+    [UnitState.Idle]: 'Inactivo',
+    [UnitState.Moving]: 'En marcha',
+    [UnitState.Working]: 'Trabajando',
+    [UnitState.Fighting]: 'Combatiendo',
+    [UnitState.Dead]: 'Muerto',
+  },
+};
+
+export function tUnitName(kind: UnitKind, locale: Locale = i18n.getLocale()): string {
+  return UNIT_NAMES[locale][kind] ?? UnitKind[kind] ?? String(kind);
+}
+
+export function tUnitRole(role: string, locale: Locale = i18n.getLocale()): string {
+  return UNIT_ROLES[locale][role] ?? role;
+}
+
+export function tUnitState(state: UnitState, locale: Locale = i18n.getLocale()): string {
+  return UNIT_STATES[locale][state] ?? UnitState[state] ?? String(state);
 }
