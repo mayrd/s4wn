@@ -101,6 +101,7 @@ export interface SelectedBuildingSnapshot {
   workCenterX?: number;
   workCenterY?: number;
   highPriority?: boolean;
+  repairCost?: Array<{ resource: ResourceType; amount: number }>;
   mineVein?: { resource: ResourceType; remaining: number; maxAmount: number; richness: number };
 }
 
@@ -201,6 +202,8 @@ export interface GameSnapshot {
   trade: TradeSnapshot;
   diplomacy: DiplomacySnapshot;
   census: SettlerCensusSnapshot;
+  trainingQueue: UnitKind[];
+  autoSaveEnabled: boolean;
   alerts: GameAlert[];
   unreadAlertCount: number;
   buildingOverview: BuildingOverviewEntry[];
@@ -310,6 +313,10 @@ export interface GameCommands {
   castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
   toggleConstructionPriority: (buildingIndex: number) => void;
+  repairBuilding: (buildingIndex: number) => void;
+  enqueueTraining: (kind: UnitKind) => void;
+  cancelTrainingAt: (index: number) => void;
+  toggleAutoSave: () => void;
   convertSpecialistToSettler: (kind: UnitKind) => void;
   selectUnitsByKind: (filter: 'military' | 'pioneer' | 'geologist' | 'thief' | 'gardener') => void;
   toggleStorageResource: (buildingIndex: number, resource: ResourceType) => void;
@@ -375,6 +382,8 @@ export class GameStore {
         history: [],
       },
       census: emptySettlerCensus(),
+      trainingQueue: [],
+      autoSaveEnabled: true,
       alerts: [],
       unreadAlertCount: 0,
       buildingOverview: [],

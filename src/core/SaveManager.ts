@@ -43,6 +43,7 @@ export interface SaveExtras {
   diplomacy?: SerializedDiplomacyState;
   victoryMode?: string;
   mapSeed?: number | null;
+  trainingQueue?: number[];
 }
 
 export interface SaveData extends SaveExtras {

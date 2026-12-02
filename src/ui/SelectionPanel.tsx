@@ -409,17 +409,86 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
             </div>
           )}
 
-        {/* Completed Barracks: Rally Point Info */}
-        {isComplete && selectedBuilding.kind === BuildingType.Barracks && selectedBuilding.workCenterX !== undefined && selectedBuilding.workCenterY !== undefined && (
+        {/* Completed Barracks: Rally Point Info & Training Queue */}
+        {isComplete && selectedBuilding.kind === BuildingType.Barracks && (
           <div class="selection-section">
-            <div class="selection-subnote" style={{ marginTop: 0 }}>
-              ⚑ {t('sel.rallyAt', { x: selectedBuilding.workCenterX, y: selectedBuilding.workCenterY })}
-            </div>
+            {selectedBuilding.workCenterX !== undefined && selectedBuilding.workCenterY !== undefined && (
+              <div class="selection-subnote" style={{ marginTop: 0, marginBottom: '6px' }}>
+                ⚑ {t('sel.rallyAt', { x: selectedBuilding.workCenterX, y: selectedBuilding.workCenterY })}
+              </div>
+            )}
+            {isOwned && (
+              <>
+                <div class="selection-section-label">
+                  ⚔️ {t('sel.trainingQueue')} ({snapshot.trainingQueue.length}/10)
+                </div>
+                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-testid="btn-queue-swordsman"
+                    onClick={() => commands.enqueueTraining(UnitKind.Swordsman)}
+                  >
+                    +⚔️ {t('census.swordsmen')}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-testid="btn-queue-bowman"
+                    onClick={() => commands.enqueueTraining(UnitKind.Bowman)}
+                  >
+                    +🏹 {t('census.bowmen')}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-testid="btn-queue-leader"
+                    onClick={() => commands.enqueueTraining(UnitKind.SquadLeader)}
+                  >
+                    +🎖️ {t('census.squadLeaders')}
+                  </button>
+                </div>
+                {snapshot.trainingQueue.length > 0 && (
+                  <div
+                    data-testid="training-queue-list"
+                    style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}
+                  >
+                    {snapshot.trainingQueue.map((kind, idx) => (
+                      <button
+                        key={`${idx}-${kind}`}
+                        type="button"
+                        class="btn btn-sm"
+                        title={t('sel.cancelQueued')}
+                        style={{ padding: '2px 6px', fontSize: '0.7rem' }}
+                        onClick={() => commands.cancelTrainingAt(idx)}
+                      >
+                        {kind === UnitKind.Swordsman ? '⚔️' : kind === UnitKind.Bowman ? '🏹' : '🎖️'} ✕
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
         {isOwned && (
           <div class="selection-actions">
+            {isComplete && selectedBuilding.repairCost && selectedBuilding.repairCost.length > 0 && (
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-testid="btn-repair-building"
+                style={{ borderColor: '#81c784', color: '#c8e6c9' }}
+                onClick={() => commands.repairBuilding(selectedBuilding.index)}
+              >
+                🔧 {t('sel.repair')} (
+                {selectedBuilding.repairCost
+                  .map((c) => `${c.amount} ${tResourceName(c.resource, locale)}`)
+                  .join(', ')}
+                )
+              </button>
+            )}
             {isComplete && (isProducer || isStorage) && (
               <button
                 class="btn btn-sm"
