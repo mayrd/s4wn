@@ -213,10 +213,10 @@ export class LogisticsManager {
       return bestItem;
     };
 
-    // Tier 1: Construction site material deliveries (highest urgency)
-    const constructionDemands = this.demands.filter(
-      d => d.isConstruction && (!predicate || predicate(d)),
-    );
+    // Tier 1: Construction site material deliveries (High-Priority sites first)
+    const constructionDemands = this.demands
+      .filter(d => d.isConstruction && (!predicate || predicate(d)))
+      .sort((a, b) => (b.priority ?? 6) - (a.priority ?? 6));
     for (const demand of constructionDemands) {
       const item = findItemFor(demand);
       if (item) {

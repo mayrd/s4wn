@@ -18,6 +18,7 @@ import { SaveSlotInfo } from '../core/SaveManager';
 import { GameAlert } from '../game/AlertInbox';
 import { TargetQuantityRule } from '../game/EconomyDistribution';
 import { BuildingHealthStatus } from '../game/BuildCapabilities';
+import { emptySettlerCensus, SettlerCensusSnapshot } from '../game/SettlerCensus';
 import { PlayableNation } from './AssetManifest';
 import { TranslationKey } from '../i18n/translations';
 
@@ -99,6 +100,7 @@ export interface SelectedBuildingSnapshot {
   canDemolish?: boolean;
   workCenterX?: number;
   workCenterY?: number;
+  highPriority?: boolean;
   mineVein?: { resource: ResourceType; remaining: number; maxAmount: number; richness: number };
 }
 
@@ -191,13 +193,14 @@ export interface GameSnapshot {
   pauseMenuOpen: boolean;
   economyPanelOpen: boolean;
   diplomacyPanelOpen: boolean;
-  economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade';
+  economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' | 'settlers';
   roadMode: boolean;
   wareFlowVisible: boolean;
   distributionRules: Array<{ resource: ResourceType; building: BuildingType; label: string; priority: number }>;
   targetQuantities: TargetQuantityRule[];
   trade: TradeSnapshot;
   diplomacy: DiplomacySnapshot;
+  census: SettlerCensusSnapshot;
   alerts: GameAlert[];
   unreadAlertCount: number;
   buildingOverview: BuildingOverviewEntry[];
@@ -306,6 +309,9 @@ export interface GameCommands {
   commissionVessel: (buildingIndex: number, kind: 'warship' | 'ferry') => void;
   castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
+  toggleConstructionPriority: (buildingIndex: number) => void;
+  convertSpecialistToSettler: (kind: UnitKind) => void;
+  selectUnitsByKind: (filter: 'military' | 'pioneer' | 'geologist' | 'thief' | 'gardener') => void;
   toggleStorageResource: (buildingIndex: number, resource: ResourceType) => void;
   setAllStorageResources: (buildingIndex: number, allowed: boolean) => void;
   demolishBuilding: (buildingIndex: number) => void;
@@ -368,6 +374,7 @@ export class GameStore {
         tributesSent: 0,
         history: [],
       },
+      census: emptySettlerCensus(),
       alerts: [],
       unreadAlertCount: 0,
       buildingOverview: [],

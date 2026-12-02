@@ -60,6 +60,9 @@ export interface ConstructionSite {
 
   // Overall phase
   phase: ConstructionPhase;
+
+  /** High-priority construction sites claim Diggers, Builders, and Planks/Stone first */
+  highPriority?: boolean;
 }
 
 // ── ConstructionManager ──────────────────────────────────────────────
@@ -106,10 +109,24 @@ export class ConstructionManager {
       builderAdjacentTile: null,
       dropoffTile,
       phase: needsDigging ? 'digging' : 'materials',
+      highPriority: false,
     };
 
     this.sites.set(buildingIndex, site);
     return site;
+  }
+
+  /** Toggle high-priority flag on an active construction site. Returns new priority state. */
+  toggleSitePriority(buildingIndex: number): boolean {
+    const site = this.sites.get(buildingIndex);
+    if (!site) return false;
+    site.highPriority = !site.highPriority;
+    return site.highPriority;
+  }
+
+  /** Check whether an active construction site is marked High Priority. */
+  isSiteHighPriority(buildingIndex: number): boolean {
+    return Boolean(this.sites.get(buildingIndex)?.highPriority);
   }
 
   /**
@@ -171,7 +188,10 @@ export class ConstructionManager {
    * through their phase state machine.
    */
   tick(unitManager: UnitManager, economy: Economy, map: GameMap): void {
-    for (const [buildingIndex, site] of this.sites) {
+    const orderedSites = Array.from(this.sites.entries()).sort(
+      ([, a], [, b]) => (b.highPriority ? 1 : 0) - (a.highPriority ? 1 : 0),
+    );
+    for (const [buildingIndex, site] of orderedSites) {
       const building = economy.getBuilding(buildingIndex);
       if (!building) {
         // Building was removed — clean up site
@@ -481,7 +501,7 @@ export class ConstructionManager {
           dropY,
           false,
           0,
-          6,
+          site.highPriority ? 8 : 6,
           true,
         );
         if (typeof economy.dispatchStockpileForDemand === 'function') {
