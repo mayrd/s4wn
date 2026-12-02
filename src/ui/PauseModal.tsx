@@ -8,6 +8,7 @@ interface PauseModalProps {
   slots: Array<SaveSlotInfo | null>;
   quality: QualityTier;
   dayDuskCycle: boolean;
+  autoSaveEnabled: boolean;
   sfxVolume: number;
   ambienceVolume: number;
   musicVolume: number;
@@ -20,7 +21,7 @@ function formatTime(sec: number): string {
   return `${m}:${s}`;
 }
 
-export function PauseModal({ slots, quality, dayDuskCycle, sfxVolume, ambienceVolume, musicVolume, commands }: PauseModalProps) {
+export function PauseModal({ slots, quality, dayDuskCycle, autoSaveEnabled, sfxVolume, ambienceVolume, musicVolume, commands }: PauseModalProps) {
   const { locale, setLocale, t } = useTranslation();
 
   return (
@@ -147,6 +148,9 @@ export function PauseModal({ slots, quality, dayDuskCycle, sfxVolume, ambienceVo
           </button>
           <button class="btn" data-testid="btn-day-dusk" onClick={() => commands.toggleDayDusk()}>
             {dayDuskCycle ? '🌅 Day/Dusk Cycle: ON' : '☀️ Day/Dusk Cycle: OFF'}
+          </button>
+          <button class="btn" data-testid="btn-toggle-autosave" onClick={() => commands.toggleAutoSave()}>
+            {autoSaveEnabled ? t('pause.autoSaveOn') : t('pause.autoSaveOff')}
           </button>
           <button class="btn" data-testid="btn-export-save" onClick={() => commands.exportSave()}>
             {t('pause.exportSave')}

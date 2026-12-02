@@ -73,6 +73,8 @@ import {
   convertSpecialistToSettler as convertSpecialistUnit,
   isConvertibleSpecialist,
 } from '../game/SettlerCensus';
+import { computeRepairCost, executeBuildingRepair } from '../game/BuildingRepair';
+import { isTrainableMilitaryKind, TrainingQueueManager } from '../game/TrainingQueue';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -169,6 +171,10 @@ export class GameController {
   private campaignMissionId: string | null = null;
   private victoryMode: VictoryConditionId = 'domination';
   private mapSeed: number | null = null;
+  private trainingQueue = new TrainingQueueManager();
+  private trainingTickAccum = 0;
+  private autoSaveEnabled = true;
+  private autoSaveAccum = 0;
   private mpClient: MultiplayerClient | null = null;
   private mpCoordinator: LockstepCoordinator | null = null;
   private mpRoom: RoomStatePayload | null = null;
@@ -273,6 +279,9 @@ export class GameController {
         }
         if (typeof saved.mapSeed === 'number' || saved.mapSeed === null) {
           this.mapSeed = saved.mapSeed;
+        }
+        if (saved.trainingQueue) {
+          this.trainingQueue.deserialize(saved.trainingQueue);
         }
       }
     }
@@ -592,6 +601,15 @@ export class GameController {
         }
       } else if (k === 'm') {
         this.toggleMute();
+      } else if (k === 'home') {
+        const castle = this.gameLoop.economy.buildings.find(
+          (b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle && b.hp > 0,
+        );
+        if (castle) {
+          this.focusCamera(castle.x, castle.y);
+          this.setStatus('🏰 Centered on Castle');
+          this.pushSnapshot();
+        }
       }
     };
     window.addEventListener('keydown', this.onKeyDown);
@@ -836,6 +854,43 @@ export class GameController {
       this.sunLight.direction.set(-0.45 - dusk * 0.35, -0.85 + dusk * 0.48, -0.35);
       this.atmosphereRenderer.setDuskAmount(dusk);
       this.cityLifeRenderer.setDuskAmount(dusk);
+    }
+
+    // Process Barracks Training Queue once per second while active
+    if (!this.gameLoop.state.isPaused && this.trainingQueue.size() > 0) {
+      this.trainingTickAccum += dt;
+      if (this.trainingTickAccum >= 1.0) {
+        this.trainingTickAccum = 0;
+        const trained = this.trainingQueue.tryProcessNext((kind) =>
+          recruitPlayerUnit(this.gameLoop, kind),
+        );
+        if (trained.trained && trained.unit) {
+          this.recruitedCount++;
+          soundManager.play('build', 0.42);
+          this.effectsRenderer.spawnConstructionBurst(trained.unit.x, trained.unit.y);
+          this.effectsRenderer.spawnFloatingLabel(trained.unit.x, trained.unit.y, '⚔️ Trained!', '#f6d57a');
+        }
+      }
+    }
+
+    // Periodic Auto-Save (every 180s of active play)
+    if (this.autoSaveEnabled && !this.gameLoop.state.isPaused && !this.outcomeAnnounced) {
+      this.autoSaveAccum += dt;
+      if (this.autoSaveAccum >= 180) {
+        this.autoSaveAccum = 0;
+        const saved = this.gameLoop.save(0, this.playerNation, {
+          theme: this.themeId,
+          campaignMissionId: this.campaignMissionId,
+          victoryMode: this.victoryMode,
+          mapSeed: this.mapSeed,
+          mana: this.magic.mana,
+          controlGroups: this.controlGroups.serialize(),
+          trainingQueue: this.trainingQueue.serialize(),
+        });
+        if (saved) {
+          this.setStatus('💾 Auto-saved');
+        }
+      }
     }
 
     this.uiSyncAccum += dt;
@@ -1471,6 +1526,7 @@ export class GameController {
       mapSeed: this.mapSeed,
       mana: this.magic.mana,
       controlGroups: this.controlGroups.serialize(),
+      trainingQueue: this.trainingQueue.serialize(),
     });
     this.setStatus(ok ? 'Game saved' : 'Failed to save game');
     this.pushSnapshot();
@@ -1484,6 +1540,7 @@ export class GameController {
       mapSeed: this.mapSeed,
       mana: this.magic.mana,
       controlGroups: this.controlGroups.serialize(),
+      trainingQueue: this.trainingQueue.serialize(),
     });
     this.setStatus(ok ? `Saved to Slot ${slot}` : `Failed to save Slot ${slot}`);
     this.pushSnapshot();
@@ -1555,6 +1612,7 @@ export class GameController {
     if (typeof data.mapSeed === 'number' || data.mapSeed === null) {
       this.mapSeed = data.mapSeed;
     }
+    this.trainingQueue.deserialize(data.trainingQueue);
 
     this.inputController.setSelectedUnitIds([]);
     this.pauseMenuOpen = false;
@@ -1601,6 +1659,61 @@ export class GameController {
         ? `⭐ ${buildingName(b.kind)}: High Priority construction`
         : `${buildingName(b.kind)}: Normal construction priority`,
     );
+    this.pushSnapshot();
+  }
+
+  repairBuilding(index: number): void {
+    const b = this.gameLoop.economy.getBuilding(index);
+    const res = executeBuildingRepair(this.gameLoop.economy, index, PLAYER_ID);
+    if (res.ok && b) {
+      soundManager.play('build', 0.5);
+      this.effectsRenderer.spawnHealBurst(b.x, b.y);
+      this.effectsRenderer.spawnFloatingLabel(b.x, b.y, `+${res.healed} HP 🔧`, '#80ff9b');
+      this.setStatus(`🔧 Repaired ${buildingName(b.kind)} (+${res.healed} HP)`);
+    } else {
+      soundManager.play('error', 0.4);
+      this.setStatus(res.reason ?? 'Cannot repair building');
+    }
+    this.pushSnapshot();
+  }
+
+  enqueueTraining(kind: UnitKind): void {
+    if (!isTrainableMilitaryKind(kind)) return;
+    const res = this.trainingQueue.enqueue(kind);
+    if (res.ok) {
+      soundManager.play('click', 0.35);
+      // Try immediate recruitment if Weapons & Settlers are already ready
+      const trained = this.trainingQueue.tryProcessNext((k) =>
+        recruitPlayerUnit(this.gameLoop, k),
+      );
+      if (trained.trained && trained.unit) {
+        this.recruitedCount++;
+        soundManager.play('build', 0.42);
+        this.effectsRenderer.spawnConstructionBurst(trained.unit.x, trained.unit.y);
+        this.setStatus('⚔️ Soldier trained immediately!');
+      } else {
+        this.setStatus(`⚔️ Queued recruit (${this.trainingQueue.size()}/10)`);
+      }
+    } else {
+      soundManager.play('error', 0.4);
+      this.setStatus(res.reason ?? 'Training queue full');
+    }
+    this.pushSnapshot();
+  }
+
+  cancelTrainingAt(index: number): void {
+    if (this.trainingQueue.cancelAt(index)) {
+      soundManager.play('click', 0.3);
+      this.setStatus('Canceled queued recruit');
+    }
+    this.pushSnapshot();
+  }
+
+  toggleAutoSave(): void {
+    this.autoSaveEnabled = !this.autoSaveEnabled;
+    this.autoSaveAccum = 0;
+    soundManager.play('click', 0.3);
+    this.setStatus(this.autoSaveEnabled ? '💾 Auto-Save enabled (every 3m)' : 'Auto-Save disabled');
     this.pushSnapshot();
   }
 
@@ -2064,6 +2177,10 @@ export class GameController {
         workCenterX: rawB.workCenterX,
         workCenterY: rawB.workCenterY,
         highPriority: Boolean(site?.highPriority),
+        repairCost:
+          isComplete && rawB.ownerId === PLAYER_ID && rawB.hp > 0 && rawB.hp < rawB.maxHp
+            ? computeRepairCost(rawB)
+            : undefined,
         mineVein: nearestVein
           ? {
               resource: nearestVein.resource,
@@ -2196,6 +2313,8 @@ export class GameController {
         history: [...this.gameLoop.diplomacy.history],
       },
       census: computeSettlerCensus(playerUnits, PLAYER_ID),
+      trainingQueue: this.trainingQueue.getQueue(),
+      autoSaveEnabled: this.autoSaveEnabled,
       alerts: this.gameLoop.alertInbox.getAlerts(),
       unreadAlertCount: this.gameLoop.alertInbox.getUnreadCount(),
       buildingOverview,
