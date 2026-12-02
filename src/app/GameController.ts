@@ -68,6 +68,11 @@ import { ControlGroupManager } from '../game/ControlGroups';
 import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
 import { executeMarketBuy, executeMarketSell, hasCompletedTradeHub } from '../game/MarketExchange';
 import { DecorationTier, getDecorationSpec } from '../game/Decorations';
+import {
+  computeSettlerCensus,
+  convertSpecialistToSettler as convertSpecialistUnit,
+  isConvertibleSpecialist,
+} from '../game/SettlerCensus';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -140,7 +145,7 @@ export class GameController {
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
   private diplomacyPanelOpen = false;
-  private economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' = 'stockpile';
+  private economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' | 'settlers' = 'stockpile';
   private roadMode = false;
   private lastRoadTile: { x: number; z: number } | null = null;
   private wareFlowVisible = false;
@@ -1586,6 +1591,64 @@ export class GameController {
     }
   }
 
+  toggleConstructionPriority(index: number): void {
+    const b = this.gameLoop.economy.getBuilding(index);
+    if (!b || b.ownerId !== PLAYER_ID || b.constructionProgress >= 1.0) return;
+    const high = this.gameLoop.constructionManager.toggleSitePriority(index);
+    soundManager.play('click', 0.35);
+    this.setStatus(
+      high
+        ? `⭐ ${buildingName(b.kind)}: High Priority construction`
+        : `${buildingName(b.kind)}: Normal construction priority`,
+    );
+    this.pushSnapshot();
+  }
+
+  convertSpecialistToSettler(kind: UnitKind): void {
+    if (!isConvertibleSpecialist(kind)) return;
+    const res = convertSpecialistUnit(
+      this.gameLoop.unitManager.getAliveUnits(),
+      kind,
+      PLAYER_ID,
+    );
+    if (res.ok) {
+      soundManager.play('click', 0.4);
+      this.setStatus('↩️ Specialist returned to Free Carrier pool');
+    } else {
+      soundManager.play('error', 0.4);
+      this.setStatus(res.reason ?? 'No specialist available');
+    }
+    this.pushSnapshot();
+  }
+
+  selectUnitsByKind(filter: 'military' | 'pioneer' | 'geologist' | 'thief' | 'gardener'): void {
+    const alive = this.gameLoop.unitManager.getAliveUnits().filter((u) => u.ownerId === PLAYER_ID && !u.isGarrisoned());
+    let matched: typeof alive = [];
+    if (filter === 'military') {
+      matched = alive.filter((u) => u.canFight());
+    } else if (filter === 'pioneer') {
+      matched = alive.filter((u) => u.kind === UnitKind.Pioneer);
+    } else if (filter === 'geologist') {
+      matched = alive.filter((u) => u.kind === UnitKind.Geologist);
+    } else if (filter === 'thief') {
+      matched = alive.filter((u) => u.kind === UnitKind.Thief);
+    } else if (filter === 'gardener') {
+      matched = alive.filter((u) => u.kind === UnitKind.Gardener);
+    }
+
+    if (matched.length === 0) {
+      this.setStatus('No matching units available');
+      this.pushSnapshot();
+      return;
+    }
+
+    this.inputController.setSelectedUnitIds(matched.map((u) => u.id));
+    this.economyPanelOpen = false;
+    this.focusCamera(matched[0].x, matched[0].y);
+    this.setStatus(`Selected ${matched.length} unit(s)`);
+    this.pushSnapshot();
+  }
+
   toggleStorageResource(index: number, resource: ResourceType): void {
     const b = this.gameLoop.economy.getBuilding(index);
     if (b && b.ownerId === PLAYER_ID && this.gameLoop.economy.isStorageBuilding(b.kind)) {
@@ -2000,6 +2063,7 @@ export class GameController {
         canDemolish,
         workCenterX: rawB.workCenterX,
         workCenterY: rawB.workCenterY,
+        highPriority: Boolean(site?.highPriority),
         mineVein: nearestVein
           ? {
               resource: nearestVein.resource,
@@ -2131,6 +2195,7 @@ export class GameController {
         tributesSent: this.gameLoop.diplomacy.tributesSent,
         history: [...this.gameLoop.diplomacy.history],
       },
+      census: computeSettlerCensus(playerUnits, PLAYER_ID),
       alerts: this.gameLoop.alertInbox.getAlerts(),
       unreadAlertCount: this.gameLoop.alertInbox.getUnreadCount(),
       buildingOverview,

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { GameCommands, GameSnapshot } from '../app/GameStore';
 import { ResourceType } from '../economy/types';
+import { UnitKind } from '../game/types';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
 import { getChainsForNation } from '../game/ProductionChains';
@@ -88,7 +89,7 @@ const STATUS_BADGE: Record<
 
 export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
   const { locale, t } = useTranslation();
-  const [tab, setTab] = useState<'stockpile' | 'overview' | 'chains' | 'trade'>(
+  const [tab, setTab] = useState<'stockpile' | 'overview' | 'chains' | 'trade' | 'settlers'>(
     snap.economyInitialTab ?? 'stockpile',
   );
 
@@ -131,6 +132,13 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
             onClick={() => setTab('trade')}
           >
             ⚖️ {t('eco.tabTrade')}
+          </button>
+          <button
+            class={`btn btn-sm ${tab === 'settlers' ? 'btn-active' : ''}`}
+            data-testid="eco-tab-settlers"
+            onClick={() => setTab('settlers')}
+          >
+            👷 {t('eco.tabSettlers')} ({snap.census.totalPopulation})
           </button>
         </div>
 
@@ -328,7 +336,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
               })}
             </div>
           </>
-        ) : (
+        ) : tab === 'chains' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} data-testid="production-chains-view">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '0.72rem', color: '#cbb99a' }}>
@@ -390,7 +398,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
               </div>
             ))}
           </div>
-        )}
+        ) : null}
 
         {tab === 'trade' && (
           <div data-testid="eco-trade-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -553,6 +561,154 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
                   })}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'settlers' && (
+          <div data-testid="eco-settlers-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {snap.census.freeCarriers === 0 && (
+              <div
+                data-testid="census-no-carriers-warn"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  background: 'rgba(211, 47, 47, 0.16)',
+                  border: '1px solid rgba(239, 154, 154, 0.45)',
+                  fontSize: '0.76rem',
+                  color: '#ffcdd2',
+                }}
+              >
+                ⚠️ {t('census.noCarriersWarn')}
+              </div>
+            )}
+
+            {/* Workforce Breakdown Grid */}
+            <div>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f2d394', marginBottom: '6px' }}>
+                👷 {t('census.workforceTitle')} ({snap.census.totalCivilian} / {snap.housingCap})
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', fontSize: '0.74rem' }}>
+                {[
+                  { label: t('census.freeCarriers'), value: snap.census.freeCarriers, color: snap.census.freeCarriers > 0 ? '#81c784' : '#ef9a9a' },
+                  { label: t('census.activeHaulers'), value: snap.census.activeHaulers, color: '#f2d394' },
+                  { label: t('census.workshopWorkers'), value: snap.census.workshopWorkers, color: '#90caf9' },
+                  { label: t('census.diggers'), value: snap.census.diggers, color: '#ce93d8' },
+                  { label: t('census.builders'), value: snap.census.builders, color: '#ffb74d' },
+                  { label: t('census.donkeyCarts'), value: snap.census.donkeyCarts, color: '#bcaaa4' },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '6px 8px',
+                      background: 'rgba(20, 16, 12, 0.72)',
+                      border: '1px solid rgba(212, 169, 92, 0.25)',
+                      borderRadius: '5px',
+                    }}
+                  >
+                    <span style={{ color: '#d7c6a7' }}>{row.label}</span>
+                    <strong style={{ color: row.color }}>{row.value}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Specialists Table with Convert to Carrier + Select */}
+            <div>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f2d394', marginBottom: '6px' }}>
+                🧭 {t('census.specialistsTitle')}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.74rem' }}>
+                {(
+                  [
+                    { kind: UnitKind.Pioneer, filter: 'pioneer' as const, icon: '🚩', label: t('census.pioneers'), count: snap.census.pioneers },
+                    { kind: UnitKind.Geologist, filter: 'geologist' as const, icon: '⛏️', label: t('census.geologists'), count: snap.census.geologists },
+                    { kind: UnitKind.Thief, filter: 'thief' as const, icon: '🗡️', label: t('census.thieves'), count: snap.census.thieves },
+                    { kind: UnitKind.Gardener, filter: 'gardener' as const, icon: '🌿', label: t('census.gardeners'), count: snap.census.gardeners },
+                  ] as const
+                ).map((sp) => (
+                  <div
+                    key={sp.filter}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '5px 8px',
+                      background: 'rgba(20, 16, 12, 0.72)',
+                      border: '1px solid rgba(212, 169, 92, 0.22)',
+                      borderRadius: '5px',
+                      gap: '8px',
+                    }}
+                  >
+                    <span>
+                      {sp.icon} {sp.label}: <strong style={{ color: '#f2d394' }}>{sp.count}</strong>
+                    </span>
+                    <div style={{ display: 'flex', gap: '5px' }}>
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        disabled={sp.count === 0}
+                        data-testid={`btn-select-${sp.filter}`}
+                        onClick={() => commands.selectUnitsByKind(sp.filter)}
+                      >
+                        🎯 {t('census.select')}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        disabled={sp.count === 0}
+                        data-testid={`btn-convert-${sp.filter}`}
+                        onClick={() => commands.convertSpecialistToSettler(sp.kind)}
+                      >
+                        ↩️ {t('census.toCarrier')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Military Summary */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f2d394' }}>
+                  ⚔️ {t('census.militaryTitle')} ({snap.census.totalMilitary})
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={snap.census.totalMilitary === 0}
+                  data-testid="btn-select-military"
+                  onClick={() => commands.selectUnitsByKind('military')}
+                >
+                  🎯 {t('census.selectMilitary')}
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', fontSize: '0.74rem' }}>
+                {[
+                  { label: t('census.swordsmen'), value: snap.census.swordsmen },
+                  { label: t('census.bowmen'), value: snap.census.bowmen },
+                  { label: t('census.squadLeaders'), value: snap.census.squadLeaders },
+                  { label: t('census.warMachines'), value: snap.census.warMachines },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '6px 8px',
+                      background: 'rgba(20, 16, 12, 0.72)',
+                      border: '1px solid rgba(212, 169, 92, 0.22)',
+                      borderRadius: '5px',
+                    }}
+                  >
+                    <span style={{ color: '#d7c6a7' }}>{row.label}</span>
+                    <strong style={{ color: '#ffab91' }}>{row.value}</strong>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}

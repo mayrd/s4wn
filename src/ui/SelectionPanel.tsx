@@ -171,6 +171,23 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
                   ? t('sel.builderAssigned', { id: selectedBuilding.builderAssigned })
                   : t('sel.builderWaiting'))}
             </div>
+            {isOwned && (
+              <div style={{ marginTop: '6px' }}>
+                <button
+                  type="button"
+                  class={`btn btn-sm ${selectedBuilding.highPriority ? 'btn-active' : ''}`}
+                  data-testid="btn-toggle-build-priority"
+                  style={
+                    selectedBuilding.highPriority
+                      ? { borderColor: '#f6d57a', color: '#ffe599' }
+                      : undefined
+                  }
+                  onClick={() => commands.toggleConstructionPriority(selectedBuilding.index)}
+                >
+                  {selectedBuilding.highPriority ? t('sel.priorityHigh') : t('sel.priorityNormal')}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
