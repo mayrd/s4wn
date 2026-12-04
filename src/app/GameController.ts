@@ -85,6 +85,7 @@ import {
 } from '../game/SettlerCensus';
 import { computeRepairCost, executeBuildingRepair } from '../game/BuildingRepair';
 import { isTrainableMilitaryKind, TrainingQueueManager } from '../game/TrainingQueue';
+import { buildMinimapVeinMarkers } from '../game/MinimapLayers';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -616,14 +617,7 @@ export class GameController {
       } else if (k === 'm') {
         this.toggleMute();
       } else if (k === 'home') {
-        const castle = this.gameLoop.economy.buildings.find(
-          (b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle && b.hp > 0,
-        );
-        if (castle) {
-          this.focusCamera(castle.x, castle.y);
-          this.setStatus('🏰 Centered on Castle');
-          this.pushSnapshot();
-        }
+        this.focusCastle();
       } else if (k === 'b') {
         this.cycleBarracks();
       } else if (k === '?' || k === 'h') {
@@ -1717,6 +1711,16 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  focusCastle(): void {
+    const castle = this.gameLoop.economy.buildings.find(
+      (b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle && b.hp > 0,
+    );
+    if (!castle) return;
+    this.focusCamera(castle.x, castle.y);
+    this.setStatus('🏰 Centered on Castle');
+    this.pushSnapshot();
+  }
+
   toggleConstructionPriority(index: number): void {
     const b = this.gameLoop.economy.getBuilding(index);
     if (!b || b.ownerId !== PLAYER_ID || b.constructionProgress >= 1.0) return;
@@ -2480,6 +2484,7 @@ export class GameController {
           .filter(a => this.gameLoop.state.ticks - a.tick <= 150)
           .slice(0, 6)
           .map(a => ({ x: a.x, y: a.y, category: a.category })),
+        veins: buildMinimapVeinMarkers(this.gameLoop.geologist.getDiscoveredVeins()),
         cameraX: cam.x,
         cameraZ: cam.z,
       },

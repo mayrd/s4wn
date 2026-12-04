@@ -1,15 +1,21 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { MinimapSnapshot, GameCommands } from '../app/GameStore';
 import { useTranslation } from '../i18n/i18n';
 
 interface MinimapProps {
   minimap: MinimapSnapshot;
+  territoryVisible: boolean;
   commands: GameCommands;
 }
 
-export function Minimap({ minimap, commands }: MinimapProps) {
+export function Minimap({ minimap, territoryVisible, commands }: MinimapProps) {
   const { t } = useTranslation();
-  const size = 160;
+  const [expanded, setExpanded] = useState(false);
+  const [showBuildings, setShowBuildings] = useState(true);
+  const [showUnits, setShowUnits] = useState(true);
+  const [showVeins, setShowVeins] = useState(true);
+
+  const size = expanded ? 240 : 160;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingRef = useRef(false);
   const sx = (x: number) => (x / minimap.width) * size;
@@ -54,72 +60,194 @@ export function Minimap({ minimap, commands }: MinimapProps) {
     (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
   };
 
+  const toolBtnStyle = {
+    padding: '2px 5px',
+    fontSize: '0.68rem',
+    lineHeight: 1.1,
+    minWidth: '22px',
+  };
+
   return (
     <div
-      class="minimap-box"
-      data-testid="minimap"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      title={t('minimap.hint')}
-      style={{ width: `${size}px`, height: `${size}px`, overflow: 'hidden', touchAction: 'none' }}
+      style={{
+        position: 'fixed',
+        right: '14px',
+        bottom: '14px',
+        zIndex: 12,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        gap: '4px',
+      }}
     >
-      <canvas
-        ref={canvasRef}
+      <div
+        data-testid="minimap-toolbar"
         style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          imageRendering: 'pixelated',
-          background: '#253826',
+          display: 'flex',
+          gap: '3px',
+          background: 'rgba(20, 16, 12, 0.86)',
+          border: '1px solid rgba(212, 169, 92, 0.45)',
+          borderRadius: '6px',
+          padding: '3px 4px',
+          backdropFilter: 'blur(4px)',
         }}
-      />
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        style={{ position: 'relative', zIndex: 1, display: 'block' }}
       >
-        {minimap.enemyBuildings.map((b, i) => (
-          <rect key={`eb-${i}`} x={sx(b.x) - 3} y={sy(b.y) - 3} width="6" height="6" fill="#448aff" />
-        ))}
-        {minimap.enemyUnits.map((u, i) => (
-          <circle key={`eu-${i}`} cx={sx(u.x)} cy={sy(u.y)} r="2" fill="#82b1ff" />
-        ))}
-        {minimap.playerBuildings.map((b, i) => (
-          <rect key={`pb-${i}`} x={sx(b.x) - 3} y={sy(b.y) - 3} width="6" height="6" fill="#e53935" />
-        ))}
-        {minimap.playerUnits.map((u, i) => (
-          <circle key={`pu-${i}`} cx={sx(u.x)} cy={sy(u.y)} r="2" fill="#ff8a80" />
-        ))}
+        <button
+          type="button"
+          class="btn btn-sm"
+          data-testid="btn-minimap-castle"
+          title={t('minimap.castle')}
+          style={toolBtnStyle}
+          onClick={() => commands.focusCastle()}
+        >
+          🏰
+        </button>
+        <button
+          type="button"
+          class={`btn btn-sm ${showBuildings ? 'btn-active' : ''}`}
+          data-testid="btn-minimap-buildings"
+          title={t('minimap.buildings')}
+          style={toolBtnStyle}
+          onClick={() => setShowBuildings(!showBuildings)}
+        >
+          🏛️
+        </button>
+        <button
+          type="button"
+          class={`btn btn-sm ${showUnits ? 'btn-active' : ''}`}
+          data-testid="btn-minimap-units"
+          title={t('minimap.units')}
+          style={toolBtnStyle}
+          onClick={() => setShowUnits(!showUnits)}
+        >
+          ⚔️
+        </button>
+        <button
+          type="button"
+          class={`btn btn-sm ${showVeins ? 'btn-active' : ''}`}
+          data-testid="btn-minimap-veins"
+          title={t('minimap.veins')}
+          style={toolBtnStyle}
+          onClick={() => setShowVeins(!showVeins)}
+        >
+          ⛏️
+        </button>
+        <button
+          type="button"
+          class={`btn btn-sm ${territoryVisible ? 'btn-active' : ''}`}
+          data-testid="btn-minimap-territory"
+          title={t('minimap.territory')}
+          style={toolBtnStyle}
+          onClick={() => commands.toggleTerritory()}
+        >
+          🗺️
+        </button>
+        <button
+          type="button"
+          class={`btn btn-sm ${expanded ? 'btn-active' : ''}`}
+          data-testid="btn-minimap-expand"
+          title={expanded ? t('minimap.collapse') : t('minimap.expand')}
+          style={toolBtnStyle}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? '⤡' : '⤢'}
+        </button>
+      </div>
 
-        {/* Pulsing alert / combat pings */}
-        {(minimap.pings ?? []).map((p, i) => (
-          <circle
-            key={`ping-${i}`}
-            class="minimap-ping"
-            cx={sx(p.x)}
-            cy={sy(p.y)}
-            r="6"
-            fill="none"
-            stroke={p.category === 'warfare' ? '#ff5252' : '#ffd54f'}
-            strokeWidth="1.6"
-          />
-        ))}
-
-        {/* Camera viewport reticle */}
-        <rect
-          x={sx(minimap.cameraX) - 12}
-          y={sy(minimap.cameraZ) - 12}
-          width="24"
-          height="24"
-          fill="none"
-          stroke="#f4ead5"
-          strokeWidth="1.2"
+      <div
+        class="minimap-box"
+        data-testid="minimap"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        title={t('minimap.hint')}
+        style={{
+          position: 'relative',
+          right: 'auto',
+          bottom: 'auto',
+          width: `${size}px`,
+          height: `${size}px`,
+          overflow: 'hidden',
+          touchAction: 'none',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            imageRendering: 'pixelated',
+            background: '#253826',
+          }}
         />
-      </svg>
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          style={{ position: 'relative', zIndex: 1, display: 'block' }}
+        >
+          {showVeins &&
+            (minimap.veins ?? []).map((v, i) => {
+              const cx = sx(v.x);
+              const cy = sy(v.y);
+              const r = v.richness >= 3 ? 3.4 : 2.6;
+              return (
+                <polygon
+                  key={`vein-${i}`}
+                  points={`${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`}
+                  fill={v.color}
+                  stroke="#1c140d"
+                  strokeWidth="0.6"
+                />
+              );
+            })}
+
+          {showBuildings &&
+            minimap.enemyBuildings.map((b, i) => (
+              <rect key={`eb-${i}`} x={sx(b.x) - 3} y={sy(b.y) - 3} width="6" height="6" fill="#448aff" />
+            ))}
+          {showUnits &&
+            minimap.enemyUnits.map((u, i) => (
+              <circle key={`eu-${i}`} cx={sx(u.x)} cy={sy(u.y)} r="2" fill="#82b1ff" />
+            ))}
+          {showBuildings &&
+            minimap.playerBuildings.map((b, i) => (
+              <rect key={`pb-${i}`} x={sx(b.x) - 3} y={sy(b.y) - 3} width="6" height="6" fill="#e53935" />
+            ))}
+          {showUnits &&
+            minimap.playerUnits.map((u, i) => (
+              <circle key={`pu-${i}`} cx={sx(u.x)} cy={sy(u.y)} r="2" fill="#ff8a80" />
+            ))}
+
+          {/* Pulsing alert / combat pings */}
+          {(minimap.pings ?? []).map((p, i) => (
+            <circle
+              key={`ping-${i}`}
+              class="minimap-ping"
+              cx={sx(p.x)}
+              cy={sy(p.y)}
+              r="6"
+              fill="none"
+              stroke={p.category === 'warfare' ? '#ff5252' : '#ffd54f'}
+              strokeWidth="1.6"
+            />
+          ))}
+
+          {/* Camera viewport reticle */}
+          <rect
+            x={sx(minimap.cameraX) - (expanded ? 18 : 12)}
+            y={sy(minimap.cameraZ) - (expanded ? 18 : 12)}
+            width={expanded ? 36 : 24}
+            height={expanded ? 36 : 24}
+            fill="none"
+            stroke="#f4ead5"
+            strokeWidth="1.2"
+          />
+        </svg>
+      </div>
     </div>
   );
 }
