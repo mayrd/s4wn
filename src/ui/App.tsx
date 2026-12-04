@@ -12,6 +12,7 @@ import { EconomyPanel } from './EconomyPanel';
 import { DiplomacyPanel } from './DiplomacyPanel';
 import { AlertInboxPanel } from './AlertInboxPanel';
 import { OutcomeModal } from './OutcomeModal';
+import { ShortcutsModal } from './ShortcutsModal';
 
 interface AppProps {
   store: GameStore;
@@ -40,6 +41,7 @@ export function App({ store }: AppProps) {
       <DebugOverlay debug={snap.debug} commands={commands} />
       {snap.economyPanelOpen && <EconomyPanel snap={snap} commands={commands} />}
       {snap.diplomacyPanelOpen && <DiplomacyPanel snap={snap} commands={commands} />}
+      {snap.shortcutsModalOpen && <ShortcutsModal commands={commands} />}
       {snap.pauseMenuOpen && (
         <PauseModal
           slots={snap.saveSlots}

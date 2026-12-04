@@ -134,6 +134,14 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
         <button class="btn btn-sm" onClick={() => commands.toggleDebug()}>
           F3
         </button>
+        <button
+          class={`btn btn-sm ${snapshot.shortcutsModalOpen ? 'btn-active' : ''}`}
+          data-testid="btn-shortcuts"
+          title={t('keys.title')}
+          onClick={() => commands.toggleShortcutsModal()}
+        >
+          ?
+        </button>
         <button class="btn btn-sm" data-testid="btn-menu" onClick={() => commands.togglePauseMenu()}>
           {t('top.menu')}
         </button>
