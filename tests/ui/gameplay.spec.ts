@@ -149,10 +149,14 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     await page.getByTestId('btn-close-shortcuts').click();
     await expect(page.getByTestId('shortcuts-modal')).toBeHidden();
 
-    // Open Diplomacy panel
+    // Open Diplomacy panel and close via its ✕ button (modal backdrop covers TopBar)
     await page.getByTestId('btn-diplomacy').click();
     await expect(page.getByTestId('diplomacy-panel')).toBeVisible();
-    await page.getByTestId('btn-diplomacy').click();
+    await page.getByTestId('btn-close-diplomacy').click();
+    await expect(page.getByTestId('diplomacy-panel')).toBeHidden();
+
+    // Toggle Tactical Minimap expand mode
+    await page.getByTestId('btn-minimap-expand').click();
 
     // Open Economy panel -> Settlers Census tab & Overview Issues filter
     await page.getByTestId('btn-economy').click();

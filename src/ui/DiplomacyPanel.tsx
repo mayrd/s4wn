@@ -52,7 +52,12 @@ export function DiplomacyPanel({ snap, commands }: DiplomacyPanelProps) {
           <h2 class="selection-title" style={{ margin: 0 }}>
             🕊️ {t('dip.title')}
           </h2>
-          <button class="btn btn-sm" onClick={() => commands.toggleDiplomacyPanel()}>
+          <button
+            type="button"
+            class="btn btn-sm"
+            data-testid="btn-close-diplomacy"
+            onClick={() => commands.toggleDiplomacyPanel()}
+          >
             ✕
           </button>
         </div>
