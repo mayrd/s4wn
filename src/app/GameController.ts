@@ -217,7 +217,7 @@ export class GameController {
     this.playerNation = mode === 'tutorial' ? 'romans' : nation;
     this.themeId = theme;
     this.campaignMissionId = campaignMissionId ?? null;
-    this.victoryMode = mode === 'tutorial' || campaignMissionId ? 'domination' : victoryMode;
+    this.victoryMode = mode === 'tutorial' ? 'domination' : victoryMode;
     this.mapSeed = typeof mapSeed === 'number' && Number.isFinite(mapSeed) ? Math.floor(mapSeed) : null;
     if (mpSession) {
       this.mpClient = mpSession.client;

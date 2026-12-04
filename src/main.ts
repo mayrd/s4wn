@@ -146,7 +146,19 @@ store.commands = {
       const { CAMPAIGN_MISSIONS } = await import('./game/CampaignMissions');
       const m = CAMPAIGN_MISSIONS.find((x) => x.id === missionId);
       if (!m) return;
-      await startMatch('new', m.nation, m.mapSize, m.theme, undefined, m.scenario, undefined, m.id);
+      await startMatch(
+        'new',
+        m.nation,
+        m.mapSize,
+        m.theme,
+        undefined,
+        m.scenario,
+        undefined,
+        m.id,
+        undefined,
+        m.difficulty ?? 'normal',
+        m.victoryMode ?? 'domination',
+      );
     })().catch((err) => errorHandler.handleError('StartCampaign', err));
   },
   startCustomMap: (mapJson: string, nation = 'romans') => {

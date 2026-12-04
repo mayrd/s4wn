@@ -9,7 +9,11 @@
  */
 
 import { PlayableNation } from '../app/AssetManifest';
+import { BuildingType, ResourceType } from '../economy/types';
+import { DifficultyLevel } from './EnemyAI';
 import { ScenarioId } from './ScenarioPresets';
+import { UnitKind } from './types';
+import { VictoryConditionId } from './VictoryConditions';
 import { ThemeId } from './VisualThemes';
 import { Locale } from '../i18n/types';
 
@@ -20,6 +24,8 @@ export interface CampaignMission {
   scenario: ScenarioId;
   theme: ThemeId;
   mapSize: 64 | 80 | 100;
+  difficulty?: DifficultyLevel;
+  victoryMode?: VictoryConditionId;
   title: Record<Locale, string>;
   briefing: Record<Locale, string>;
 }
@@ -107,6 +113,91 @@ export const CAMPAIGN_MISSIONS: readonly CampaignMission[] = [
       es: 'Recupera el pantano maldito con jardineros y destruye la fortaleza oscura.',
     },
   },
+  {
+    id: 'm5_roman_diplomat',
+    index: 4,
+    nation: 'romans',
+    scenario: 'standard',
+    theme: 'spring',
+    mapSize: 80,
+    victoryMode: 'diplomatic',
+    title: {
+      en: 'Mission 5: Pax Romana',
+      de: 'Mission 5: Pax Romana',
+      fr: 'Mission 5 : Pax Romana',
+      es: 'Misión 5: Pax Romana',
+    },
+    briefing: {
+      en: 'Open trade at a Marketplace, send tributes, and forge a Full Alliance via Diplomacy.',
+      de: 'Eröffne einen Marktplatz, sende Tribute und schließe ein Bündnis über Diplomatie.',
+      fr: 'Ouvrez un marché, envoyez des tributs et forgez une alliance diplomatique.',
+      es: 'Abre un mercado, envía tributos y forja una alianza mediante diplomacia.',
+    },
+  },
+  {
+    id: 'm6_viking_monuments',
+    index: 5,
+    nation: 'vikings',
+    scenario: 'nordic_fjords',
+    theme: 'winter',
+    mapSize: 80,
+    victoryMode: 'monument',
+    title: {
+      en: 'Mission 6: Halls of Valhalla',
+      de: 'Mission 6: Hallen von Walhalla',
+      fr: 'Mission 6 : Salles du Valhalla',
+      es: 'Misión 6: Salones del Valhalla',
+    },
+    briefing: {
+      en: 'Erect 5 Viking Monuments to inspire your clan and defend the frozen coast.',
+      de: 'Errichte 5 Wikinger-Denkmäler für deinen Clan und verteidige die Eisküste.',
+      fr: 'Érigez 5 monuments vikings pour inspirer votre clan et défendre la côte.',
+      es: 'Erige 5 monumentos vikingos para inspirar a tu clan y defender la costa.',
+    },
+  },
+  {
+    id: 'm7_mayan_treasury',
+    index: 6,
+    nation: 'mayans',
+    scenario: 'mayan_highlands',
+    theme: 'autumn',
+    mapSize: 100,
+    victoryMode: 'economic',
+    title: {
+      en: 'Mission 7: City of Gold',
+      de: 'Mission 7: Stadt des Goldes',
+      fr: 'Mission 7 : Cité d’Or',
+      es: 'Misión 7: Ciudad de Oro',
+    },
+    briefing: {
+      en: 'Build a trade hub, train a Squad Leader, and amass 100 Gold Bars in your treasury.',
+      de: 'Baue einen Handelsplatz, bilde einen Hauptmann aus und sammle 100 Goldbarren.',
+      fr: 'Bâtissez un comptoir, formez un chef d’escouade et amassez 100 lingots d’or.',
+      es: 'Construye un centro comercial, entrena un capitán y reúne 100 lingotes de oro.',
+    },
+  },
+  {
+    id: 'm8_trojan_citadel',
+    index: 7,
+    nation: 'trojans',
+    scenario: 'dark_invasion',
+    theme: 'dark',
+    mapSize: 100,
+    difficulty: 'hard',
+    victoryMode: 'domination',
+    title: {
+      en: 'Mission 8: Siege of the Dark Citadel',
+      de: 'Mission 8: Belagerung der Dunklen Zitadelle',
+      fr: 'Mission 8 : Siège de la Citadelle Sombre',
+      es: 'Misión 8: Asedio a la Ciudadela Oscura',
+    },
+    briefing: {
+      en: 'Hard Finale: Construct a War Machine, muster 10 soldiers, and topple the Dark Citadel.',
+      de: 'Schweres Finale: Baue eine Kriegsmaschine, sammle 10 Soldaten und stürze die Zitadelle.',
+      fr: 'Finale Difficile : Construisez une machine de siège, ralliez 10 soldats et abattez la citadelle.',
+      es: 'Final Difícil: Construye una máquina de asedio, reúne 10 soldados y derriba la ciudadela.',
+    },
+  },
 ] as const;
 
 export function loadCompletedCampaignIds(): string[] {
@@ -165,10 +256,17 @@ export interface CampaignEvalContext {
   geologist: {
     getDiscoveredVeins: () => ReadonlyArray<unknown>;
   };
+  decorations?: {
+    getDecorations: () => ReadonlyArray<{ ownerId: number }>;
+  };
+  diplomacy?: {
+    stance: string;
+    relation: number;
+  };
 }
 
 /**
- * Pure evaluator for the 4 campaign missions' live objectives (EN / DE / FR / ES).
+ * Pure evaluator for all 8 campaign missions' live objectives (EN / DE / FR / ES).
  */
 export function evaluateCampaignMission(
   missionId: string,
@@ -262,6 +360,94 @@ export function evaluateCampaignMission(
         label: { en: 'Hold 2 Guard Towers / Fortresses', de: '2 Wachtürme / Festungen halten', fr: 'Tenir 2 tours / forteresses', es: 'Mantener 2 torres / fortalezas' }[locale],
         done: towers >= 2,
         progress: `${Math.min(2, towers)}/2`,
+      },
+    );
+  } else if (missionId === 'm5_roman_diplomat') {
+    const hasMarket = pBuildings.some((b) => b.kind === BuildingType.Marketplace);
+    const gold = ctx.economy.getResource(ResourceType.Gold);
+    const allied = ctx.diplomacy?.stance === 'allied';
+    const rel = ctx.diplomacy?.relation ?? 20;
+    objectives.push(
+      {
+        id: 'm5_market',
+        label: { en: 'Build a Marketplace', de: 'Marktplatz bauen', fr: 'Construire un marché', es: 'Construir un mercado' }[locale],
+        done: hasMarket,
+        progress: hasMarket ? '1/1' : '0/1',
+      },
+      {
+        id: 'm5_gold',
+        label: { en: 'Gather 40 Gold', de: '40 Gold ansammeln', fr: 'Rassembler 40 Or', es: 'Reunir 40 Oro' }[locale],
+        done: gold >= 40,
+        progress: `${Math.min(40, gold)}/40`,
+      },
+      {
+        id: 'm5_alliance',
+        label: { en: 'Forge Full Alliance (80+ Trust)', de: 'Bündnis schließen (80+ Vertrauen)', fr: 'Forger une alliance (80+ Confiance)', es: 'Forjar alianza (80+ Confianza)' }[locale],
+        done: allied || enemyDefeated,
+        progress: allied ? '✓' : `${Math.min(80, rel)}/80`,
+      },
+    );
+    return { missionId: mission.id, title: mission.title[locale], objectives };
+  } else if (missionId === 'm6_viking_monuments') {
+    const monuments = (ctx.decorations?.getDecorations() ?? []).filter((d) => d.ownerId === 1).length;
+    const soldiers = pUnits.filter((u) => u.canFight()).length;
+    objectives.push(
+      {
+        id: 'm6_soldiers',
+        label: { en: 'Field 6 Warriors', de: '6 Krieger aufstellen', fr: 'Aligner 6 guerriers', es: 'Desplegar 6 guerreros' }[locale],
+        done: soldiers >= 6,
+        progress: `${Math.min(6, soldiers)}/6`,
+      },
+      {
+        id: 'm6_monuments',
+        label: { en: 'Erect 5 Viking Monuments', de: '5 Wikinger-Denkmäler errichten', fr: 'Ériger 5 monuments vikings', es: 'Erigir 5 monumentos vikingos' }[locale],
+        done: monuments >= 5 || enemyDefeated,
+        progress: `${Math.min(5, monuments)}/5`,
+      },
+    );
+    return { missionId: mission.id, title: mission.title[locale], objectives };
+  } else if (missionId === 'm7_mayan_treasury') {
+    const hasHub = pBuildings.some(
+      (b) => b.kind === BuildingType.Marketplace || b.kind === BuildingType.LandingDock,
+    );
+    const hasLeader = pUnits.some((u) => u.kind === UnitKind.SquadLeader);
+    const gold = ctx.economy.getResource(ResourceType.Gold);
+    objectives.push(
+      {
+        id: 'm7_hub',
+        label: { en: 'Build Marketplace or Landing Dock', de: 'Marktplatz oder Anlegestelle bauen', fr: 'Construire Marché ou Embarcadère', es: 'Construir Mercado o Muelle' }[locale],
+        done: hasHub,
+        progress: hasHub ? '1/1' : '0/1',
+      },
+      {
+        id: 'm7_leader',
+        label: { en: 'Recruit a Squad Leader', de: 'Hauptmann ausbilden', fr: 'Recruter un chef d’escouade', es: 'Reclutar un capitán' }[locale],
+        done: hasLeader,
+        progress: hasLeader ? '1/1' : '0/1',
+      },
+      {
+        id: 'm7_gold',
+        label: { en: 'Amass 100 Gold Bars', de: '100 Goldbarren sammeln', fr: 'Amasser 100 lingots d’or', es: 'Reunir 100 lingotes de oro' }[locale],
+        done: gold >= 100 || enemyDefeated,
+        progress: `${Math.min(100, gold)}/100`,
+      },
+    );
+    return { missionId: mission.id, title: mission.title[locale], objectives };
+  } else if (missionId === 'm8_trojan_citadel') {
+    const hasSiege = pUnits.some((u) => u.kind === UnitKind.WarMachine);
+    const soldiers = pUnits.filter((u) => u.canFight()).length;
+    objectives.push(
+      {
+        id: 'm8_siege',
+        label: { en: 'Build a War Machine', de: 'Kriegsmaschine bauen', fr: 'Construire une machine de siège', es: 'Construir una máquina de asedio' }[locale],
+        done: hasSiege,
+        progress: hasSiege ? '1/1' : '0/1',
+      },
+      {
+        id: 'm8_army',
+        label: { en: 'Muster 10 Soldiers', de: '10 Soldaten sammeln', fr: 'Rassembler 10 soldats', es: 'Reunir 10 soldados' }[locale],
+        done: soldiers >= 10,
+        progress: `${Math.min(10, soldiers)}/10`,
       },
     );
   }
