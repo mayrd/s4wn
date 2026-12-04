@@ -117,4 +117,52 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
+
+  test('verifies Victory Mode, Map Seed, Achievements, Shortcuts Modal, Diplomacy, and Economy Settlers & Overview filters', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const failedResponses: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    await page.goto('/');
+    await expect(page.getByTestId('main-menu')).toBeVisible();
+
+    // Toggle Achievements Trophy Room drawer on MainMenu
+    await page.getByTestId('btn-achievements').click();
+    await expect(page.getByTestId('achievements-list')).toBeVisible();
+
+    // Select Economic Victory & roll a random Map Seed, then start skirmish
+    await page.getByTestId('victory-economic').click();
+    await page.getByTestId('btn-random-seed').click();
+    await page.getByTestId('btn-new-skirmish').click();
+
+    await expect(page.getByTestId('top-bar')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('victory-goal-hud')).toBeVisible();
+
+    // Open Keyboard Shortcuts reference modal via TopBar ? button and close
+    await page.getByTestId('btn-shortcuts').click();
+    await expect(page.getByTestId('shortcuts-modal')).toBeVisible();
+    await page.getByTestId('btn-close-shortcuts').click();
+    await expect(page.getByTestId('shortcuts-modal')).toBeHidden();
+
+    // Open Diplomacy panel
+    await page.getByTestId('btn-diplomacy').click();
+    await expect(page.getByTestId('diplomacy-panel')).toBeVisible();
+    await page.getByTestId('btn-diplomacy').click();
+
+    // Open Economy panel -> Settlers Census tab & Overview Issues filter
+    await page.getByTestId('btn-economy').click();
+    await expect(page.getByTestId('economy-panel')).toBeVisible();
+    await page.getByTestId('eco-tab-settlers').click();
+    await expect(page.getByTestId('eco-settlers-panel')).toBeVisible();
+    await page.getByTestId('eco-tab-overview').click();
+    await page.getByTestId('overview-filter-issues').click();
+
+    expect(failedResponses).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });
