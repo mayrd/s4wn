@@ -57,7 +57,17 @@ import { PostFxManager } from '../rendering/PostFxManager';
 import { GlbAssetCache } from '../rendering/GlbAssetCache';
 import { ThemeId, getVisualTheme, nextThemeId } from '../game/VisualThemes';
 import { MagicSystem, SpellId } from '../game/MagicSystem';
-import { CAMPAIGN_MISSIONS, markCampaignMissionComplete, evaluateCampaignMission } from '../game/CampaignMissions';
+import {
+  CAMPAIGN_MISSIONS,
+  markCampaignMissionComplete,
+  evaluateCampaignMission,
+  loadCompletedCampaignIds,
+} from '../game/CampaignMissions';
+import {
+  evaluateAchievements,
+  loadUnlockedAchievements,
+  saveUnlockedAchievements,
+} from '../game/Achievements';
 import { i18n } from '../i18n/store';
 import { QUALITY_PRESETS, nextQualityTier } from '../game/GraphicsQuality';
 import { applyMapBrush, EditorTool, BrushRadius } from '../game/MapEditorBrush';
@@ -177,6 +187,8 @@ export class GameController {
   private trainingTickAccum = 0;
   private autoSaveEnabled = true;
   private autoSaveAccum = 0;
+  private unlockedAchievements = new Set<string>(loadUnlockedAchievements());
+  private lastAchievementCheckTick = -100;
   private mpClient: MultiplayerClient | null = null;
   private mpCoordinator: LockstepCoordinator | null = null;
   private mpRoom: RoomStatePayload | null = null;
@@ -2275,6 +2287,41 @@ export class GameController {
       soundManager.play(outcome === 'victory' ? 'win' : 'lose', 0.6);
       if (outcome === 'victory' && this.campaignMissionId) {
         markCampaignMissionComplete(this.campaignMissionId);
+      }
+    }
+
+    // Evaluate Achievements every ~30 ticks or immediately on victory
+    if (
+      outcome === 'victory' ||
+      this.gameLoop.state.ticks - this.lastAchievementCheckTick >= 30
+    ) {
+      this.lastAchievementCheckTick = this.gameLoop.state.ticks;
+      const newlyUnlocked = evaluateAchievements(
+        {
+          completedBuildings: eco.buildings.filter(
+            (b) => b.ownerId === PLAYER_ID && b.hp > 0 && b.constructionProgress >= 1.0,
+          ).length,
+          gold: eco.getResource(ResourceType.Gold),
+          monuments: this.gameLoop.decorations
+            .getDecorations()
+            .filter((d) => d.ownerId === PLAYER_ID).length,
+          isAllied: this.gameLoop.diplomacy.stance === 'allied',
+          militaryCount: playerUnits.filter((u) => u.canFight()).length,
+          spellsCast: this.gameLoop.matchStats.serialize().spellsCast,
+          outcome,
+          difficulty: this.gameLoop.enemyAI.getDifficulty(),
+          completedCampaignCount: loadCompletedCampaignIds().length,
+        },
+        this.unlockedAchievements,
+      );
+      if (newlyUnlocked.length > 0) {
+        for (const a of newlyUnlocked) {
+          this.unlockedAchievements.add(a.id);
+        }
+        saveUnlockedAchievements(this.unlockedAchievements);
+        const first = newlyUnlocked[0];
+        soundManager.play('win', 0.42);
+        this.setStatus(`🏆 ${first.icon} ${first.title[i18n.getLocale()]}`);
       }
     }
 

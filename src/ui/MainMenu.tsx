@@ -10,6 +10,7 @@ import {
   isMissionUnlocked,
   loadCompletedCampaignIds,
 } from '../game/CampaignMissions';
+import { ACHIEVEMENTS, loadUnlockedAchievements } from '../game/Achievements';
 import {
   MultiplayerClient,
   MultiplayerMode,
@@ -41,6 +42,7 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [victoryMode, setVictoryMode] = useState<VictoryConditionId>('domination');
   const [mapSeedInput, setMapSeedInput] = useState<string>('');
   const [showCampaign, setShowCampaign] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
   const [showMp, setShowMp] = useState(false);
   const [mpUrl, setMpUrl] = useState(
     () => `ws://${typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1'}:8767`,
@@ -281,6 +283,61 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
             })}
           </div>
         )}
+
+        {(() => {
+          const unlockedSet = new Set(loadUnlockedAchievements());
+          return (
+            <>
+              <button
+                class={`btn ${showAchievements ? 'btn-active' : ''}`}
+                data-testid="btn-achievements"
+                onClick={() => setShowAchievements(!showAchievements)}
+              >
+                🏆 {t('menu.achievements')} ({unlockedSet.size}/{ACHIEVEMENTS.length})
+              </button>
+              {showAchievements && (
+                <div
+                  data-testid="achievements-list"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '5px',
+                    maxHeight: '190px',
+                    overflowY: 'auto',
+                    padding: '6px',
+                    borderRadius: '6px',
+                    background: 'rgba(18, 14, 10, 0.85)',
+                    border: '1px solid rgba(212, 169, 92, 0.32)',
+                  }}
+                >
+                  {ACHIEVEMENTS.map((ach) => {
+                    const ok = unlockedSet.has(ach.id);
+                    return (
+                      <div
+                        key={ach.id}
+                        style={{
+                          padding: '5px 6px',
+                          borderRadius: '5px',
+                          background: ok ? 'rgba(212, 169, 92, 0.16)' : 'rgba(255,255,255,0.03)',
+                          border: ok ? '1px solid rgba(242, 211, 148, 0.5)' : '1px solid rgba(255,255,255,0.08)',
+                          opacity: ok ? 1 : 0.62,
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: ok ? '#ffe599' : '#b7a98e' }}>
+                          {ok ? ach.icon : '🔒'} {ach.title[locale]}
+                        </div>
+                        <div style={{ fontSize: '0.63rem', color: '#c2b294', marginTop: '2px' }}>
+                          {ach.desc[locale]}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          );
+        })()}
 
         <button
           class="btn"
