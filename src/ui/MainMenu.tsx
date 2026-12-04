@@ -261,7 +261,10 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
         </button>
 
         {showCampaign && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }} data-testid="campaign-list">
+          <div
+            style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '210px', overflowY: 'auto' }}
+            data-testid="campaign-list"
+          >
             {CAMPAIGN_MISSIONS.map((m) => {
               const unlocked = isMissionUnlocked(m.index, completedMissions);
               const done = completedMissions.includes(m.id);
