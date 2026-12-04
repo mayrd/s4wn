@@ -39,7 +39,7 @@ export interface GameState {
 }
 
 export interface CombatVisualEvent {
-  type: 'heal' | 'tower_capture' | 'raid_warning';
+  type: 'heal' | 'tower_capture' | 'raid_warning' | 'theft';
   x: number;
   y: number;
   ownerId?: number;
@@ -501,8 +501,14 @@ export class GameLoop {
             (b) => b.ownerId !== (u.ownerId || 1) && Math.hypot(b.x - u.x, b.y - u.y) <= 4.5,
           );
           if (nearEnemy) {
-            this.economy.addResource(0 /* Wood */, 1);
-            this.economy.addResource(6 /* Gold */, 1);
+            this.economy.addResource(ResourceType.Wood, 1);
+            this.economy.addResource(ResourceType.Gold, 1);
+            this.combatVisualEvents.push({
+              type: 'theft',
+              x: u.x,
+              y: u.y,
+              ownerId: u.ownerId || 1,
+            });
           }
         }
       }

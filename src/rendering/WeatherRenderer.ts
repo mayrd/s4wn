@@ -19,6 +19,7 @@ import {
   Vector3,
 } from '@babylonjs/core';
 import { ThemeId } from '../game/VisualThemes';
+import { resolveWeatherEffect, WeatherOverride } from '../game/WeatherControl';
 
 export class WeatherRenderer {
   private mesh: Mesh | null = null;
@@ -36,10 +37,9 @@ export class WeatherRenderer {
     if (!enabled) this.clearParticles();
   }
 
-  applyTheme(theme: ThemeId): void {
-    const next: 'none' | 'snow' | 'rain' =
-      theme === 'winter' ? 'snow' : theme === 'dark' ? 'rain' : 'none';
-    if (next === this.mode && this.mesh) return;
+  applyTheme(theme: ThemeId, override: WeatherOverride = 'auto'): void {
+    const next = resolveWeatherEffect(override, theme);
+    if (next === this.mode && (next === 'none' || this.mesh)) return;
     this.mode = next;
     this.clearParticles();
     if (!this.enabled || next === 'none') return;

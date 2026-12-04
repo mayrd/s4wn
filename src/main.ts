@@ -285,6 +285,7 @@ store.commands = {
   setAmbienceVolume: (v) => controller?.setAmbienceVolume(v),
   setMusicVolume: (v) => controller?.setMusicVolume(v),
   cycleTheme: () => controller?.cycleTheme(),
+  cycleWeather: () => controller?.cycleWeather(),
   cycleQuality: () => controller?.cycleQuality(),
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),

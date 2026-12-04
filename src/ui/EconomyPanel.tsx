@@ -1,12 +1,13 @@
 import { useState } from 'preact/hooks';
 import { GameCommands, GameSnapshot } from '../app/GameStore';
-import { ResourceType } from '../economy/types';
+import { BuildingType, ResourceType } from '../economy/types';
 import { UnitKind } from '../game/types';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
 import { getChainsForNation } from '../game/ProductionChains';
 import { MARKET_OFFERS } from '../game/MarketExchange';
 import { countBuildingIssues, filterBuildingOverview, OverviewFilterId } from '../game/OverviewFilter';
+import { evaluateSettlementAdvisor } from '../game/SettlementAdvisor';
 import { ResourceIcon } from './ResourceIcon';
 
 interface EconomyPanelProps {
@@ -286,6 +287,47 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
           </>
         ) : tab === 'overview' ? (
           <>
+            {(() => {
+              const stalledCount = countBuildingIssues(snap.buildingOverview);
+              const adv = evaluateSettlementAdvisor({
+                freeSettlers: snap.freeSettlers,
+                population: snap.population,
+                housingCap: snap.housingCap,
+                tools: snap.resources[ResourceType.Tools] ?? 0,
+                weapons: snap.resources[ResourceType.Weapons] ?? 0,
+                stalledCount,
+                hasBarracks: snap.buildingOverview.some((b) => b.kind === BuildingType.Barracks),
+              });
+              const bg =
+                adv.severity === 'danger'
+                  ? 'rgba(211, 47, 47, 0.18)'
+                  : adv.severity === 'warn'
+                    ? 'rgba(212, 169, 92, 0.16)'
+                    : 'rgba(46, 125, 50, 0.18)';
+              const border =
+                adv.severity === 'danger'
+                  ? 'rgba(239, 154, 154, 0.48)'
+                  : adv.severity === 'warn'
+                    ? 'rgba(242, 211, 148, 0.45)'
+                    : 'rgba(129, 199, 132, 0.45)';
+              const icon = adv.severity === 'danger' ? '🚨' : adv.severity === 'warn' ? '💡' : '✅';
+              return (
+                <div
+                  data-testid="settlement-advisor"
+                  style={{
+                    padding: '6px 9px',
+                    marginBottom: '10px',
+                    borderRadius: '6px',
+                    background: bg,
+                    border: `1px solid ${border}`,
+                    fontSize: '0.73rem',
+                    color: '#f4e8d1',
+                  }}
+                >
+                  {icon} {t(`advisor.${adv.id}`)}
+                </div>
+              );
+            })()}
             <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
               Production History Sparklines
             </div>

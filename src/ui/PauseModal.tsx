@@ -1,6 +1,7 @@
 import { GameCommands } from '../app/GameStore';
 import { SaveSlotInfo } from '../core/SaveManager';
 import { QualityTier, QUALITY_PRESETS } from '../game/GraphicsQuality';
+import { WeatherOverride } from '../game/WeatherControl';
 import { LOCALE_OPTIONS } from '../i18n/types';
 import { useTranslation } from '../i18n/i18n';
 
@@ -8,6 +9,7 @@ interface PauseModalProps {
   slots: Array<SaveSlotInfo | null>;
   quality: QualityTier;
   dayDuskCycle: boolean;
+  weatherOverride: WeatherOverride;
   autoSaveEnabled: boolean;
   sfxVolume: number;
   ambienceVolume: number;
@@ -21,7 +23,7 @@ function formatTime(sec: number): string {
   return `${m}:${s}`;
 }
 
-export function PauseModal({ slots, quality, dayDuskCycle, autoSaveEnabled, sfxVolume, ambienceVolume, musicVolume, commands }: PauseModalProps) {
+export function PauseModal({ slots, quality, dayDuskCycle, weatherOverride, autoSaveEnabled, sfxVolume, ambienceVolume, musicVolume, commands }: PauseModalProps) {
   const { locale, setLocale, t } = useTranslation();
 
   return (
@@ -148,6 +150,9 @@ export function PauseModal({ slots, quality, dayDuskCycle, autoSaveEnabled, sfxV
           </button>
           <button class="btn" data-testid="btn-day-dusk" onClick={() => commands.toggleDayDusk()}>
             {dayDuskCycle ? '🌅 Day/Dusk Cycle: ON' : '☀️ Day/Dusk Cycle: OFF'}
+          </button>
+          <button class="btn" data-testid="btn-weather-mode" onClick={() => commands.cycleWeather()}>
+            {t(`pause.weather.${weatherOverride}`)}
           </button>
           <button class="btn" data-testid="btn-toggle-autosave" onClick={() => commands.toggleAutoSave()}>
             {autoSaveEnabled ? t('pause.autoSaveOn') : t('pause.autoSaveOff')}
