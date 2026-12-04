@@ -37,7 +37,13 @@ export function App({ store }: AppProps) {
       <BuildPanel snapshot={snap} commands={commands} />
       <SelectionPanel snapshot={snap} commands={commands} />
       {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}
-      {snap.minimap && <Minimap minimap={snap.minimap} commands={commands} />}
+      {snap.minimap && (
+        <Minimap
+          minimap={snap.minimap}
+          territoryVisible={snap.debug.territoryVisible}
+          commands={commands}
+        />
+      )}
       <DebugOverlay debug={snap.debug} commands={commands} />
       {snap.economyPanelOpen && <EconomyPanel snap={snap} commands={commands} />}
       {snap.diplomacyPanelOpen && <DiplomacyPanel snap={snap} commands={commands} />}

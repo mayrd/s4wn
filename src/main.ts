@@ -300,6 +300,7 @@ store.commands = {
   stopSelectedUnits: () => controller?.stopSelectedUnits(),
   pioneerExpandHere: () => controller?.pioneerExpandHere(),
   focusCamera: (x, z) => controller?.focusCamera(x, z),
+  focusCastle: () => controller?.focusCastle(),
   recallControlGroup: (slot) => controller?.recallControlGroup(slot),
   skipTutorialStep: () => controller?.skipTutorialStep(),
   closeTutorial: () => controller?.closeTutorial(),

@@ -131,6 +131,7 @@ export interface MinimapSnapshot {
   playerUnits: Array<{ x: number; y: number }>;
   enemyUnits: Array<{ x: number; y: number }>;
   pings?: Array<{ x: number; y: number; category: string }>;
+  veins?: import('../game/MinimapLayers').MinimapVeinMarker[];
   cameraX: number;
   cameraZ: number;
 }
@@ -332,6 +333,7 @@ export interface GameCommands {
   stopSelectedUnits: () => void;
   pioneerExpandHere: () => void;
   focusCamera: (x: number, z: number) => void;
+  focusCastle: () => void;
   recallControlGroup: (slot: number) => void;
   skipTutorialStep: () => void;
   closeTutorial: () => void;
