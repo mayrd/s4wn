@@ -86,6 +86,7 @@ import {
 import { computeRepairCost, executeBuildingRepair } from '../game/BuildingRepair';
 import { isTrainableMilitaryKind, TrainingQueueManager } from '../game/TrainingQueue';
 import { buildMinimapVeinMarkers } from '../game/MinimapLayers';
+import { nextWeatherOverride, WeatherOverride } from '../game/WeatherControl';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -176,6 +177,7 @@ export class GameController {
   private lastBlightVersion = -1;
   private workAreaFlag: TransformNode | null = null;
   private weatherRenderer!: WeatherRenderer;
+  private weatherOverride: WeatherOverride = 'auto';
   private dayDuskCycle = false;
   private rallyPoint: { x: number; z: number } | null = null;
   private controlGroups = new ControlGroupManager();
@@ -741,6 +743,9 @@ export class GameController {
         soundManager.playSpatial('war_horn', cev.x, cev.y, camPos.x, camPos.z, 1000, 0.85);
         this.effectsRenderer.spawnOrderPulse(cev.x, cev.y, true);
         this.setStatus('📯 Incoming Enemy Raid!');
+      } else if (cev.type === 'theft') {
+        this.effectsRenderer.spawnFloatingLabel(cev.x, cev.y, '🗡️ +1 Gold', '#ffd54f');
+        soundManager.play('click', 0.35);
       }
     }
 
@@ -1314,6 +1319,14 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  cycleWeather(): void {
+    this.weatherOverride = nextWeatherOverride(this.weatherOverride);
+    this.weatherRenderer?.applyTheme(this.themeId, this.weatherOverride);
+    soundManager.play('click', 0.3);
+    this.setStatus(`🌦️ Weather: ${this.weatherOverride}`);
+    this.pushSnapshot();
+  }
+
   cycleQuality(): void {
     const next = nextQualityTier(this.postFx.getTier());
     this.postFx.setTier(next);
@@ -1362,6 +1375,7 @@ export class GameController {
     this.waterRenderer.applyTheme(t);
     this.envRenderer.applyTheme(t);
     this.roadRenderer.applyTheme(t);
+    this.weatherRenderer?.applyTheme(id, this.weatherOverride);
   }
 
   setGameSpeed(speed: number): void {
@@ -2367,6 +2381,7 @@ export class GameController {
       screen: 'playing',
       nation: this.playerNation,
       theme: this.themeId,
+      weatherOverride: this.weatherOverride,
       quality: this.postFx.getTier(),
       dayDuskCycle: this.dayDuskCycle,
       muted: soundManager.muted,

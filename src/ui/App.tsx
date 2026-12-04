@@ -53,6 +53,7 @@ export function App({ store }: AppProps) {
           slots={snap.saveSlots}
           quality={snap.quality}
           dayDuskCycle={snap.dayDuskCycle}
+          weatherOverride={snap.weatherOverride}
           autoSaveEnabled={snap.autoSaveEnabled}
           sfxVolume={snap.sfxVolume}
           ambienceVolume={snap.ambienceVolume}

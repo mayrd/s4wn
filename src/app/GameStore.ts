@@ -186,6 +186,7 @@ export interface GameSnapshot {
   screen: ScreenMode;
   nation: PlayableNation;
   theme: ThemeId;
+  weatherOverride: import('../game/WeatherControl').WeatherOverride;
   quality: QualityTier;
   dayDuskCycle: boolean;
   muted: boolean;
@@ -306,6 +307,7 @@ export interface GameCommands {
   setAmbienceVolume: (volume: number) => void;
   setMusicVolume: (volume: number) => void;
   cycleTheme: () => void;
+  cycleWeather: () => void;
   cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
@@ -356,6 +358,7 @@ export class GameStore {
       screen: 'menu',
       nation: 'romans',
       theme: 'spring',
+      weatherOverride: 'auto',
       quality: 'medium',
       dayDuskCycle: false,
       muted: false,
