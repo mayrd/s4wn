@@ -83,6 +83,7 @@ export function Minimap({ minimap, territoryVisible, commands }: MinimapProps) {
       <div
         data-testid="minimap-toolbar"
         style={{
+          pointerEvents: 'auto',
           display: 'flex',
           gap: '3px',
           background: 'rgba(20, 16, 12, 0.86)',
