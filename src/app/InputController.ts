@@ -89,6 +89,13 @@ export class InputController {
     return this.selectedBuildingIndex;
   }
 
+  /** Programmatically select a building (used by B-key Barracks cycling). */
+  selectBuilding(buildingIndex: number): void {
+    this.selectedUnitIds.clear();
+    this.selectedBuildingIndex = buildingIndex;
+    this.callbacks.onSelectionChanged(new Set(), buildingIndex);
+  }
+
   private onKeyDown(e: KeyboardEvent): void {
     if (e.code === 'Escape') {
       if (this.placingKind !== null) {

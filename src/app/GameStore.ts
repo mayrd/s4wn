@@ -151,6 +151,7 @@ export interface BuildingOverviewEntry {
   x: number;
   y: number;
   status: BuildingHealthStatus;
+  isActive: boolean;
 }
 
 export interface ActiveTradeMissionSnapshot {
@@ -194,6 +195,7 @@ export interface GameSnapshot {
   pauseMenuOpen: boolean;
   economyPanelOpen: boolean;
   diplomacyPanelOpen: boolean;
+  shortcutsModalOpen: boolean;
   economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' | 'settlers';
   roadMode: boolean;
   wareFlowVisible: boolean;
@@ -312,6 +314,8 @@ export interface GameCommands {
   commissionVessel: (buildingIndex: number, kind: 'warship' | 'ferry') => void;
   castSpell: (spellId: SpellId) => void;
   toggleBuildingPause: (buildingIndex: number) => void;
+  setAllWorkshopsPaused: (paused: boolean) => void;
+  toggleShortcutsModal: () => void;
   toggleConstructionPriority: (buildingIndex: number) => void;
   repairBuilding: (buildingIndex: number) => void;
   enqueueTraining: (kind: UnitKind) => void;
@@ -360,6 +364,7 @@ export class GameStore {
       pauseMenuOpen: false,
       economyPanelOpen: false,
       diplomacyPanelOpen: false,
+      shortcutsModalOpen: false,
       economyInitialTab: 'stockpile',
       roadMode: false,
       wareFlowVisible: false,

@@ -147,6 +147,8 @@ export class GameController {
   private pauseMenuOpen = false;
   private economyPanelOpen = false;
   private diplomacyPanelOpen = false;
+  private shortcutsModalOpen = false;
+  private barracksCycleIdx = 0;
   private economyInitialTab: 'stockpile' | 'overview' | 'chains' | 'trade' | 'settlers' = 'stockpile';
   private roadMode = false;
   private lastRoadTile: { x: number; z: number } | null = null;
@@ -610,6 +612,13 @@ export class GameController {
           this.setStatus('🏰 Centered on Castle');
           this.pushSnapshot();
         }
+      } else if (k === 'b') {
+        this.cycleBarracks();
+      } else if (k === '?' || k === 'h') {
+        this.toggleShortcutsModal();
+      } else if (k === 'escape' && this.shortcutsModalOpen) {
+        this.shortcutsModalOpen = false;
+        this.pushSnapshot();
       }
     };
     window.addEventListener('keydown', this.onKeyDown);
@@ -1649,6 +1658,53 @@ export class GameController {
     }
   }
 
+  setAllWorkshopsPaused(paused: boolean): void {
+    let count = 0;
+    for (const b of this.gameLoop.economy.buildings) {
+      if (b.ownerId !== PLAYER_ID || b.hp <= 0 || b.constructionProgress < 1.0) continue;
+      const isWorkshop = buildingOutputs(b.kind).length > 0 || buildingInputs(b.kind).length > 0;
+      if (!isWorkshop) continue;
+      if (b.isActive === paused) {
+        b.isActive = !paused;
+        count++;
+      }
+    }
+    soundManager.play('click', 0.35);
+    this.setStatus(
+      paused
+        ? `⏸ Paused ${count} workshop(s)`
+        : `▶ Resumed ${count} workshop(s)`,
+    );
+    this.pushSnapshot();
+  }
+
+  toggleShortcutsModal(): void {
+    this.shortcutsModalOpen = !this.shortcutsModalOpen;
+    if (this.shortcutsModalOpen) {
+      this.economyPanelOpen = false;
+      this.diplomacyPanelOpen = false;
+      this.pauseMenuOpen = false;
+    }
+    this.pushSnapshot();
+  }
+
+  cycleBarracks(): void {
+    const barracks = this.gameLoop.economy.buildings.filter(
+      (b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Barracks && b.hp > 0 && b.constructionProgress >= 1.0,
+    );
+    if (barracks.length === 0) {
+      this.setStatus('No completed Barracks yet');
+      this.pushSnapshot();
+      return;
+    }
+    const target = barracks[this.barracksCycleIdx % barracks.length];
+    this.barracksCycleIdx = (this.barracksCycleIdx + 1) % barracks.length;
+    this.inputController.selectBuilding(target.index);
+    this.focusCamera(target.x, target.y);
+    this.setStatus(`⚔️ Barracks (${target.x}, ${target.y})`);
+    this.pushSnapshot();
+  }
+
   toggleConstructionPriority(index: number): void {
     const b = this.gameLoop.economy.getBuilding(index);
     if (!b || b.ownerId !== PLAYER_ID || b.constructionProgress >= 1.0) return;
@@ -2245,9 +2301,9 @@ export class GameController {
     const buildingOverview = eco.buildings
       .filter((b) => b.ownerId === PLAYER_ID && b.hp > 0)
       .map((b) => {
-        const pile = eco.logistics.getStackCountNear(b.x, b.y, 1.8);
+        const pile = eco.logistics.getStackCountNear(b.x, b.y, 2.5);
         const status = evaluateBuildingStatus(b, pile, 8, overviewTools);
-        return { index: b.index, kind: b.kind, x: b.x, y: b.y, status };
+        return { index: b.index, kind: b.kind, x: b.x, y: b.y, status, isActive: b.isActive };
       });
 
     this.debugState = {
@@ -2270,6 +2326,7 @@ export class GameController {
       pauseMenuOpen: this.pauseMenuOpen,
       economyPanelOpen: this.economyPanelOpen,
       diplomacyPanelOpen: this.diplomacyPanelOpen,
+      shortcutsModalOpen: this.shortcutsModalOpen,
       economyInitialTab: this.economyInitialTab,
       roadMode: this.roadMode,
       wareFlowVisible: this.wareFlowVisible,

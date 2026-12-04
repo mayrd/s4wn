@@ -6,6 +6,7 @@ import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
 import { getChainsForNation } from '../game/ProductionChains';
 import { MARKET_OFFERS } from '../game/MarketExchange';
+import { countBuildingIssues, filterBuildingOverview, OverviewFilterId } from '../game/OverviewFilter';
 import { ResourceIcon } from './ResourceIcon';
 
 interface EconomyPanelProps {
@@ -92,6 +93,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
   const [tab, setTab] = useState<'stockpile' | 'overview' | 'chains' | 'trade' | 'settlers'>(
     snap.economyInitialTab ?? 'stockpile',
   );
+  const [overviewFilter, setOverviewFilter] = useState<OverviewFilterId>('all');
 
   return (
     <div class="outcome-backdrop" data-testid="economy-panel">
@@ -311,27 +313,86 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
               ))}
             </div>
 
-            <div style={{ fontSize: '0.74rem', color: '#f2d394', marginBottom: '6px', fontWeight: 600 }}>
-              Settlement Buildings (click to jump camera)
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+              <div style={{ fontSize: '0.74rem', color: '#f2d394', fontWeight: 600 }}>
+                {t('eco.buildingsHeading')}
+              </div>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  data-testid="btn-pause-all-workshops"
+                  style={{ fontSize: '0.68rem', padding: '2px 6px' }}
+                  onClick={() => commands.setAllWorkshopsPaused(true)}
+                >
+                  ⏸ {t('eco.pauseAll')}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  data-testid="btn-resume-all-workshops"
+                  style={{ fontSize: '0.68rem', padding: '2px 6px' }}
+                  onClick={() => commands.setAllWorkshopsPaused(false)}
+                >
+                  ▶ {t('eco.resumeAll')}
+                </button>
+              </div>
             </div>
+
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '6px' }}>
+              {(
+                [
+                  { id: 'all' as const, label: `${t('eco.filterAll')} (${snap.buildingOverview.length})` },
+                  { id: 'issues' as const, label: `⚠️ ${t('eco.filterIssues')} (${countBuildingIssues(snap.buildingOverview)})` },
+                  { id: 'working' as const, label: t('eco.filterWorking') },
+                  { id: 'paused' as const, label: t('eco.filterPaused') },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  class={`btn btn-sm ${overviewFilter === f.id ? 'btn-active' : ''}`}
+                  data-testid={`overview-filter-${f.id}`}
+                  style={{ fontSize: '0.68rem', padding: '2px 7px' }}
+                  onClick={() => setOverviewFilter(f.id)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '220px', overflowY: 'auto' }}>
-              {snap.buildingOverview.map((b) => {
+              {filterBuildingOverview(snap.buildingOverview, overviewFilter).map((b) => {
                 const badge = STATUS_BADGE[b.status] ?? STATUS_BADGE.working;
                 return (
-                  <button
+                  <div
                     key={b.index}
-                    class="btn btn-sm"
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left' }}
-                    onClick={() => {
-                      commands.focusCamera(b.x, b.y);
-                      commands.toggleEconomyPanel();
-                    }}
+                    style={{ display: 'flex', gap: '4px', alignItems: 'center' }}
                   >
-                    <span>
-                      {tBuildingName(b.kind, locale)} ({b.x}, {b.y})
-                    </span>
-                    <span style={{ color: badge.color, fontWeight: 600 }}>{t(badge.key)}</span>
-                  </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      style={{ flex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left' }}
+                      onClick={() => {
+                        commands.focusCamera(b.x, b.y);
+                        commands.toggleEconomyPanel();
+                      }}
+                    >
+                      <span>
+                        {tBuildingName(b.kind, locale)} ({b.x}, {b.y})
+                      </span>
+                      <span style={{ color: badge.color, fontWeight: 600 }}>{t(badge.key)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      title={b.isActive ? t('sel.pauseProd') : t('sel.resumeProd')}
+                      style={{ padding: '2px 7px', fontSize: '0.72rem' }}
+                      onClick={() => commands.toggleBuildingPause(b.index)}
+                    >
+                      {b.isActive ? '⏸' : '▶'}
+                    </button>
+                  </div>
                 );
               })}
             </div>
