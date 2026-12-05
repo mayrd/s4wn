@@ -599,6 +599,7 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
   if (selectedUnits.length > 0) {
     const first = selectedUnits[0];
     const hasPioneers = selectedUnits.some(u => u.kind === UnitKind.Pioneer);
+    const hasGeologists = selectedUnits.some(u => u.kind === UnitKind.Geologist);
     const hasSoldiers = selectedUnits.some(
       u =>
         u.kind === UnitKind.Swordsman ||
@@ -683,6 +684,20 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
               title={t('sel.expandHereTitle')}
             >
               {t('sel.expandHere')}
+            </button>
+          </div>
+        )}
+
+        {/* Geologist-specific ore surveying menu */}
+        {hasGeologists && (
+          <div class="selection-actions">
+            <button
+              class="btn btn-sm btn-primary"
+              data-testid="btn-geologist-survey"
+              onClick={() => commands.geologistSurveyHere()}
+              title={t('sel.geologistSurveyTitle')}
+            >
+              ⛏️ {t('sel.geologistSurvey')}
             </button>
           </div>
         )}

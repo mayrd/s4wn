@@ -2091,6 +2091,59 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  geologistSurveyHere(): void {
+    const selIds = this.inputController.getSelectedUnitIds();
+    const geologists = this.gameLoop.unitManager
+      .getAliveUnits()
+      .filter((u) => selIds.has(u.id) && u.ownerId === PLAYER_ID && u.kind === UnitKind.Geologist);
+    if (geologists.length === 0) return;
+
+    let totalFound = 0;
+    let marching = 0;
+    for (const g of geologists) {
+      g.workTool = 'pickaxe';
+      const found = this.gameLoop.geologist.surveyAround(g.x, g.y, 6);
+      if (found.length > 0) {
+        totalFound += found.length;
+        this.effectsRenderer.spawnConstructionBurst(g.x, g.y);
+        for (const v of found) {
+          this.gameLoop.alertInbox.push({
+            category: 'geologist',
+            title: `${ResourceType[v.resource] ?? 'Mineral'} Vein Found!`,
+            detail: `+50% mine yield near (${v.x}, ${v.y})`,
+            x: v.x,
+            y: v.y,
+            tick: this.gameLoop.state.ticks,
+            dedupeKey: `geo:${v.x},${v.y}`,
+          });
+        }
+      } else {
+        const target = this.gameLoop.geologist.findNearestUnsurveyedTarget(
+          this.gameLoop.map,
+          g.x,
+          g.y,
+          48,
+        );
+        if (target) {
+          this.gameLoop.unitManager.moveUnitTo(g.id, target.x, target.y, this.gameLoop.map);
+          marching++;
+        }
+      }
+    }
+
+    if (totalFound > 0) {
+      soundManager.play('complete', 0.55);
+      this.setStatus(`⛏️ Geologist discovered ${totalFound} ore vein(s)! (+50% mine yield)`);
+    } else if (marching > 0) {
+      soundManager.play('click', 0.45);
+      this.setStatus(`⛏️ Geologist marching to nearest mountain to search for ores...`);
+    } else {
+      soundManager.play('click', 0.35);
+      this.setStatus('⛏️ No unsurveyed mountains found nearby.');
+    }
+    this.pushSnapshot();
+  }
+
   private pushSnapshot(): void {
     const eco = this.gameLoop.economy;
     const um = this.gameLoop.unitManager;

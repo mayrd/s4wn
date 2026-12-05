@@ -315,6 +315,7 @@ store.commands = {
   startAttackMoveOrder: () => controller?.startAttackMoveOrder(),
   stopSelectedUnits: () => controller?.stopSelectedUnits(),
   pioneerExpandHere: () => controller?.pioneerExpandHere(),
+  geologistSurveyHere: () => controller?.geologistSurveyHere(),
   focusCamera: (x, z) => controller?.focusCamera(x, z),
   focusCastle: () => controller?.focusCastle(),
   recallControlGroup: (slot) => controller?.recallControlGroup(slot),
