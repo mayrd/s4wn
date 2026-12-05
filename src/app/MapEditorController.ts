@@ -20,6 +20,11 @@ import { Map as GameMap } from '../game/Map';
 import { carveScenicRiver } from '../game/ScenicFeatures';
 import { Terrain } from '../game/types';
 import { EditorTool, BrushRadius, applyMapBrush } from '../game/MapEditorBrush';
+import {
+  MapEditorHistory,
+  MapTileSnapshot,
+  captureMapSnapshot,
+} from '../game/MapEditorHistory';
 import { ThemeId, getVisualTheme } from '../game/VisualThemes';
 import { MapSizeOption } from './GameStore';
 import { SplatTerrainRenderer } from '../rendering/SplatTerrainRenderer';
@@ -33,6 +38,7 @@ import { GlbAssetCache } from '../rendering/GlbAssetCache';
 
 export interface MapEditorCallbacks {
   onStatus: (msg: string) => void;
+  onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
 }
 
 export class MapEditorController {
@@ -56,7 +62,11 @@ export class MapEditorController {
   private mapSize: MapSizeOption;
   private isPainting = false;
   private disposed = false;
+  private history = new MapEditorHistory(30);
+  private pendingStrokeSnapshot: MapTileSnapshot | null = null;
+  private strokeChanged = false;
   private onResize: () => void;
+  private onKeyDown: (e: KeyboardEvent) => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -114,6 +124,21 @@ export class MapEditorController {
 
     this.onResize = () => this.engine.resize();
     window.addEventListener('resize', this.onResize);
+
+    this.onKeyDown = (e: KeyboardEvent) => {
+      if (this.disposed) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        this.undo();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        this.redo();
+      }
+    };
+    window.addEventListener('keydown', this.onKeyDown);
 
     this.engine.runRenderLoop(() => {
       if (this.disposed) return;
@@ -174,17 +199,29 @@ export class MapEditorController {
     this.scenicRenderer.build();
   }
 
+  private notifyHistory(): void {
+    this.callbacks.onHistoryChange?.(this.history.canUndo(), this.history.canRedo());
+  }
+
   private wirePointerPainting(): void {
     this.scene.onPointerObservable.add((info) => {
       const ev = info.event as PointerEvent;
       if (info.type === PointerEventTypes.POINTERDOWN && ev.button === 0) {
         this.isPainting = true;
+        this.pendingStrokeSnapshot = captureMapSnapshot(this.map);
+        this.strokeChanged = false;
         this.paintAtScreen(ev.clientX, ev.clientY);
       } else if (info.type === PointerEventTypes.POINTERMOVE && this.isPainting) {
         this.paintAtScreen(ev.clientX, ev.clientY);
       } else if (info.type === PointerEventTypes.POINTERUP) {
         if (this.isPainting) {
           this.isPainting = false;
+          if (this.strokeChanged && this.pendingStrokeSnapshot) {
+            this.history.pushSnapshot(this.pendingStrokeSnapshot);
+            this.notifyHistory();
+          }
+          this.pendingStrokeSnapshot = null;
+          this.strokeChanged = false;
           this.waterRenderer.rebuild();
           this.waterRenderer.applyTheme(getVisualTheme(this.themeId));
         }
@@ -216,9 +253,34 @@ export class MapEditorController {
     if (!pos) return;
     const changed = applyMapBrush(this.map, pos.tx, pos.tz, this.tool, this.radius);
     if (changed > 0) {
+      this.strokeChanged = true;
       this.terrainRenderer.rebuild();
       this.terrainRenderer.applyTheme(getVisualTheme(this.themeId));
     }
+  }
+
+  undo(): boolean {
+    if (!this.history.undo(this.map)) return false;
+    const theme = getVisualTheme(this.themeId);
+    this.terrainRenderer.rebuild();
+    this.terrainRenderer.applyTheme(theme);
+    this.waterRenderer.rebuild();
+    this.waterRenderer.applyTheme(theme);
+    this.notifyHistory();
+    this.callbacks.onStatus('↩ Undid brush stroke');
+    return true;
+  }
+
+  redo(): boolean {
+    if (!this.history.redo(this.map)) return false;
+    const theme = getVisualTheme(this.themeId);
+    this.terrainRenderer.rebuild();
+    this.terrainRenderer.applyTheme(theme);
+    this.waterRenderer.rebuild();
+    this.waterRenderer.applyTheme(theme);
+    this.notifyHistory();
+    this.callbacks.onStatus('↪ Redid brush stroke');
+    return true;
   }
 
   setTool(tool: EditorTool): void {
@@ -245,6 +307,8 @@ export class MapEditorController {
   regenerateMap(size: MapSizeOption = this.mapSize): void {
     this.mapSize = size;
     this.map = this.createFreshMap(size);
+    this.history.clear();
+    this.notifyHistory();
     this.buildWorldRenderers();
     this.applyTheme(this.themeId);
     this.cameraController.focusOn(Math.floor(size * 0.5), Math.floor(size * 0.5));
@@ -313,6 +377,8 @@ export class MapEditorController {
       }
       this.map = next;
       this.mapSize = (parsed.width === 64 || parsed.width === 100 ? parsed.width : 80) as MapSizeOption;
+      this.history.clear();
+      this.notifyHistory();
       this.buildWorldRenderers();
       if (parsed.theme) this.themeId = parsed.theme;
       this.applyTheme(this.themeId);
@@ -326,6 +392,7 @@ export class MapEditorController {
   dispose(): void {
     this.disposed = true;
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onKeyDown);
     this.terrainRenderer?.dispose();
     this.atmosphereRenderer?.dispose();
     this.waterRenderer?.dispose();

@@ -34,6 +34,8 @@ export function MapEditorApp({
   const [size, setSize] = useState<MapSizeOption>(initialSize);
   const [theme, setTheme] = useState<ThemeId>(initialTheme);
   const [status, setStatus] = useState<string>(t('editor.hint'));
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +46,10 @@ export function MapEditorApp({
       if (cancelled) return;
       const ctrl = new MapEditorController(canvas, initialSize, initialTheme, {
         onStatus: (msg) => setStatus(msg),
+        onHistoryChange: (u, r) => {
+          setCanUndo(u);
+          setCanRedo(r);
+        },
       });
       controllerRef.current = ctrl;
     });
@@ -111,6 +117,26 @@ export function MapEditorApp({
         </div>
 
         <div class="top-controls">
+          <button
+            class="btn btn-sm"
+            data-testid="btn-editor-undo"
+            disabled={!canUndo}
+            style={{ opacity: canUndo ? 1 : 0.45 }}
+            title="Ctrl+Z"
+            onClick={() => controllerRef.current?.undo()}
+          >
+            ↩ {t('editor.undo')}
+          </button>
+          <button
+            class="btn btn-sm"
+            data-testid="btn-editor-redo"
+            disabled={!canRedo}
+            style={{ opacity: canRedo ? 1 : 0.45 }}
+            title="Ctrl+Y"
+            onClick={() => controllerRef.current?.redo()}
+          >
+            ↪ {t('editor.redo')}
+          </button>
           <button class="btn btn-sm" onClick={() => controllerRef.current?.regenerateMap(size)}>
             {t('editor.newRandom')}
           </button>

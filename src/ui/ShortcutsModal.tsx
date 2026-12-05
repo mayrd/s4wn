@@ -30,6 +30,8 @@ const SETTLEMENT_SHORTCUTS: ShortcutRow[] = [
 ];
 
 const MILITARY_SHORTCUTS: ShortcutRow[] = [
+  { keys: 'Double-Click', descKey: 'keys.doubleClick' },
+  { keys: 'Shift + Click/Drag', descKey: 'keys.shiftSelect' },
   { keys: 'Ctrl + 1..9', descKey: 'keys.assignGroup' },
   { keys: '1..9', descKey: 'keys.recallGroup' },
   { keys: 'Tab', descKey: 'keys.cycleSoldiers' },

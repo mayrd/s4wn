@@ -16,6 +16,7 @@ import { SerializedBlightState } from '../game/DarkBlightSystem';
 import { MatchStatsData } from '../game/MatchStats';
 import { SerializedDecorationsState } from '../game/Decorations';
 import { SerializedDiplomacyState } from '../game/Diplomacy';
+import { WeatherOverride } from '../game/WeatherControl';
 
 const STORAGE_KEY = 's4wn_save';
 export const SAVE_VERSION = 2;
@@ -31,6 +32,7 @@ export interface SaveSlotInfo {
 
 export interface SaveExtras {
   theme?: string;
+  weatherOverride?: WeatherOverride;
   difficulty?: string;
   campaignMissionId?: string | null;
   mana?: number;
