@@ -172,7 +172,23 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
                   }}
                 >
                   <span style={{ color: '#d8c9ab' }}>{tResourceName(rt, locale)}</span>
-                  <strong style={{ color: '#ffe082' }}>{snap.resources[rt as number] ?? 0}</strong>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {(() => {
+                      const rate = snap.resourceRates[rt as number] ?? 0;
+                      if (rate === 0) return null;
+                      return (
+                        <span
+                          style={{
+                            fontSize: '0.64rem',
+                            color: rate > 0 ? '#6ee787' : '#ff8a80',
+                          }}
+                        >
+                          {rate > 0 ? `+${rate}/m` : `${rate}/m`}
+                        </span>
+                      );
+                    })()}
+                    <strong style={{ color: '#ffe082' }}>{snap.resources[rt as number] ?? 0}</strong>
+                  </span>
                 </div>
               ))}
             </div>

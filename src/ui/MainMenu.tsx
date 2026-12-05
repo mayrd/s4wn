@@ -12,6 +12,12 @@ import {
 } from '../game/CampaignMissions';
 import { ACHIEVEMENTS, loadUnlockedAchievements } from '../game/Achievements';
 import {
+  clearMatchHistory,
+  loadMatchHistory,
+  MatchHistoryEntry,
+  summarizeMatchHistory,
+} from '../game/MatchHistory';
+import {
   MultiplayerClient,
   MultiplayerMode,
   RoomStatePayload,
@@ -43,6 +49,8 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
   const [mapSeedInput, setMapSeedInput] = useState<string>('');
   const [showCampaign, setShowCampaign] = useState(false);
   const [showAchievements, setShowAchievements] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<MatchHistoryEntry[]>(() => loadMatchHistory());
   const [showMp, setShowMp] = useState(false);
   const [mpUrl, setMpUrl] = useState(
     () => `ws://${typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1'}:8767`,
@@ -336,6 +344,91 @@ export function MainMenu({ hasSave, commands }: MainMenuProps) {
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </>
+          );
+        })()}
+
+        {(() => {
+          const summary = summarizeMatchHistory(historyEntries);
+          return (
+            <>
+              <button
+                class={`btn ${showHistory ? 'btn-active' : ''}`}
+                data-testid="btn-match-history"
+                onClick={() => {
+                  setHistoryEntries(loadMatchHistory());
+                  setShowHistory(!showHistory);
+                }}
+              >
+                📜 {t('menu.matchHistory')} ({summary.wins}/{summary.total})
+              </button>
+              {showHistory && (
+                <div
+                  data-testid="match-history-list"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    maxHeight: '170px',
+                    overflowY: 'auto',
+                    padding: '6px',
+                    borderRadius: '6px',
+                    background: 'rgba(18, 14, 10, 0.85)',
+                    border: '1px solid rgba(212, 169, 92, 0.32)',
+                    textAlign: 'left',
+                  }}
+                >
+                  {historyEntries.length === 0 ? (
+                    <div style={{ fontSize: '0.7rem', color: '#b7a98e', textAlign: 'center', padding: '6px' }}>
+                      {t('menu.matchHistoryEmpty')}
+                    </div>
+                  ) : (
+                    <>
+                      {historyEntries.map((h) => {
+                        const mins = Math.floor(h.durationSec / 60);
+                        const secs = Math.floor(h.durationSec % 60).toString().padStart(2, '0');
+                        return (
+                          <div
+                            key={h.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '4px 6px',
+                              borderRadius: '4px',
+                              background: h.outcome === 'victory'
+                                ? 'rgba(76, 175, 80, 0.14)'
+                                : 'rgba(229, 57, 53, 0.14)',
+                              border: `1px solid ${h.outcome === 'victory' ? 'rgba(110, 231, 135, 0.35)' : 'rgba(255, 138, 128, 0.35)'}`,
+                              fontSize: '0.68rem',
+                            }}
+                          >
+                            <span style={{ color: h.outcome === 'victory' ? '#86efac' : '#fca5a5', fontWeight: 700 }}>
+                              {h.outcome === 'victory' ? '🏆' : '💀'} {h.nation}
+                              {h.campaignMissionId ? ' · Campaign' : ` · ${h.victoryMode}`}
+                            </span>
+                            <span style={{ color: '#c2b294' }}>
+                              {mins}:{secs} · 👥{h.peakPopulation} · ⚔️{h.enemyUnitsDefeated}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      <button
+                        class="btn btn-sm"
+                        data-testid="btn-clear-history"
+                        style={{ alignSelf: 'flex-end', marginTop: '2px', fontSize: '0.66rem' }}
+                        onClick={() => {
+                          clearMatchHistory();
+                          setHistoryEntries([]);
+                        }}
+                      >
+                        🗑️ {t('menu.clearHistory')}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </>
