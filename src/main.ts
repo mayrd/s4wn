@@ -288,6 +288,7 @@ store.commands = {
   cycleTheme: () => controller?.cycleTheme(),
   cycleWeather: () => controller?.cycleWeather(),
   cycleIdleSpecialist: () => controller?.cycleIdleSpecialist(),
+  cycleStalledBuilding: () => controller?.cycleStalledBuilding(),
   cycleQuality: () => controller?.cycleQuality(),
   setGameSpeed: (speed) => controller?.setGameSpeed(speed),
   setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),

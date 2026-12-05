@@ -90,6 +90,8 @@ import { nextWeatherOverride, WeatherOverride } from '../game/WeatherControl';
 import { findIdleSpecialists, pickNextIdleSpecialist } from '../game/IdleSpecialistFinder';
 import { ResourceRateTracker } from '../game/ResourceRateTracker';
 import { recordMatchHistory } from '../game/MatchHistory';
+import { stepGameSpeed } from '../game/GameSpeedControl';
+import { countBuildingIssues, pickNextStalledBuilding } from '../game/OverviewFilter';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -182,6 +184,7 @@ export class GameController {
   private weatherRenderer!: WeatherRenderer;
   private weatherOverride: WeatherOverride = 'auto';
   private lastIdleSpecialistId: number | null = null;
+  private lastStalledBuildingId: number | null = null;
   private resourceRateTracker = new ResourceRateTracker();
   private dayDuskCycle = false;
   private rallyPoint: { x: number; z: number } | null = null;
@@ -591,6 +594,14 @@ export class GameController {
         this.toggleEconomyPanel();
       } else if (k === 'n') {
         this.cycleIdleSpecialist();
+      } else if (k === 'j') {
+        this.cycleStalledBuilding();
+      } else if (e.key === '+' || e.key === '=') {
+        const next = stepGameSpeed(this.gameLoop.state.gameSpeed, 1);
+        this.setGameSpeed(next);
+      } else if (e.key === '-' || e.key === '_') {
+        const next = stepGameSpeed(this.gameLoop.state.gameSpeed, -1);
+        this.setGameSpeed(next);
       } else if (k === 'r') {
         this.toggleRoadMode();
       } else if (k === 'p') {
@@ -1358,6 +1369,21 @@ export class GameController {
     this.inputController.setSelectedUnitIds([next.id]);
     this.cameraController.focusOn(next.x, next.y);
     this.setStatus(`🧭 ${UnitKind[next.kind] ?? 'Specialist'} #${next.id} awaiting orders`);
+    this.pushSnapshot();
+  }
+
+  cycleStalledBuilding(): void {
+    const overview = this.store.getSnapshot().buildingOverview;
+    const next = pickNextStalledBuilding(overview, this.lastStalledBuildingId);
+    if (!next) {
+      this.setStatus('All buildings running smoothly');
+      this.pushSnapshot();
+      return;
+    }
+    this.lastStalledBuildingId = next.index;
+    this.inputController.selectBuilding(next.index);
+    this.cameraController.focusOn(next.x, next.y);
+    this.setStatus(`⚠️ ${buildingName(next.kind)} #${next.index} (${next.status})`);
     this.pushSnapshot();
   }
 
@@ -2213,6 +2239,7 @@ export class GameController {
           y: uy,
           hp: u.hp,
           maxHp: u.getMaxHp(),
+          rank: u.rank,
           state: u.state,
           stance: u.stance,
           role,
@@ -2449,6 +2476,7 @@ export class GameController {
         this.gameLoop.unitManager.getAliveUnits(),
         PLAYER_ID,
       ).length,
+      stalledBuildingCount: countBuildingIssues(buildingOverview),
       quality: this.postFx.getTier(),
       dayDuskCycle: this.dayDuskCycle,
       muted: soundManager.muted,
