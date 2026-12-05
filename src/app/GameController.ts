@@ -75,7 +75,7 @@ import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { findWaterfallSites } from '../game/ScenicFeatures';
 import { evaluateBuildingStatus, getBuildingInfluenceRadius } from '../game/BuildCapabilities';
 import { ControlGroupManager } from '../game/ControlGroups';
-import { getSiegeBuildingDamage, getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
+import { getWarMachineLabel, promoteSoldier } from '../game/MilitaryWarfare';
 import { executeMarketBuy, executeMarketSell, hasCompletedTradeHub } from '../game/MarketExchange';
 import { DecorationTier, getDecorationSpec } from '../game/Decorations';
 import {
@@ -91,6 +91,7 @@ import { findIdleSpecialists, pickNextIdleSpecialist } from '../game/IdleSpecial
 import { ResourceRateTracker } from '../game/ResourceRateTracker';
 import { recordMatchHistory } from '../game/MatchHistory';
 import { stepGameSpeed } from '../game/GameSpeedControl';
+import { tickBuildingSiege } from '../game/BuildingSiege';
 import { countBuildingIssues, pickNextStalledBuilding } from '../game/OverviewFilter';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
@@ -702,22 +703,42 @@ export class GameController {
     }
   }
 
-  /** Allow player soldiers & War Machines adjacent to an enemy building to siege it. */
+  /** Allow soldiers & War Machines within siege reach of a hostile building to attack & destroy it. */
   private processBuildingSiege(): void {
-    const fighters = this.gameLoop.unitManager.getAliveUnits().filter(
-      u => u.ownerId === PLAYER_ID && u.canFight(),
-    );
     for (const volley of this.gameLoop.navalFleet.recentVolleys) {
       this.effectsRenderer.spawnArrow(volley.fromX, volley.fromY, volley.toX, volley.toY);
     }
-    for (const b of this.gameLoop.economy.buildings) {
-      if (b.ownerId !== ENEMY_ID || b.hp <= 0) continue;
-      for (const f of fighters) {
-        const dist = Math.hypot(f.x - b.x, f.y - b.y);
-        if (dist <= Math.max(2.4, f.getAttackRange() + 1)) {
-          const dmg = Math.max(4, Math.round(getSiegeBuildingDamage(f, fighters) * 0.16));
-          this.gameLoop.economy.damageBuilding(b.index, dmg);
+    const hits = tickBuildingSiege(
+      this.gameLoop.economy,
+      this.gameLoop.unitManager,
+      (a, b) => this.gameLoop.diplomacy.isHostile(a, b),
+    );
+    const camPos = this.cameraController.getTargetXZ();
+    const camRadius = this.cameraController.camera.radius;
+    let playedSfx = false;
+    for (const hit of hits) {
+      if (hit.attackerKind === UnitKind.WarMachine) {
+        this.effectsRenderer.spawnSiegeBoulder(hit.fromX, hit.fromY, hit.toX, hit.toY);
+        if (!playedSfx) {
+          soundManager.playSpatial('siege_hit', hit.toX, hit.toY, camPos.x, camPos.z, camRadius, 0.7);
+          playedSfx = true;
         }
+      } else if (hit.attackerKind === UnitKind.Bowman || hit.attackerKind === UnitKind.Shaman) {
+        this.effectsRenderer.spawnArrow(hit.fromX, hit.fromY, hit.toX, hit.toY);
+        if (!playedSfx) {
+          soundManager.playSpatial('bow_twang', hit.fromX, hit.fromY, camPos.x, camPos.z, camRadius, 0.5);
+          playedSfx = true;
+        }
+      } else {
+        this.effectsRenderer.spawnWorkChips(hit.toX, hit.toY, 'stone');
+        if (!playedSfx) {
+          soundManager.playSpatial('sword_clash', hit.toX, hit.toY, camPos.x, camPos.z, camRadius, 0.55);
+          playedSfx = true;
+        }
+      }
+      if (hit.destroyed) {
+        this.effectsRenderer.spawnSiegeImpact(hit.toX, hit.toY);
+        soundManager.play('destroy', 0.65);
       }
     }
   }
