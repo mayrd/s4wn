@@ -88,6 +88,8 @@ import { isTrainableMilitaryKind, TrainingQueueManager } from '../game/TrainingQ
 import { buildMinimapVeinMarkers } from '../game/MinimapLayers';
 import { nextWeatherOverride, WeatherOverride } from '../game/WeatherControl';
 import { findIdleSpecialists, pickNextIdleSpecialist } from '../game/IdleSpecialistFinder';
+import { ResourceRateTracker } from '../game/ResourceRateTracker';
+import { recordMatchHistory } from '../game/MatchHistory';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -180,6 +182,7 @@ export class GameController {
   private weatherRenderer!: WeatherRenderer;
   private weatherOverride: WeatherOverride = 'auto';
   private lastIdleSpecialistId: number | null = null;
+  private resourceRateTracker = new ResourceRateTracker();
   private dayDuskCycle = false;
   private rallyPoint: { x: number; z: number } | null = null;
   private controlGroups = new ControlGroupManager();
@@ -1684,6 +1687,7 @@ export class GameController {
       this.weatherRenderer?.applyTheme(this.themeId, this.weatherOverride);
     }
     this.trainingQueue.deserialize(data.trainingQueue);
+    this.resourceRateTracker.reset();
 
     this.inputController.setSelectedUnitIds([]);
     this.pauseMenuOpen = false;
@@ -2345,6 +2349,7 @@ export class GameController {
     for (let i = 0; i < eco.resources.length; i++) {
       resCopy[i] = eco.resources[i] ?? 0;
     }
+    this.resourceRateTracker.recordSample(this.gameLoop.state.gameTime, resCopy);
 
     const victoryEval = evaluateVictoryCondition(this.victoryMode, this.gameLoop, i18n.getLocale());
     const outcome = victoryEval.outcome;
@@ -2354,6 +2359,16 @@ export class GameController {
       if (outcome === 'victory' && this.campaignMissionId) {
         markCampaignMissionComplete(this.campaignMissionId);
       }
+      const statsSnap = this.gameLoop.matchStats.serialize();
+      recordMatchHistory({
+        outcome,
+        nation: this.playerNation,
+        victoryMode: this.victoryMode,
+        campaignMissionId: this.campaignMissionId,
+        durationSec: Math.round(this.gameLoop.state.gameTime),
+        peakPopulation: statsSnap.peakPopulation,
+        enemyUnitsDefeated: statsSnap.enemyUnitsDefeated,
+      });
     }
 
     // Evaluate Achievements every ~30 ticks or immediately on victory
@@ -2503,6 +2518,9 @@ export class GameController {
       mana: this.magic.mana,
       maxMana: this.magic.maxMana,
       resources: resCopy,
+      resourceRates: this.resourceRateTracker.getAllRates(
+        Array.from({ length: eco.resources.length }, (_, i) => i as ResourceType),
+      ),
       storageCapacity: eco.storageCapacity,
       combatStrength: eco.combatStrength,
       population: playerUnits.length,

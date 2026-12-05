@@ -164,6 +164,25 @@ export function PauseModal({ slots, quality, dayDuskCycle, weatherOverride, auto
           <button class="btn" data-testid="btn-weather-mode" onClick={() => commands.cycleWeather()}>
             {t(`pause.weather.${weatherOverride}`)}
           </button>
+          <button
+            class="btn"
+            data-testid="btn-fullscreen"
+            onClick={() => {
+              try {
+                if (document.fullscreenElement) {
+                  void document.exitFullscreen?.();
+                } else {
+                  void document.documentElement.requestFullscreen?.();
+                }
+              } catch {
+                // Fullscreen API unavailable in this environment
+              }
+            }}
+          >
+            {typeof document !== 'undefined' && document.fullscreenElement
+              ? `⛶ ${t('pause.exitFullscreen')}`
+              : `⛶ ${t('pause.fullscreen')}`}
+          </button>
           <button class="btn" data-testid="btn-toggle-autosave" onClick={() => commands.toggleAutoSave()}>
             {autoSaveEnabled ? t('pause.autoSaveOn') : t('pause.autoSaveOff')}
           </button>

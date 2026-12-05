@@ -222,6 +222,7 @@ export interface GameSnapshot {
   mana: number;
   maxMana: number;
   resources: Record<number, number>;
+  resourceRates: Record<number, number>;
   storageCapacity: number;
   combatStrength: number;
   population: number;
@@ -421,6 +422,7 @@ export class GameStore {
         [ResourceType.Tools]: 0,
         [ResourceType.Weapons]: 0,
       },
+      resourceRates: {},
       storageCapacity: 50,
       combatStrength: 0,
       population: 0,

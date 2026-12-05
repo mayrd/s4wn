@@ -41,10 +41,18 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
         </span>
         {DISPLAY_RESOURCES.map((res) => {
           const name = tResourceName(res, locale);
+          const rate = snapshot.resourceRates[res] ?? 0;
+          const rateStr = rate > 0 ? `+${rate}/m` : rate < 0 ? `${rate}/m` : '';
           return (
-            <span class="res-item" key={res} title={name}>
+            <span class="res-item" key={res} title={rateStr ? `${name} (${rateStr})` : name}>
               <ResourceIcon resource={res} size={15} title={name} />
               <span class="res-val">{snapshot.resources[res] ?? 0}</span>
+              {rate >= 2 && (
+                <span style={{ color: '#6ee787', fontSize: '0.6rem', marginLeft: '1px' }}>▲</span>
+              )}
+              {rate <= -2 && (
+                <span style={{ color: '#ff8a80', fontSize: '0.6rem', marginLeft: '1px' }}>▼</span>
+              )}
             </span>
           );
         })}
