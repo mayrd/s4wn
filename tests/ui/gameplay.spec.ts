@@ -198,8 +198,10 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     });
 
     await page.goto('/?editor=1');
-    await expect(page.getByTestId('standalone-map-editor')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('editor-panel')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('btn-editor-undo')).toBeVisible();
     await expect(page.getByTestId('btn-editor-undo')).toBeDisabled();
+    await expect(page.getByTestId('btn-editor-redo')).toBeVisible();
     await expect(page.getByTestId('btn-editor-redo')).toBeDisabled();
 
     expect(failedResponses).toEqual([]);
