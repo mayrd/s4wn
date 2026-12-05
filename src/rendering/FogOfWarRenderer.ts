@@ -1,10 +1,13 @@
 /**
  * S4WN v2 — Fog of War Renderer
  *
- * Renders an elevated shroud mesh above terrain driven by a WxH RGBA RawTexture:
- * - Unexplored: dark opaque shroud (alpha ~0.88)
- * - Explored (previously seen): dimmed shroud (alpha ~0.48)
+ * Renders a 2× smooth height-matched shroud mesh above terrain driven by a WxH RGBA RawTexture:
+ * - Unexplored: rich atmospheric midnight-slate shroud (alpha 255)
+ * - Explored (previously seen): softly dimmed shroud (alpha 135)
  * - Visible: fully clear (alpha 0)
+ *
+ * Matches SplatTerrainRenderer's Gaussian height smoothing + polygon zOffset so
+ * fog edges hug steep cliffs cleanly without diagonal clipping artifacts.
  */
 
 import {
@@ -29,25 +32,39 @@ export class FogOfWarRenderer {
     this.buffer = new Uint8Array(map.width * map.height * 4);
   }
 
+  private sampleSmoothHeight(x: number, z: number): number {
+    const c = this.map.getHeightAt(x, z);
+    const n = this.map.getHeightAt(x, Math.max(0, z - 0.5));
+    const s = this.map.getHeightAt(x, Math.min(this.map.height - 1, z + 0.5));
+    const w = this.map.getHeightAt(Math.max(0, x - 0.5), z);
+    const e = this.map.getHeightAt(Math.min(this.map.width - 1, x + 0.5), z);
+    return c * 0.52 + (n + s + w + e) * 0.12;
+  }
+
   build(): void {
     const w = this.map.width;
     const h = this.map.height;
+    const sub = 2;
+    const gw = (w - 1) * sub + 1;
+    const gh = (h - 1) * sub + 1;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
 
-    for (let z = 0; z < h; z++) {
-      for (let x = 0; x < w; x++) {
-        positions.push(x, this.map.getHeightAt(x, z) + 0.14, z);
+    for (let gz = 0; gz < gh; gz++) {
+      const z = gz / sub;
+      for (let gx = 0; gx < gw; gx++) {
+        const x = gx / sub;
+        positions.push(x, this.sampleSmoothHeight(x, z) + 0.06, z);
         uvs.push(x / (w - 1), z / (h - 1));
       }
     }
 
-    for (let z = 0; z < h - 1; z++) {
-      for (let x = 0; x < w - 1; x++) {
-        const i0 = z * w + x;
+    for (let gz = 0; gz < gh - 1; gz++) {
+      for (let gx = 0; gx < gw - 1; gx++) {
+        const i0 = gz * gw + gx;
         const i1 = i0 + 1;
-        const i2 = i0 + w;
+        const i2 = i0 + gw;
         const i3 = i2 + 1;
         indices.push(i0, i1, i2);
         indices.push(i1, i3, i2);
@@ -80,11 +97,12 @@ export class FogOfWarRenderer {
     const mat = new StandardMaterial('fog-mat', this.scene);
     mat.diffuseTexture = tex;
     mat.useAlphaFromDiffuseTexture = true;
-    mat.emissiveColor = new Color3(0.03, 0.04, 0.06);
+    mat.emissiveColor = new Color3(0.05, 0.07, 0.11);
     mat.diffuseColor = new Color3(0, 0, 0);
     mat.specularColor = new Color3(0, 0, 0);
     mat.disableLighting = true;
     mat.backFaceCulling = false;
+    mat.zOffset = -2.5;
 
     mesh.material = mat;
     this.mesh = mesh;
@@ -127,13 +145,13 @@ export class FogOfWarRenderer {
         const idx = (z * w + x) * 4;
         const vis = this.map.getVisibility(x, z);
         const explored = this.map.isExplored(x, z);
-        this.buffer[idx] = 10;
-        this.buffer[idx + 1] = 12;
-        this.buffer[idx + 2] = 18;
+        this.buffer[idx] = 16;
+        this.buffer[idx + 1] = 22;
+        this.buffer[idx + 2] = 34;
         if (vis > 0.08) {
           this.buffer[idx + 3] = 0;
         } else if (explored) {
-          this.buffer[idx + 3] = 142;
+          this.buffer[idx + 3] = 135;
         } else {
           this.buffer[idx + 3] = 255;
         }

@@ -254,8 +254,8 @@ void main() {
     }
 
     // Smooth tangent-space micro-normal map for flat/rolling ground
-    vec3 detN = texture2D(texDetailNormal, vWorldPos.xz * 0.55).xyz * 2.0 - 1.0;
-    bump = normalize(nrm + vec3(detN.x * 0.24, 0.0, detN.y * 0.24));
+    vec3 detN = texture2D(texDetailNormal, vWorldPos.xz * 0.65).xyz * 2.0 - 1.0;
+    bump = normalize(nrm + vec3(detN.x * 0.34, 0.0, detN.y * 0.34));
   }
 
   // Tri-planar rock projection + tri-planar cliff normal relief + sedimentary strata on steep slopes
@@ -537,7 +537,7 @@ export class SplatTerrainRenderer {
       const tex = new Texture(versionedAssetUrl(url), this.scene);
       tex.wrapU = Texture.WRAP_ADDRESSMODE;
       tex.wrapV = Texture.WRAP_ADDRESSMODE;
-      tex.anisotropicFilteringLevel = this.lowQuality ? 1 : 4;
+      tex.anisotropicFilteringLevel = this.lowQuality ? 1 : 8;
       this.textures.push(tex);
       return tex;
     };
@@ -550,7 +550,7 @@ export class SplatTerrainRenderer {
     mat.setTexture('texWater', loadTiled(REQUIRED_ASSETS.terrain.water));
     mat.setTexture('texSwamp', loadTiled(REQUIRED_ASSETS.terrain.swamp));
     mat.setVector3('sunDir', new Vector3(0.45, 0.85, 0.35));
-    mat.setFloat('tileRepeat', 0.38);
+    mat.setFloat('tileRepeat', 0.50);
     mat.setVector3('uThemeTint', new Vector3(1, 1, 1));
     if (!this.lowQuality) {
       mat.setTexture('texDetailNormal', loadTiled(REQUIRED_ASSETS.terrain.detailNormal));
