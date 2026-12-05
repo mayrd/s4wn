@@ -18,6 +18,7 @@ import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { SelectionBox } from './GameStore';
 import { soundManager } from '../audio/SoundManager';
 import { computeFormationOffsets } from '../game/FormationMath';
+import { findBuildingPerimeterTiles } from '../game/BuildingSiege';
 import {
   applyShiftUnitClick,
   mergeShiftBoxSelection,
@@ -362,19 +363,55 @@ export class InputController {
       }
     }
 
-    // 2. Right-click on enemy building -> march & siege
-    if (meta?.entityType === 'building' && typeof meta.entityId === 'number') {
-      const b = this.gameLoop.economy.getBuilding(meta.entityId);
-      if (b && b.ownerId === ENEMY_ID) {
-        this.gameLoop.unitManager.moveUnitsTo(ids, b.x, b.y, this.gameLoop.map);
-        this.callbacks.onOrderPulse?.(b.x, b.y, true);
-        this.callbacks.onStatus(`Marching on enemy ${buildingName(b.kind)}`);
-        return;
+    // 2. Right-click on enemy building (or its base/apron) -> surround perimeter & siege
+    const clickedTile = this.pickTerrainTile(px, py);
+    let targetEnemyBuilding =
+      meta?.entityType === 'building' && typeof meta.entityId === 'number'
+        ? this.gameLoop.economy.getBuilding(meta.entityId) ?? null
+        : null;
+    if (targetEnemyBuilding && (targetEnemyBuilding.ownerId !== ENEMY_ID || targetEnemyBuilding.hp <= 0)) {
+      targetEnemyBuilding = null;
+    }
+    if (!targetEnemyBuilding && clickedTile) {
+      targetEnemyBuilding =
+        this.gameLoop.economy.buildings.find(
+          (b) => b.ownerId === ENEMY_ID && b.hp > 0 && Math.hypot(b.x - clickedTile.x, b.y - clickedTile.y) <= 2.2,
+        ) ?? null;
+    }
+    if (targetEnemyBuilding) {
+      const b = targetEnemyBuilding;
+      let sumX = 0;
+      let sumY = 0;
+      let cnt = 0;
+      for (const id of ids) {
+        const u = this.gameLoop.unitManager.getUnit(id);
+        if (u) {
+          u.attackTargetId = null;
+          u.isExpandingBorder = false;
+          sumX += u.x;
+          sumY += u.y;
+          cnt++;
+        }
       }
+      const perimeter = findBuildingPerimeterTiles(
+        this.gameLoop.map,
+        b.x,
+        b.y,
+        ids.length,
+        cnt > 0 ? sumX / cnt : undefined,
+        cnt > 0 ? sumY / cnt : undefined,
+      );
+      for (let i = 0; i < ids.length; i++) {
+        const pt = perimeter[i % perimeter.length];
+        this.gameLoop.unitManager.moveUnitTo(ids[i], pt.x, pt.y, this.gameLoop.map);
+      }
+      this.callbacks.onOrderPulse?.(b.x, b.y, true);
+      this.callbacks.onStatus(`⚔️ Attacking enemy ${buildingName(b.kind)}`);
+      return;
     }
 
     // 3. Right-click on terrain -> move with clean military formation spread
-    const tile = this.pickTerrainTile(px, py);
+    const tile = clickedTile;
     if (!tile) return;
     let moved = 0;
     const pts = computeFormationOffsets(
