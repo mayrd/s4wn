@@ -388,25 +388,33 @@ export class GameLoop {
     const units = this.unitManager.getAliveUnits();
 
     for (const u of units) {
-      // 1. Slow & steady autonomous Pioneer border expansion
-      if (u.kind === UnitKind.Pioneer && u.isExpandingBorder) {
+      // 1. Slow & steady autonomous Pioneer border expansion (works both automatically & via button)
+      if (u.kind === UnitKind.Pioneer) {
         if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
           continue;
         }
-        u.state = UnitState.Working;
-        u.workTool = 'hammer';
-        u.expandTimer++;
-        if (u.expandTimer < 45) continue; // ~4.5 seconds per tile — slow and steady
-        u.expandTimer = 0;
-
+        const ownerId = u.ownerId || 1;
         const cx = Math.round(u.x);
         const cy = Math.round(u.y);
-        const claimTile = this.findNextBorderTile(cx, cy, u.ownerId || 1, 1);
-        if (claimTile) {
-          const targetTile = this.map.get(claimTile.x, claimTile.y);
-          if (targetTile) targetTile.territory = u.ownerId || 1;
-          // Walk to the next adjacent neutral border tile within 5 tiles
-          const nextTarget = this.findNextBorderTile(claimTile.x, claimTile.y, u.ownerId || 1, 5);
+        // Check within r=6 (just outside Pioneer's own r=5 aura) for a neutral border tile to permanently claim
+        const immediateClaim = this.findNextBorderTile(cx, cy, ownerId, 6, false);
+
+        if (immediateClaim) {
+          u.isExpandingBorder = true;
+          u.state = UnitState.Working;
+          u.workTool = 'hammer';
+          u.expandTimer++;
+          if (u.expandTimer < 35) continue; // ~3.5 seconds per expansion step — slow and steady
+          u.expandTimer = 0;
+
+          if (typeof this.territoryManager?.claimTerritoryAt === 'function') {
+            this.territoryManager.claimTerritoryAt(immediateClaim.x, immediateClaim.y, ownerId, 2);
+          } else {
+            const targetTile = this.map.get(immediateClaim.x, immediateClaim.y);
+            if (targetTile) targetTile.territory = ownerId;
+          }
+          // Walk to the next passable neutral border tile to keep expanding smoothly
+          const nextTarget = this.findNextBorderTile(immediateClaim.x, immediateClaim.y, ownerId, 18, true);
           if (nextTarget && typeof this.unitManager.moveUnitTo === 'function') {
             this.unitManager.moveUnitTo(u.id, nextTarget.x, nextTarget.y, this.map);
           } else {
@@ -415,9 +423,13 @@ export class GameLoop {
             u.state = UnitState.Idle;
           }
         } else {
-          // Look slightly further for an unclaimed border tile to walk to
-          const nextTarget = this.findNextBorderTile(cx, cy, u.ownerId || 1, 5);
+          // Not yet near the frontier (e.g. just recruited at Castle): march to nearest border!
+          u.expandTimer++;
+          if (u.expandTimer < 15) continue;
+          u.expandTimer = 0;
+          const nextTarget = this.findNextBorderTile(cx, cy, ownerId, 28, true);
           if (nextTarget && typeof this.unitManager.moveUnitTo === 'function') {
+            u.isExpandingBorder = true;
             this.unitManager.moveUnitTo(u.id, nextTarget.x, nextTarget.y, this.map);
           } else {
             u.isExpandingBorder = false;
@@ -773,6 +785,7 @@ export class GameLoop {
     cy: number,
     ownerId: number,
     maxRadius: number,
+    requirePassable = false,
   ): { x: number; y: number } | null {
     let best: { x: number; y: number } | null = null;
     let bestDist = Infinity;
@@ -783,6 +796,7 @@ export class GameLoop {
         if (x < 1 || y < 1 || x >= this.map.width - 1 || y >= this.map.height - 1) continue;
         const tile = this.map.get(x, y);
         if (!tile || tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater) continue;
+        if (requirePassable && !this.map.isPassable(x, y)) continue;
         if (tile.territory !== 0) continue; // Only claim neutral tiles
         // Must border existing owned territory
         const bordersOwned =
