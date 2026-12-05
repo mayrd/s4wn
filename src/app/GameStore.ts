@@ -341,6 +341,7 @@ export interface GameCommands {
   startAttackMoveOrder: () => void;
   stopSelectedUnits: () => void;
   pioneerExpandHere: () => void;
+  geologistSurveyHere: () => void;
   focusCamera: (x: number, z: number) => void;
   focusCastle: () => void;
   recallControlGroup: (slot: number) => void;

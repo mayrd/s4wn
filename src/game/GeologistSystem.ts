@@ -109,6 +109,75 @@ export class GeologistSystem {
     return this.veins;
   }
 
+  /**
+   * Find the nearest mountain target for a Geologist to march to and survey.
+   * Prefers undiscovered mineral veins; falls back to the nearest Mountain tile.
+   * Returns a walkable tile adjacent to (or on) the mountain target, or null if none exist.
+   */
+  findNearestUnsurveyedTarget(
+    map: GameMap,
+    ux: number,
+    uy: number,
+    maxRadius = 40,
+  ): { x: number; y: number; vein?: MineralVein } | null {
+    const pickWalkableNear = (tx: number, ty: number): { x: number; y: number } => {
+      if (map.isPassable(tx, ty)) return { x: tx, y: ty };
+      let best: { x: number; y: number } | null = null;
+      let bestD = Infinity;
+      for (let r = 1; r <= 3; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const nx = tx + dx;
+            const ny = ty + dy;
+            if (!map.isPassable(nx, ny)) continue;
+            const d = Math.hypot(nx - ux, ny - uy);
+            if (d < bestD) {
+              bestD = d;
+              best = { x: nx, y: ny };
+            }
+          }
+        }
+        if (best) return best;
+      }
+      return { x: tx, y: ty };
+    };
+
+    let bestVein: MineralVein | null = null;
+    let bestVeinDist = Infinity;
+    for (const v of this.veins) {
+      if (v.discovered) continue;
+      const d = Math.hypot(v.x - ux, v.y - uy);
+      if (d <= maxRadius && d < bestVeinDist) {
+        bestVeinDist = d;
+        bestVein = v;
+      }
+    }
+    if (bestVein) {
+      const dest = pickWalkableNear(bestVein.x, bestVein.y);
+      return { x: dest.x, y: dest.y, vein: bestVein };
+    }
+
+    // Fallback: nearest Mountain tile within maxRadius
+    let bestTile: { x: number; y: number } | null = null;
+    let bestTileDist = Infinity;
+    const minX = Math.max(1, Math.floor(ux - maxRadius));
+    const maxX = Math.min(map.width - 2, Math.ceil(ux + maxRadius));
+    const minY = Math.max(1, Math.floor(uy - maxRadius));
+    const maxY = Math.min(map.height - 2, Math.ceil(uy + maxRadius));
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const t = map.get(x, y);
+        if (!t || (t.terrain !== Terrain.Mountain && t.terrain !== Terrain.Snow)) continue;
+        const d = Math.hypot(x - ux, y - uy);
+        if (d < bestTileDist) {
+          bestTileDist = d;
+          bestTile = { x, y };
+        }
+      }
+    }
+    return bestTile ? pickWalkableNear(bestTile.x, bestTile.y) : null;
+  }
+
   /** Find the closest discovered matching vein within 4.5 tiles of a Mine (preferring non-depleted veins). */
   getNearestVeinForMine(kind: BuildingType, bx: number, by: number): MineralVein | null {
     const wanted = wantedResourceForMine(kind);
