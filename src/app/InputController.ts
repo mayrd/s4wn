@@ -12,12 +12,17 @@
 import { Scene, Vector3, Matrix } from '@babylonjs/core';
 import { GameLoop } from '../game/GameLoop';
 import { BuildingType, buildCost, buildingName } from '../economy/types';
-import { Terrain } from '../game/types';
+import { Terrain, UnitKind } from '../game/types';
 import { PLAYER_ID, ENEMY_ID } from '../game/SkirmishSetup';
 import { BuildingRenderer } from '../rendering/BuildingRenderer';
 import { SelectionBox } from './GameStore';
 import { soundManager } from '../audio/SoundManager';
 import { computeFormationOffsets } from '../game/FormationMath';
+import {
+  applyShiftUnitClick,
+  mergeShiftBoxSelection,
+  selectUnitsByKind,
+} from '../game/SelectionMath';
 
 export interface InputCallbacks {
   onSelectionChanged: (unitIds: Set<number>, buildingIndex: number | null) => void;
@@ -39,6 +44,9 @@ export class InputController {
   private dragStart: { x: number; y: number } | null = null;
   private isDraggingBox = false;
   private rightDownPos: { x: number; y: number } | null = null;
+  private lastUnitClickId: number | null = null;
+  private lastUnitClickTime = 0;
+  private static readonly DOUBLE_CLICK_MS = 380;
 
   private boundPointerDown: (e: PointerEvent) => void;
   private boundPointerMove: (e: PointerEvent) => void;
@@ -223,29 +231,58 @@ export class InputController {
         x2: Math.max(this.dragStart.x, px),
         y2: Math.max(this.dragStart.y, py),
       };
-      this.selectUnitsInScreenBox(box);
+      this.selectUnitsInScreenBox(box, e.shiftKey);
       this.callbacks.onSelectionBoxChanged(null);
     } else {
-      this.handleSingleLeftClick(px, py);
+      this.handleSingleLeftClick(px, py, e.shiftKey);
     }
 
     this.dragStart = null;
     this.isDraggingBox = false;
   }
 
-  private handleSingleLeftClick(px: number, py: number): void {
+  private handleSingleLeftClick(px: number, py: number, shiftKey = false): void {
     const pick = this.scene.pick(px, py, (mesh) => Boolean(mesh.metadata?.entityType));
     const meta = pick?.hit && pick.pickedMesh ? (pick.pickedMesh.metadata as { entityType?: string; entityId?: number } | undefined) : undefined;
 
     if (meta?.entityType === 'unit' && typeof meta.entityId === 'number') {
       const u = this.gameLoop.unitManager.getUnit(meta.entityId);
       if (u && u.isAlive() && u.ownerId === PLAYER_ID) {
-        this.selectedUnitIds = new Set([u.id]);
+        const now = performance.now();
+        const isDoubleClick =
+          !shiftKey &&
+          this.lastUnitClickId === u.id &&
+          now - this.lastUnitClickTime <= InputController.DOUBLE_CLICK_MS;
+
+        this.lastUnitClickId = u.id;
+        this.lastUnitClickTime = now;
+
+        if (isDoubleClick) {
+          this.selectedUnitIds = selectUnitsByKind(
+            this.gameLoop.unitManager.getAliveUnits(),
+            PLAYER_ID,
+            u.kind,
+          );
+          this.selectedBuildingIndex = null;
+          this.callbacks.onSelectionChanged(new Set(this.selectedUnitIds), null);
+          this.callbacks.onStatus(
+            `Selected ${this.selectedUnitIds.size} × ${UnitKind[u.kind] ?? 'Unit'}`,
+          );
+          return;
+        }
+
+        if (shiftKey) {
+          this.selectedUnitIds = applyShiftUnitClick(this.selectedUnitIds, u.id);
+        } else {
+          this.selectedUnitIds = new Set([u.id]);
+        }
         this.selectedBuildingIndex = null;
         this.callbacks.onSelectionChanged(new Set(this.selectedUnitIds), null);
         return;
       }
     }
+
+    this.lastUnitClickId = null;
 
     if (meta?.entityType === 'building' && typeof meta.entityId === 'number') {
       this.selectedUnitIds.clear();
@@ -254,30 +291,33 @@ export class InputController {
       return;
     }
 
-    // Clicked empty terrain -> clear selection
-    this.selectedUnitIds.clear();
-    this.selectedBuildingIndex = null;
-    this.callbacks.onSelectionChanged(new Set(), null);
+    // Clicked empty terrain -> clear selection (unless Shift held)
+    if (!shiftKey) {
+      this.selectedUnitIds.clear();
+      this.selectedBuildingIndex = null;
+      this.callbacks.onSelectionChanged(new Set(), null);
+    }
   }
 
-  private selectUnitsInScreenBox(box: SelectionBox): void {
+  private selectUnitsInScreenBox(box: SelectionBox, shiftKey = false): void {
     const cam = this.scene.activeCamera;
     if (!cam) return;
     const rect = this.canvas.getBoundingClientRect();
     const viewport = cam.viewport.toGlobal(rect.width, rect.height);
     const transform = this.scene.getTransformMatrix();
 
-    const next = new Set<number>();
+    const boxIds = new Set<number>();
     for (const u of this.gameLoop.unitManager.getAliveUnits()) {
       if (u.ownerId !== PLAYER_ID || u.isGarrisoned()) continue;
       const worldPos = new Vector3(u.x, this.gameLoop.map.getHeightAt(u.x, u.y) + 0.5, u.y);
       const projected = Vector3.Project(worldPos, Matrix.Identity(), transform, viewport);
       if (projected.z < 0 || projected.z > 1) continue;
       if (projected.x >= box.x1 && projected.x <= box.x2 && projected.y >= box.y1 && projected.y <= box.y2) {
-        next.add(u.id);
+        boxIds.add(u.id);
       }
     }
 
+    const next = shiftKey ? mergeShiftBoxSelection(this.selectedUnitIds, boxIds) : boxIds;
     this.selectedUnitIds = next;
     this.selectedBuildingIndex = null;
     this.callbacks.onSelectionChanged(new Set(next), null);

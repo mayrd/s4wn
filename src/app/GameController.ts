@@ -300,6 +300,14 @@ export class GameController {
         if (saved.trainingQueue) {
           this.trainingQueue.deserialize(saved.trainingQueue);
         }
+        if (
+          saved.weatherOverride === 'auto' ||
+          saved.weatherOverride === 'clear' ||
+          saved.weatherOverride === 'rain' ||
+          saved.weatherOverride === 'snow'
+        ) {
+          this.weatherOverride = saved.weatherOverride;
+        }
       }
     }
 
@@ -900,6 +908,7 @@ export class GameController {
         this.autoSaveAccum = 0;
         const saved = this.gameLoop.save(0, this.playerNation, {
           theme: this.themeId,
+          weatherOverride: this.weatherOverride,
           campaignMissionId: this.campaignMissionId,
           victoryMode: this.victoryMode,
           mapSeed: this.mapSeed,
@@ -1550,6 +1559,7 @@ export class GameController {
   saveGame(): void {
     const ok = this.gameLoop.save(0, this.playerNation, {
       theme: this.themeId,
+      weatherOverride: this.weatherOverride,
       campaignMissionId: this.campaignMissionId,
       victoryMode: this.victoryMode,
       mapSeed: this.mapSeed,
@@ -1564,6 +1574,7 @@ export class GameController {
   saveSlot(slot: number): void {
     const ok = this.gameLoop.save(slot, this.playerNation, {
       theme: this.themeId,
+      weatherOverride: this.weatherOverride,
       campaignMissionId: this.campaignMissionId,
       victoryMode: this.victoryMode,
       mapSeed: this.mapSeed,
@@ -1640,6 +1651,15 @@ export class GameController {
     }
     if (typeof data.mapSeed === 'number' || data.mapSeed === null) {
       this.mapSeed = data.mapSeed;
+    }
+    if (
+      data.weatherOverride === 'auto' ||
+      data.weatherOverride === 'clear' ||
+      data.weatherOverride === 'rain' ||
+      data.weatherOverride === 'snow'
+    ) {
+      this.weatherOverride = data.weatherOverride;
+      this.weatherRenderer?.applyTheme(this.themeId, this.weatherOverride);
     }
     this.trainingQueue.deserialize(data.trainingQueue);
 
