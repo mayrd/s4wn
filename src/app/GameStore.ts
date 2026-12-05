@@ -113,6 +113,7 @@ export interface SelectedUnitSnapshot {
   y: number;
   hp: number;
   maxHp: number;
+  rank: number;
   state: UnitState;
   stance: UnitStance;
   role: 'Carrier' | 'Digger' | 'Builder' | 'Worker' | 'Pioneer' | 'Soldier' | 'Idle';
@@ -188,6 +189,7 @@ export interface GameSnapshot {
   theme: ThemeId;
   weatherOverride: import('../game/WeatherControl').WeatherOverride;
   idleSpecialistCount: number;
+  stalledBuildingCount: number;
   quality: QualityTier;
   dayDuskCycle: boolean;
   muted: boolean;
@@ -312,6 +314,7 @@ export interface GameCommands {
   cycleTheme: () => void;
   cycleWeather: () => void;
   cycleIdleSpecialist: () => void;
+  cycleStalledBuilding: () => void;
   cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
@@ -364,6 +367,7 @@ export class GameStore {
       theme: 'spring',
       weatherOverride: 'auto',
       idleSpecialistCount: 0,
+      stalledBuildingCount: 0,
       quality: 'medium',
       dayDuskCycle: false,
       muted: false,

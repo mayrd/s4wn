@@ -111,6 +111,21 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             🧭 {snapshot.idleSpecialistCount}
           </button>
         )}
+        {snapshot.stalledBuildingCount > 0 && (
+          <button
+            class="btn btn-sm"
+            data-testid="btn-stalled-building"
+            title={t('top.stalledBuildings')}
+            style={{
+              background: 'rgba(245, 158, 11, 0.25)',
+              borderColor: 'rgba(251, 191, 36, 0.75)',
+              color: '#fde68a',
+            }}
+            onClick={() => commands.cycleStalledBuilding()}
+          >
+            ⚠️ {snapshot.stalledBuildingCount}
+          </button>
+        )}
         <button class="btn btn-sm" data-testid="btn-theme" onClick={() => commands.cycleTheme()}>
           {themeBadge}
         </button>

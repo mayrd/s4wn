@@ -15,6 +15,7 @@ import {
 } from '../i18n/gameNames';
 import { ResourceIcon, SettlerIcon } from './ResourceIcon';
 import { BuildingHealthStatus } from '../game/BuildCapabilities';
+import { getPromotionCost, MAX_SOLDIER_RANK } from '../game/MilitaryWarfare';
 import { Locale } from '../i18n/types';
 
 interface SelectionPanelProps {
@@ -635,7 +636,15 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
               />
             </div>
             <span class="selection-meta-inline">
-              {t('sel.hp')}: {Math.round(first.hp)}/{first.maxHp} · {tUnitState(first.state, locale)} · {t('sel.tile')} ({first.x}, {first.y})
+              {t('sel.hp')}: {Math.round(first.hp)}/{first.maxHp}
+              {hasSoldiers && (
+                <span style={{ color: '#ffd54f', marginLeft: '5px', fontWeight: 700 }}>
+                  {'★'.repeat(Math.min(MAX_SOLDIER_RANK, first.rank))}
+                  {'☆'.repeat(Math.max(0, MAX_SOLDIER_RANK - first.rank))}
+                </span>
+              )}
+              {' · '}
+              {tUnitState(first.state, locale)} · {t('sel.tile')} ({first.x}, {first.y})
             </span>
           </div>
         ) : (
@@ -681,16 +690,20 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
         {/* Military-specific combat stances & Lv.1->3 Promotion */}
         {hasSoldiers && (
           <div class="selection-actions">
-            {hasPromotable && (
-              <button
-                class="btn btn-sm btn-primary"
-                data-testid="btn-promote-soldier"
-                onClick={() => commands.promoteSelectedUnits()}
-                title={t('sel.promoteTitle')}
-              >
-                {t('sel.promote')}
-              </button>
-            )}
+            {hasPromotable && (() => {
+              const cost = isSingle ? getPromotionCost(first.rank) : null;
+              return (
+                <button
+                  class="btn btn-sm btn-primary"
+                  data-testid="btn-promote-soldier"
+                  onClick={() => commands.promoteSelectedUnits()}
+                  title={t('sel.promoteTitle')}
+                >
+                  {t('sel.promote')}
+                  {cost ? ` (${cost.gold}🪙·${cost.weapons}⚔️)` : ''}
+                </button>
+              );
+            })()}
             <button
               class={`btn btn-sm ${first.stance === UnitStance.Aggressive ? 'btn-active' : ''}`}
               onClick={() => commands.setSelectedUnitsStance(UnitStance.Aggressive)}

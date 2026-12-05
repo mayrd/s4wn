@@ -56,3 +56,19 @@ export function filterBuildingOverview<T extends { status: BuildingHealthStatus 
   }
   return entries.filter((e) => e.status === 'paused');
 }
+
+/**
+ * Pick the next stalled building after `lastBuildingIndex` in ascending index order (wrapping around).
+ */
+export function pickNextStalledBuilding<T extends { index: number; status: BuildingHealthStatus }>(
+  entries: readonly T[],
+  lastBuildingIndex: number | null,
+): T | null {
+  const stalled = entries
+    .filter((e) => isIssueStatus(e.status))
+    .sort((a, b) => a.index - b.index);
+  if (stalled.length === 0) return null;
+  if (lastBuildingIndex === null) return stalled[0];
+  const next = stalled.find((e) => e.index > lastBuildingIndex);
+  return next ?? stalled[0];
+}
