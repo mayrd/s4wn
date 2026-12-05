@@ -357,7 +357,7 @@ export class GameController {
       this.postFx.isShadowFloat(),
     );
 
-    this.fogRenderer = new FogOfWarRenderer(this.scene, map);
+    this.fogRenderer = new FogOfWarRenderer(this.scene, map, isLowTier ? 1 : 2);
     this.fogRenderer.build();
     const fowTex = this.fogRenderer.getTexture();
 
@@ -365,7 +365,7 @@ export class GameController {
     this.waterRenderer.setLowQuality(isLowTier);
     this.waterRenderer.build();
 
-    this.territoryRenderer = new TerritoryRenderer(this.scene, map);
+    this.territoryRenderer = new TerritoryRenderer(this.scene, map, isLowTier ? 1 : 2);
     this.territoryRenderer.build();
 
     this.glbCache = new GlbAssetCache(this.scene);

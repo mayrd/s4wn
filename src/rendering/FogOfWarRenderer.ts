@@ -27,12 +27,15 @@ export class FogOfWarRenderer {
   private texture: RawTexture | null = null;
   private buffer: Uint8Array;
   private enabled = true;
+  private subdiv: number;
 
-  constructor(private scene: Scene, private map: GameMap) {
+  constructor(private scene: Scene, private map: GameMap, subdiv = 2) {
+    this.subdiv = Math.max(1, Math.min(2, subdiv));
     this.buffer = new Uint8Array(map.width * map.height * 4);
   }
 
   private sampleSmoothHeight(x: number, z: number): number {
+    if (this.subdiv <= 1) return this.map.getHeightAt(x, z);
     const c = this.map.getHeightAt(x, z);
     const n = this.map.getHeightAt(x, Math.max(0, z - 0.5));
     const s = this.map.getHeightAt(x, Math.min(this.map.height - 1, z + 0.5));
@@ -44,7 +47,7 @@ export class FogOfWarRenderer {
   build(): void {
     const w = this.map.width;
     const h = this.map.height;
-    const sub = 2;
+    const sub = this.subdiv;
     const gw = (w - 1) * sub + 1;
     const gh = (h - 1) * sub + 1;
     const positions: number[] = [];

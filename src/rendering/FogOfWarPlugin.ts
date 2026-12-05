@@ -69,8 +69,8 @@ export class FogOfWarMaterialPlugin extends MaterialPluginBase {
   }
 
   override getCustomCode(shaderType: string): Nullable<{ [pointName: string]: string }> {
-    const wLit = this.mapW.toFixed(1);
-    const hLit = this.mapH.toFixed(1);
+    const wLit = (this.mapW ?? 1).toFixed(1);
+    const hLit = (this.mapH ?? 1).toFixed(1);
     if (shaderType === 'vertex') {
       return {
         CUSTOM_VERTEX_DEFINITIONS: `
