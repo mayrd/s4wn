@@ -103,7 +103,7 @@ export function EconomyPanel({ snap, commands }: EconomyPanelProps) {
           <h2 class="selection-title" style={{ margin: 0 }}>
             {t('eco.title')}
           </h2>
-          <button class="btn btn-sm" onClick={() => commands.toggleEconomyPanel()}>
+          <button class="btn btn-sm" data-testid="btn-close-economy" onClick={() => commands.toggleEconomyPanel()}>
             ✕
           </button>
         </div>

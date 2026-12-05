@@ -131,9 +131,11 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     await page.goto('/');
     await expect(page.getByTestId('main-menu')).toBeVisible();
 
-    // Toggle Achievements Trophy Room drawer on MainMenu
+    // Toggle Achievements Trophy Room & Match History drawers on MainMenu
     await page.getByTestId('btn-achievements').click();
     await expect(page.getByTestId('achievements-list')).toBeVisible();
+    await page.getByTestId('btn-match-history').click();
+    await expect(page.getByTestId('match-history-list')).toBeVisible();
 
     // Select Economic Victory & roll a random Map Seed, then start skirmish
     await page.getByTestId('victory-economic').click();
@@ -158,13 +160,49 @@ test.describe('S4WN v2 Roman Vertical Slice E2E', () => {
     // Toggle Tactical Minimap expand mode
     await page.getByTestId('btn-minimap-expand').click();
 
-    // Open Economy panel -> Settlers Census tab & Overview Issues filter
+    // Open Economy panel -> Settlers Census tab & Overview Settlement Advisor + Issues filter
     await page.getByTestId('btn-economy').click();
     await expect(page.getByTestId('economy-panel')).toBeVisible();
     await page.getByTestId('eco-tab-settlers').click();
     await expect(page.getByTestId('eco-settlers-panel')).toBeVisible();
     await page.getByTestId('eco-tab-overview').click();
+    await expect(page.getByTestId('settlement-advisor')).toBeVisible();
     await page.getByTestId('overview-filter-issues').click();
+    await page.getByTestId('btn-close-economy').click();
+    await expect(page.getByTestId('economy-panel')).toBeHidden();
+
+    // Open Pause Modal -> cycle Weather, Save & Delete Slot 1, verify Fullscreen button, resume
+    await page.getByTestId('btn-menu').click();
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await page.getByTestId('btn-weather-mode').click();
+    await page.getByTestId('save-slot-1').click();
+    await expect(page.getByTestId('delete-slot-1')).toBeEnabled();
+    await page.getByTestId('delete-slot-1').click();
+    await expect(page.getByTestId('delete-slot-1')).toBeDisabled();
+    await expect(page.getByTestId('btn-fullscreen')).toBeVisible();
+    await page.getByTestId('btn-resume-match').click();
+    await expect(page.getByTestId('pause-modal')).toBeHidden();
+
+    expect(failedResponses).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('loads standalone Map Editor with Undo/Redo controls cleanly', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const failedResponses: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    await page.goto('/?editor=1');
+    await expect(page.getByTestId('editor-panel')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('btn-editor-undo')).toBeVisible();
+    await expect(page.getByTestId('btn-editor-undo')).toBeDisabled();
+    await expect(page.getByTestId('btn-editor-redo')).toBeVisible();
+    await expect(page.getByTestId('btn-editor-redo')).toBeDisabled();
 
     expect(failedResponses).toEqual([]);
     expect(consoleErrors).toEqual([]);

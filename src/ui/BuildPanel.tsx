@@ -12,6 +12,7 @@ import {
 import { getSpellsForNation } from '../game/MagicSystem';
 import { getWarMachineLabel } from '../game/MilitaryWarfare';
 import { getDecorationsForNation } from '../game/Decorations';
+import { countBuildingsByKind } from '../game/OverviewFilter';
 import { UnitKind } from '../game/types';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tResourceName } from '../i18n/gameNames';
@@ -176,6 +177,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
   const nationMeta = NATION_META[snapshot.nation];
   const shortLabel = nationMeta.label.replace(' Tribe', '');
   const hasFreeSettler = snapshot.freeSettlers >= 1;
+  const ownedCounts = countBuildingsByKind(snapshot.buildingOverview);
 
   return (
     <aside class="build-panel" data-testid="build-panel">
@@ -313,6 +315,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
             {divineBuildings.map((kind) => {
               const selected = snapshot.placingBuilding === kind;
               const affordable = canAfford(kind);
+              const owned = ownedCounts[kind] ?? 0;
               return (
                 <button
                   key={kind}
@@ -322,7 +325,25 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
                   title={buildTooltip(kind)}
                   onClick={() => commands.setPlacingBuilding(selected ? null : kind)}
                 >
-                  <span class="build-name">{tBuildingName(kind, locale)}</span>
+                  <span class="build-name">
+                    {tBuildingName(kind, locale)}
+                    {owned > 0 && (
+                      <small
+                        data-testid={`build-count-${buildingName(kind)}`}
+                        style={{
+                          marginLeft: '5px',
+                          padding: '0 4px',
+                          borderRadius: '4px',
+                          background: 'rgba(212, 169, 92, 0.22)',
+                          color: '#ffe082',
+                          fontSize: '0.66rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ×{owned}
+                      </small>
+                    )}
+                  </span>
                   {renderBuildingCosts(kind)}
                 </button>
               );
@@ -359,6 +380,7 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
           buildingsForTab(tab).map((kind) => {
             const selected = snapshot.placingBuilding === kind;
             const affordable = canAfford(kind);
+            const owned = ownedCounts[kind] ?? 0;
             return (
               <button
                 key={kind}
@@ -368,7 +390,25 @@ export function BuildPanel({ snapshot, commands }: BuildPanelProps) {
                 title={buildTooltip(kind)}
                 onClick={() => commands.setPlacingBuilding(selected ? null : kind)}
               >
-                <span class="build-name">{tBuildingName(kind, locale)}</span>
+                <span class="build-name">
+                  {tBuildingName(kind, locale)}
+                  {owned > 0 && (
+                    <small
+                      data-testid={`build-count-${buildingName(kind)}`}
+                      style={{
+                        marginLeft: '5px',
+                        padding: '0 4px',
+                        borderRadius: '4px',
+                        background: 'rgba(212, 169, 92, 0.22)',
+                        color: '#ffe082',
+                        fontSize: '0.66rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ×{owned}
+                    </small>
+                  )}
+                </span>
                 {renderBuildingCosts(kind)}
               </button>
             );

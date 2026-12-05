@@ -5,6 +5,7 @@
  */
 
 import { BuildingHealthStatus } from './BuildCapabilities';
+import { BuildingType } from '../economy/types';
 
 export type OverviewFilterId = 'all' | 'issues' | 'working' | 'paused';
 
@@ -30,6 +31,17 @@ export function countBuildingIssues(
     if (isIssueStatus(e.status)) count++;
   }
   return count;
+}
+
+/** Tally owned settlement buildings by BuildingType for BuildPanel count badges. */
+export function countBuildingsByKind(
+  entries: readonly { kind: BuildingType }[],
+): Partial<Record<BuildingType, number>> {
+  const counts: Partial<Record<BuildingType, number>> = {};
+  for (const e of entries) {
+    counts[e.kind] = (counts[e.kind] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /** Filter settlement building overview entries by status category. */

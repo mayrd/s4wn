@@ -4,7 +4,13 @@
 
 import { describe, it, expect } from '@jest/globals';
 import { BuildingHealthStatus } from '../BuildCapabilities';
-import { countBuildingIssues, filterBuildingOverview, isIssueStatus } from '../OverviewFilter';
+import { BuildingType } from '../../economy/types';
+import {
+  countBuildingIssues,
+  countBuildingsByKind,
+  filterBuildingOverview,
+  isIssueStatus,
+} from '../OverviewFilter';
 
 describe('OverviewFilter', () => {
   const sample: Array<{ id: number; status: BuildingHealthStatus }> = [
@@ -38,5 +44,18 @@ describe('OverviewFilter', () => {
     expect(filterBuildingOverview(sample, 'issues').map((x) => x.id)).toEqual([2, 3, 4, 5, 6]);
     expect(filterBuildingOverview(sample, 'working').map((x) => x.id)).toEqual([1, 8, 9]);
     expect(filterBuildingOverview(sample, 'paused').map((x) => x.id)).toEqual([7]);
+  });
+
+  it('tallies owned buildings by BuildingType', () => {
+    const counts = countBuildingsByKind([
+      { kind: BuildingType.Woodcutter },
+      { kind: BuildingType.Woodcutter },
+      { kind: BuildingType.Sawmill },
+      { kind: BuildingType.Castle },
+    ]);
+    expect(counts[BuildingType.Woodcutter]).toBe(2);
+    expect(counts[BuildingType.Sawmill]).toBe(1);
+    expect(counts[BuildingType.Castle]).toBe(1);
+    expect(counts[BuildingType.Barracks]).toBeUndefined();
   });
 });
