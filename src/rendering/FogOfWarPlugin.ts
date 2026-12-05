@@ -4,10 +4,12 @@
  * Injects zero-parallax world-XZ Fog-of-War sampling into any StandardMaterial or
  * PBRMaterial (including GLB ThinInstance trees, bushes, boulders, bridges, props,
  * and wildlife).
- * - Unexplored tiles (alpha > 0.94): fragments are discarded so tall trees never poke
- *   through the darkness shroud or silhouette against hillcrest skies.
- * - Explored-but-unseen tiles: smoothly dimmed into the shroud color.
- * - Visible tiles (or when F3 Fog is toggled OFF): rendered untouched.
+ *
+ * Computes `vS4wnFowUV` directly from `worldPos.xz` in the vertex shader (which is
+ * always defined in both PBR and Standard shaders, including ThinInstances and
+ * `disableLighting = true` materials) and inlines the constant map dimensions so
+ * attaching the plugin to an already-constructed GLB PBRMaterial never invalidates
+ * or desynchronizes its UniformBuffer layout.
  */
 
 import {
@@ -50,9 +52,9 @@ export class FogOfWarMaterialPlugin extends MaterialPluginBase {
   override getUniforms(): {
     ubo: Array<{ name: string; size: number; type: string }>;
   } {
-    return {
-      ubo: [{ name: 'uS4wnFowSize', size: 2, type: 'vec2' }],
-    };
+    // Map dimensions are constant per scene and inlined in GLSL to avoid mutating
+    // the UniformBuffer layout of pre-constructed glTF PBRMaterials.
+    return { ubo: [] };
   }
 
   override bindForSubMesh(
@@ -61,26 +63,39 @@ export class FogOfWarMaterialPlugin extends MaterialPluginBase {
     _engine: AbstractEngine,
     _subMesh: SubMesh,
   ): void {
-    if (!uniformBuffer.useUbo || !this._material.isFrozen || !uniformBuffer.isSync) {
-      uniformBuffer.updateFloat2('uS4wnFowSize', this.mapW, this.mapH);
-    }
     if (scene.texturesEnabled) {
       uniformBuffer.setTexture('s4wnFowTex', this.fowTex);
     }
   }
 
   override getCustomCode(shaderType: string): Nullable<{ [pointName: string]: string }> {
+    const wLit = this.mapW.toFixed(1);
+    const hLit = this.mapH.toFixed(1);
+    if (shaderType === 'vertex') {
+      return {
+        CUSTOM_VERTEX_DEFINITIONS: `
+          #ifdef S4WN_FOW
+            varying vec2 vS4wnFowUV;
+          #endif
+        `,
+        CUSTOM_VERTEX_MAIN_END: `
+          #ifdef S4WN_FOW
+            vS4wnFowUV = clamp(worldPos.xz / vec2(${wLit}, ${hLit}), 0.0, 1.0);
+          #endif
+        `,
+      };
+    }
     if (shaderType === 'fragment') {
       return {
         CUSTOM_FRAGMENT_DEFINITIONS: `
           #ifdef S4WN_FOW
+            varying vec2 vS4wnFowUV;
             uniform sampler2D s4wnFowTex;
           #endif
         `,
         CUSTOM_FRAGMENT_MAIN_END: `
           #ifdef S4WN_FOW
-            vec2 _s4wnFowUV = clamp(vPositionW.xz / uS4wnFowSize, 0.0, 1.0);
-            vec4 _s4wnFow = texture2D(s4wnFowTex, _s4wnFowUV);
+            vec4 _s4wnFow = texture2D(s4wnFowTex, vS4wnFowUV);
             if (_s4wnFow.a > 0.94) discard;
             gl_FragColor.rgb = mix(gl_FragColor.rgb, _s4wnFow.rgb, _s4wnFow.a);
           #endif
@@ -107,4 +122,5 @@ export function attachFogOfWarPlugin(
     material.unfreeze();
   }
   new FogOfWarMaterialPlugin(material, fowTex, mapWidth, mapHeight);
+  material.markAsDirty(Material.AllDirtyFlag);
 }
