@@ -22,6 +22,7 @@ const CAMERA_SHORTCUTS: ShortcutRow[] = [
 
 const SETTLEMENT_SHORTCUTS: ShortcutRow[] = [
   { keys: 'E', descKey: 'keys.economy' },
+  { keys: 'N', descKey: 'keys.idleSpecialist' },
   { keys: 'R', descKey: 'keys.roadMode' },
   { keys: 'P', descKey: 'keys.pauseMenu' },
   { keys: '? / H', descKey: 'keys.help' },

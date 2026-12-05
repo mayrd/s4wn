@@ -93,6 +93,16 @@ export function TopBar({ snapshot, commands }: TopBarProps) {
             {spd}x
           </button>
         ))}
+        {snapshot.idleSpecialistCount > 0 && (
+          <button
+            class="btn btn-sm btn-active"
+            data-testid="btn-idle-specialist"
+            title={t('top.idleSpecialist')}
+            onClick={() => commands.cycleIdleSpecialist()}
+          >
+            🧭 {snapshot.idleSpecialistCount}
+          </button>
+        )}
         <button class="btn btn-sm" data-testid="btn-theme" onClick={() => commands.cycleTheme()}>
           {themeBadge}
         </button>

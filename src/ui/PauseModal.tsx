@@ -54,7 +54,7 @@ export function PauseModal({ slots, quality, dayDuskCycle, weatherOverride, auto
                   <strong style={{ color: '#f2d394' }}>{t('pause.slot', { n: slotNum })}</strong>
                   <div style={{ fontSize: '0.68rem', color: '#c2b294' }}>
                     {info
-                      ? `${info.nation ?? 'Match'} · ${formatTime(info.gameTime)} · ${new Date(info.timestamp).toLocaleTimeString()}`
+                      ? `${info.nation ?? 'Match'}${info.campaignMissionId ? ' · Campaign' : info.victoryMode ? ` · ${info.victoryMode}` : ''} · ${formatTime(info.gameTime)} · ${new Date(info.timestamp).toLocaleTimeString()}`
                       : t('pause.empty')}
                   </div>
                 </div>
@@ -73,6 +73,16 @@ export function PauseModal({ slots, quality, dayDuskCycle, weatherOverride, auto
                     onClick={() => commands.loadSlot(slotNum)}
                   >
                     {t('pause.load')}
+                  </button>
+                  <button
+                    class="btn btn-sm"
+                    data-testid={`delete-slot-${slotNum}`}
+                    disabled={!info}
+                    title={t('pause.deleteSlot')}
+                    style={{ opacity: info ? 1 : 0.4 }}
+                    onClick={() => commands.deleteSlot(slotNum)}
+                  >
+                    🗑️
                   </button>
                 </div>
               </div>

@@ -11,6 +11,7 @@ export type ScenarioId =
   | 'roman_heartland'
   | 'nordic_fjords'
   | 'mayan_highlands'
+  | 'trojan_shores'
   | 'dark_invasion';
 
 export interface ScenarioPreset {
@@ -25,6 +26,7 @@ export const SCENARIO_PRESETS: readonly ScenarioPreset[] = [
   { id: 'roman_heartland', label: 'Roman Heartland', tagline: 'Fertile plains & quarries', recommendedTheme: 'spring' },
   { id: 'nordic_fjords', label: 'Nordic Fjords', tagline: 'Timber & snowy peaks', recommendedTheme: 'winter' },
   { id: 'mayan_highlands', label: 'Mayan Highlands', tagline: 'Gold ridges & desert', recommendedTheme: 'autumn' },
+  { id: 'trojan_shores', label: 'Trojan Shores', tagline: 'Aegean bays & marble ridges', recommendedTheme: 'spring' },
   { id: 'dark_invasion', label: 'Dark Invasion', tagline: 'Reclaim blighted swamp', recommendedTheme: 'dark' },
 ] as const;
 
@@ -107,6 +109,22 @@ export function applyScenarioGeography(map: GameMap, scenarioId: ScenarioId): vo
           tile.elevation = Math.max(5, tile.elevation);
         } else if (x > w * 0.6 && y < h * 0.4 && tile.terrain === Terrain.Grass) {
           tile.terrain = Terrain.Desert;
+        }
+      } else if (scenarioId === 'trojan_shores') {
+        // Wide Aegean coastal bays in NW & SE for Harbor/Naval play + flanking marble ridges
+        const nwBay = Math.hypot(x - w * 0.15, y - h * 0.82) < w * 0.18;
+        const seBay = Math.hypot(x - w * 0.85, y - h * 0.18) < w * 0.18;
+        const ridgeA = Math.hypot(x - w * 0.46, y - h * 0.24) < w * 0.08;
+        const ridgeB = Math.hypot(x - w * 0.54, y - h * 0.76) < w * 0.08;
+        if (nwBay || seBay) {
+          tile.terrain = Terrain.Water;
+          tile.elevation = 0;
+        } else if (ridgeA || ridgeB) {
+          tile.terrain = Terrain.Mountain;
+          tile.elevation = Math.max(tile.elevation, 5);
+        } else if (tile.terrain === Terrain.Swamp || tile.terrain === Terrain.Snow) {
+          tile.terrain = Terrain.Grass;
+          tile.elevation = Math.max(1, tile.elevation);
         }
       } else if (scenarioId === 'dark_invasion') {
         // Blighted swamp wasteland advancing across the center-east frontier

@@ -87,6 +87,7 @@ import { computeRepairCost, executeBuildingRepair } from '../game/BuildingRepair
 import { isTrainableMilitaryKind, TrainingQueueManager } from '../game/TrainingQueue';
 import { buildMinimapVeinMarkers } from '../game/MinimapLayers';
 import { nextWeatherOverride, WeatherOverride } from '../game/WeatherControl';
+import { findIdleSpecialists, pickNextIdleSpecialist } from '../game/IdleSpecialistFinder';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
 import { computeWareFlowLinks } from '../game/ProductionChains';
@@ -178,6 +179,7 @@ export class GameController {
   private workAreaFlag: TransformNode | null = null;
   private weatherRenderer!: WeatherRenderer;
   private weatherOverride: WeatherOverride = 'auto';
+  private lastIdleSpecialistId: number | null = null;
   private dayDuskCycle = false;
   private rallyPoint: { x: number; z: number } | null = null;
   private controlGroups = new ControlGroupManager();
@@ -584,6 +586,8 @@ export class GameController {
         this.pushSnapshot();
       } else if (k === 'e') {
         this.toggleEconomyPanel();
+      } else if (k === 'n') {
+        this.cycleIdleSpecialist();
       } else if (k === 'r') {
         this.toggleRoadMode();
       } else if (k === 'p') {
@@ -1336,6 +1340,24 @@ export class GameController {
     this.pushSnapshot();
   }
 
+  cycleIdleSpecialist(): void {
+    const next = pickNextIdleSpecialist(
+      this.gameLoop.unitManager.getAliveUnits(),
+      PLAYER_ID,
+      this.lastIdleSpecialistId,
+    );
+    if (!next) {
+      this.setStatus('No idle specialists');
+      this.pushSnapshot();
+      return;
+    }
+    this.lastIdleSpecialistId = next.id;
+    this.inputController.setSelectedUnitIds([next.id]);
+    this.cameraController.focusOn(next.x, next.y);
+    this.setStatus(`🧭 ${UnitKind[next.kind] ?? 'Specialist'} #${next.id} awaiting orders`);
+    this.pushSnapshot();
+  }
+
   cycleQuality(): void {
     const next = nextQualityTier(this.postFx.getTier());
     this.postFx.setTier(next);
@@ -1667,6 +1689,12 @@ export class GameController {
     this.pauseMenuOpen = false;
     this.gameLoop.state.isPaused = false;
     this.setStatus(`Loaded Slot ${slot}`);
+    this.pushSnapshot();
+  }
+
+  deleteSlot(slot: number): void {
+    SaveManager.deleteSave(slot);
+    this.setStatus(`🗑️ Deleted Slot ${slot}`);
     this.pushSnapshot();
   }
 
@@ -2402,6 +2430,10 @@ export class GameController {
       nation: this.playerNation,
       theme: this.themeId,
       weatherOverride: this.weatherOverride,
+      idleSpecialistCount: findIdleSpecialists(
+        this.gameLoop.unitManager.getAliveUnits(),
+        PLAYER_ID,
+      ).length,
       quality: this.postFx.getTier(),
       dayDuskCycle: this.dayDuskCycle,
       muted: soundManager.muted,
