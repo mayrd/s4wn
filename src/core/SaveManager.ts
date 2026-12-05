@@ -28,6 +28,8 @@ export interface SaveSlotInfo {
   timestamp: number;
   gameTime: number;
   nation?: string;
+  victoryMode?: string;
+  campaignMissionId?: string | null;
 }
 
 export interface SaveExtras {
@@ -183,13 +185,21 @@ export class SaveManager {
     localStorage.removeItem(keyForSlot(slot));
   }
 
-  static getSaveInfo(slot = 0): { timestamp: number; gameTime: number; nation?: string } | null {
+  static getSaveInfo(slot = 0): {
+    timestamp: number;
+    gameTime: number;
+    nation?: string;
+    victoryMode?: string;
+    campaignMissionId?: string | null;
+  } | null {
     const data = SaveManager.load(slot);
     if (!data) return null;
     return {
       timestamp: data.timestamp,
       gameTime: data.gameState.gameTime,
       nation: data.nation,
+      victoryMode: data.victoryMode,
+      campaignMissionId: data.campaignMissionId,
     };
   }
 
@@ -206,6 +216,8 @@ export class SaveManager {
           timestamp: info.timestamp,
           gameTime: info.gameTime,
           nation: info.nation,
+          victoryMode: info.victoryMode,
+          campaignMissionId: info.campaignMissionId,
         });
       }
     }

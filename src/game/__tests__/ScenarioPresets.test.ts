@@ -8,8 +8,8 @@ import {
 } from '../ScenarioPresets';
 
 describe('ScenarioPresets & Custom Map JSON Loader', () => {
-  test('provides 5 curated scenarios and sculpts distinct biome geography', () => {
-    expect(SCENARIO_PRESETS.length).toBe(5);
+  test('provides 6 curated scenarios and sculpts distinct biome geography', () => {
+    expect(SCENARIO_PRESETS.length).toBe(6);
     const map = new GameMap(48, 48, 'demo');
     applyScenarioGeography(map, 'dark_invasion');
     let swamps = 0;

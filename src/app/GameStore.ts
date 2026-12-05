@@ -187,6 +187,7 @@ export interface GameSnapshot {
   nation: PlayableNation;
   theme: ThemeId;
   weatherOverride: import('../game/WeatherControl').WeatherOverride;
+  idleSpecialistCount: number;
   quality: QualityTier;
   dayDuskCycle: boolean;
   muted: boolean;
@@ -297,6 +298,7 @@ export interface GameCommands {
   saveGame: () => void;
   saveSlot: (slot: number) => void;
   loadSlot: (slot: number) => void;
+  deleteSlot: (slot: number) => void;
   exportSave: () => void;
   exportReplay: () => void;
   garrisonBuilding: (buildingIndex: number) => void;
@@ -308,6 +310,7 @@ export interface GameCommands {
   setMusicVolume: (volume: number) => void;
   cycleTheme: () => void;
   cycleWeather: () => void;
+  cycleIdleSpecialist: () => void;
   cycleQuality: () => void;
   setGameSpeed: (speed: number) => void;
   setPlacingBuilding: (kind: BuildingType | null) => void;
@@ -359,6 +362,7 @@ export class GameStore {
       nation: 'romans',
       theme: 'spring',
       weatherOverride: 'auto',
+      idleSpecialistCount: 0,
       quality: 'medium',
       dayDuskCycle: false,
       muted: false,
