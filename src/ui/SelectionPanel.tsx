@@ -600,6 +600,8 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
     const first = selectedUnits[0];
     const hasPioneers = selectedUnits.some(u => u.kind === UnitKind.Pioneer);
     const hasGeologists = selectedUnits.some(u => u.kind === UnitKind.Geologist);
+    const hasThieves = selectedUnits.some(u => u.kind === UnitKind.Thief);
+    const hasGardeners = selectedUnits.some(u => u.kind === UnitKind.Gardener);
     const hasSoldiers = selectedUnits.some(
       u =>
         u.kind === UnitKind.Swordsman ||
@@ -698,6 +700,34 @@ export function SelectionPanel({ snapshot, commands }: SelectionPanelProps) {
               title={t('sel.geologistSurveyTitle')}
             >
               ⛏️ {t('sel.geologistSurvey')}
+            </button>
+          </div>
+        )}
+
+        {/* Thief-specific infiltration & gold stealing menu */}
+        {hasThieves && (
+          <div class="selection-actions">
+            <button
+              class="btn btn-sm btn-primary"
+              data-testid="btn-thief-steal"
+              onClick={() => commands.thiefInfiltrate()}
+              title={t('sel.thiefStealTitle')}
+            >
+              🗡️ {t('sel.thiefSteal')}
+            </button>
+          </div>
+        )}
+
+        {/* Gardener-specific Dark Land & swamp purification menu */}
+        {hasGardeners && (
+          <div class="selection-actions">
+            <button
+              class="btn btn-sm btn-primary"
+              data-testid="btn-gardener-purify"
+              onClick={() => commands.gardenerPurify()}
+              title={t('sel.gardenerPurifyTitle')}
+            >
+              🌿 {t('sel.gardenerPurify')}
             </button>
           </div>
         )}

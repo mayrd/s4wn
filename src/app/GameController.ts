@@ -92,6 +92,7 @@ import { ResourceRateTracker } from '../game/ResourceRateTracker';
 import { recordMatchHistory } from '../game/MatchHistory';
 import { stepGameSpeed } from '../game/GameSpeedControl';
 import { tickBuildingSiege } from '../game/BuildingSiege';
+import { findNearestEnemyTargetForThief } from '../game/SpecialistOrders';
 import { countBuildingIssues, pickNextStalledBuilding } from '../game/OverviewFilter';
 import { DecorationRenderer } from '../rendering/DecorationRenderer';
 import { VesselKind } from '../game/NavalFleet';
@@ -2161,6 +2162,91 @@ export class GameController {
     } else {
       soundManager.play('click', 0.35);
       this.setStatus('⛏️ No unsurveyed mountains found nearby.');
+    }
+    this.pushSnapshot();
+  }
+
+  thiefInfiltrate(): void {
+    const selIds = this.inputController.getSelectedUnitIds();
+    const thieves = this.gameLoop.unitManager
+      .getAliveUnits()
+      .filter((u) => selIds.has(u.id) && u.ownerId === PLAYER_ID && u.kind === UnitKind.Thief);
+    if (thieves.length === 0) return;
+
+    let stolen = 0;
+    let marching = 0;
+    for (const th of thieves) {
+      const nearEnemy = this.gameLoop.economy.buildings.find(
+        (b) => b.hp > 0 && b.ownerId !== 0 && b.ownerId !== PLAYER_ID && Math.hypot(b.x - th.x, b.y - th.y) <= 4.5,
+      );
+      if (nearEnemy) {
+        this.gameLoop.economy.addResource(ResourceType.Gold, 1);
+        this.gameLoop.economy.addResource(ResourceType.Wood, 1);
+        this.effectsRenderer.spawnFloatingLabel(th.x, th.y, '🗡️ +1 Gold', '#ffd54f');
+        stolen++;
+      } else {
+        const target = findNearestEnemyTargetForThief(
+          this.gameLoop.economy,
+          this.gameLoop.map,
+          PLAYER_ID,
+          th.x,
+          th.y,
+        );
+        if (target) {
+          this.gameLoop.unitManager.moveUnitTo(th.id, target.x, target.y, this.gameLoop.map);
+          marching++;
+        }
+      }
+    }
+
+    if (stolen > 0) {
+      soundManager.play('complete', 0.5);
+      this.setStatus(`🗡️ Stole +${stolen} Gold & +${stolen} Wood from enemy stores!`);
+    } else if (marching > 0) {
+      soundManager.play('click', 0.45);
+      this.setStatus('🗡️ Thief infiltrating nearest enemy building...');
+    } else {
+      soundManager.play('click', 0.35);
+      this.setStatus('🗡️ No enemy buildings found to infiltrate.');
+    }
+    this.pushSnapshot();
+  }
+
+  gardenerPurify(): void {
+    const selIds = this.inputController.getSelectedUnitIds();
+    const gardeners = this.gameLoop.unitManager
+      .getAliveUnits()
+      .filter((u) => selIds.has(u.id) && u.ownerId === PLAYER_ID && u.kind === UnitKind.Gardener);
+    if (gardeners.length === 0) return;
+
+    let purified = 0;
+    let marching = 0;
+    for (const g of gardeners) {
+      const cx = Math.round(g.x);
+      const cy = Math.round(g.y);
+      const restored = this.gameLoop.darkBlight.purifyAround(cx, cy, this.gameLoop.map, 2.5);
+      if (restored) {
+        g.workTool = 'scythe';
+        this.effectsRenderer.spawnPurifySparkle(g.x, g.y);
+        purified++;
+      } else {
+        const target = this.gameLoop.darkBlight.findNearestBlightedTile(cx, cy, this.gameLoop.map, 40);
+        if (target) {
+          this.gameLoop.unitManager.moveUnitTo(g.id, target.x, target.y, this.gameLoop.map);
+          marching++;
+        }
+      }
+    }
+
+    if (purified > 0) {
+      soundManager.play('complete', 0.5);
+      this.setStatus('🌿 Gardener purified Dark Land back into lush meadow!');
+    } else if (marching > 0) {
+      soundManager.play('click', 0.45);
+      this.setStatus('🌿 Gardener marching to nearest blighted land...');
+    } else {
+      soundManager.play('click', 0.35);
+      this.setStatus('🌿 No blighted land or swamp detected nearby.');
     }
     this.pushSnapshot();
   }

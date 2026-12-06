@@ -198,6 +198,12 @@ void main() {
   // Sample active biomes (guarded to skip zero-weight biomes on SwiftShader)
   vec3 cGrass    = wA.r > 0.004 ? sampleDual(texGrass,    uvFine, uvMacro, macroMix) : vec3(0.0);
   vec3 cForest   = wA.g > 0.004 ? sampleDual(texForest,   uvFine, uvMacro, macroMix) : vec3(0.0);
+  if (wA.g > 0.004) {
+    // Organic mossy woodland undergrowth variation beneath pines & oaks (avoids flat brown dirt)
+    float mossPatch = smoothstep(0.28, 0.72, macroNoise);
+    vec3 mossCol = cForest * vec3(0.76, 1.08, 0.68);
+    cForest = mix(cForest * vec3(0.92, 0.98, 0.86), mossCol, 0.34 + mossPatch * 0.28);
+  }
   vec3 cDesert   = wA.b > 0.004 ? sampleDual(texDesert,   uvFine, uvMacro, macroMix) : vec3(0.0);
   vec3 cMountain = wA.a > 0.004 ? sampleDual(texMountain, uvFine, uvMacro, macroMix) : vec3(0.0);
   vec3 cSnow     = wB.r > 0.004 ? sampleDual(texSnow,     uvFine, uvMacro, macroMix) : vec3(0.0);
