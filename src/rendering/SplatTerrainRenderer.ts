@@ -174,10 +174,10 @@ float smoothNoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-vec3 sampleDual(sampler2D tex, vec2 uvFine, vec2 uvMacro, float macroMix) {
-  vec3 cFine = texture2D(tex, uvFine).rgb;
+vec4 sampleDual(sampler2D tex, vec2 uvFine, vec2 uvMacro, float macroMix) {
+  vec4 cFine = texture2D(tex, uvFine);
   if (uLowQuality > 0.5) return cFine;
-  vec3 cMacro = texture2D(tex, uvMacro).rgb;
+  vec4 cMacro = texture2D(tex, uvMacro);
   return mix(cFine, cMacro, macroMix);
 }
 
@@ -193,36 +193,35 @@ void main() {
   );
   vec2 uvMacro = rotXZ * (tileRepeat * 0.27);
   float macroNoise = smoothNoise(vWorldPos.xz * 0.085);
-  float macroMix = 0.24 + macroNoise * 0.26;
+  float macroMix = 0.22 + macroNoise * 0.24;
 
-  // Sample active biomes (guarded to skip zero-weight biomes on SwiftShader)
-  vec3 cGrass    = wA.r > 0.004 ? sampleDual(texGrass,    uvFine, uvMacro, macroMix) : vec3(0.0);
-  vec3 cForest   = wA.g > 0.004 ? sampleDual(texForest,   uvFine, uvMacro, macroMix) : vec3(0.0);
+  // Sample active biomes (RGB = Art-Bible Albedo, A = Physical Heightmap)
+  vec4 cGrass    = wA.r > 0.004 ? sampleDual(texGrass,    uvFine, uvMacro, macroMix) : vec4(0.0);
+  vec4 cForest   = wA.g > 0.004 ? sampleDual(texForest,   uvFine, uvMacro, macroMix) : vec4(0.0);
   if (wA.g > 0.004) {
-    // Organic mossy woodland undergrowth variation beneath pines & oaks (avoids flat brown dirt)
-    float mossPatch = smoothstep(0.28, 0.72, macroNoise);
-    vec3 mossCol = cForest * vec3(0.76, 1.08, 0.68);
-    cForest = mix(cForest * vec3(0.92, 0.98, 0.86), mossCol, 0.34 + mossPatch * 0.28);
+    // Organic sunlit moss variation beneath woodland canopies
+    float mossPatch = smoothstep(0.28, 0.74, macroNoise);
+    cForest.rgb = mix(cForest.rgb * vec3(0.95, 1.00, 0.92), cForest.rgb * vec3(0.86, 1.09, 0.80), mossPatch * 0.36);
   }
-  vec3 cDesert   = wA.b > 0.004 ? sampleDual(texDesert,   uvFine, uvMacro, macroMix) : vec3(0.0);
-  vec3 cMountain = wA.a > 0.004 ? sampleDual(texMountain, uvFine, uvMacro, macroMix) : vec3(0.0);
-  vec3 cSnow     = wB.r > 0.004 ? sampleDual(texSnow,     uvFine, uvMacro, macroMix) : vec3(0.0);
-  vec3 cWater    = wB.g > 0.004 ? sampleDual(texWater,    uvFine, uvMacro, macroMix) : vec3(0.0);
-  vec3 cSwamp    = wB.b > 0.004 ? sampleDual(texSwamp,    uvFine, uvMacro, macroMix) : vec3(0.0);
+  vec4 cDesert   = wA.b > 0.004 ? sampleDual(texDesert,   uvFine, uvMacro, macroMix) : vec4(0.0);
+  vec4 cMountain = wA.a > 0.004 ? sampleDual(texMountain, uvFine, uvMacro, macroMix) : vec4(0.0);
+  vec4 cSnow     = wB.r > 0.004 ? sampleDual(texSnow,     uvFine, uvMacro, macroMix) : vec4(0.0);
+  vec4 cWater    = wB.g > 0.004 ? sampleDual(texWater,    uvFine, uvMacro, macroMix) : vec4(0.0);
+  vec4 cSwamp    = wB.b > 0.004 ? sampleDual(texSwamp,    uvFine, uvMacro, macroMix) : vec4(0.0);
 
-  // Height-weighted organic splat blending so biome transitions look crisp & natural
-  float edgeNoise = smoothNoise(vWorldPos.xz * 1.15) * 0.22;
-  float hGrass    = wA.r > 0.004 ? wA.r + (cGrass.g * 0.22 + edgeNoise * 0.6) * wA.r : 0.0;
-  float hForest   = wA.g > 0.004 ? wA.g + (cForest.r * 0.26 + edgeNoise) * wA.g : 0.0;
-  float hDesert   = wA.b > 0.004 ? wA.b + (cDesert.r * 0.24 + edgeNoise * 0.7) * wA.b : 0.0;
-  float hMountain = wA.a > 0.004 ? wA.a + (cMountain.r * 0.34 + edgeNoise) * wA.a : 0.0;
-  float hSnow     = wB.r > 0.004 ? wB.r + (cSnow.b * 0.30 + edgeNoise * 0.8) * wB.r : 0.0;
-  float hWater    = wB.g > 0.004 ? wB.g + 0.12 * wB.g : 0.0;
-  float hSwamp    = wB.b > 0.004 ? wB.b + (cSwamp.g * 0.22 + edgeNoise) * wB.b : 0.0;
+  // True physical height-blended biome splatting (Anno 1800 / Pagonia crevice transitions)
+  float edgeNoise = smoothNoise(vWorldPos.xz * 1.15) * 0.16;
+  float hGrass    = wA.r > 0.004 ? wA.r + (cGrass.a    * 0.34 + edgeNoise * 0.45) * wA.r : 0.0;
+  float hForest   = wA.g > 0.004 ? wA.g + (cForest.a   * 0.36 + edgeNoise * 0.55) * wA.g : 0.0;
+  float hDesert   = wA.b > 0.004 ? wA.b + (cDesert.a   * 0.30 + edgeNoise * 0.45) * wA.b : 0.0;
+  float hMountain = wA.a > 0.004 ? wA.a + (cMountain.a * 0.44 + edgeNoise * 0.60) * wA.a : 0.0;
+  float hSnow     = wB.r > 0.004 ? wB.r + (cSnow.a     * 0.36 + edgeNoise * 0.55) * wB.r : 0.0;
+  float hWater    = wB.g > 0.004 ? wB.g + (cWater.a    * 0.22) * wB.g : 0.0;
+  float hSwamp    = wB.b > 0.004 ? wB.b + (cSwamp.a    * 0.32 + edgeNoise * 0.55) * wB.b : 0.0;
 
   // Sharpen weights around the dominant height-biased biome
   float maxH = max(max(max(hGrass, hForest), max(hDesert, hMountain)), max(max(hSnow, hWater), hSwamp));
-  float depth = 0.24;
+  float depth = 0.18;
   float bGrass    = max(hGrass    - (maxH - depth), 0.0);
   float bForest   = max(hForest   - (maxH - depth), 0.0);
   float bDesert   = max(hDesert   - (maxH - depth), 0.0);
@@ -232,7 +231,7 @@ void main() {
   float bSwamp    = max(hSwamp    - (maxH - depth), 0.0);
   float total = bGrass + bForest + bDesert + bMountain + bSnow + bWater + bSwamp + 0.0001;
 
-  vec3 col = (
+  vec4 blended = (
     cGrass    * bGrass +
     cForest   * bForest +
     cDesert   * bDesert +
@@ -241,8 +240,12 @@ void main() {
     cWater    * bWater +
     cSwamp    * bSwamp
   ) / total;
+  vec3 col = blended.rgb;
+  // Micro-crevice ambient occlusion from packed surface heightmap
+  float microAO = 0.88 + blended.a * 0.20;
+  col *= microAO;
 
-  // Subtle macro color variation across large plains (breaks up uniformity)
+  // Sun-dappled macro landscape variation across meadows & hills
   float macroTint = 0.92 + macroNoise * 0.16;
   col *= vec3(macroTint, 0.94 + macroNoise * 0.12, 0.95 + (1.0 - macroNoise) * 0.08);
 
