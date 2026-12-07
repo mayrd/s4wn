@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'overhaul-v10';
+export const ASSET_VERSION = 'overhaul-v11';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
