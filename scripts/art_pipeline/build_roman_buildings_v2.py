@@ -322,7 +322,10 @@ class KitBuilder:
         self.box("wood", (x, y, z0 + s * 0.5), (s, s, s), rot=(0, 0, rot_z))
 
     def finalize_and_export(self, filename: str, max_tex: int = 512):
+        # Rotate 180 deg around Z so authored front (+Y) becomes Blender -Y -> Babylon +Z (facing RTS camera)
+        rot180 = Matrix.Rotation(math.pi, 4, "Z")
         for key, bm in self.bms.items():
+            bmesh.ops.transform(bm, matrix=rot180, verts=bm.verts)
             apply_box_uv(bm, 0.65 if key in ("roof", "thatch") else 0.55)
             mesh = bpy.data.meshes.new(f"Roman_{key}")
             bm.to_mesh(mesh)
@@ -333,6 +336,11 @@ class KitBuilder:
             obj = bpy.data.objects.new(f"Roman_{key}", mesh)
             obj.data.materials.append(self.mat_map[key])
             bpy.context.collection.objects.link(obj)
+
+        for obj in bpy.data.objects:
+            if obj.type == "EMPTY":
+                obj.location.x = -obj.location.x
+                obj.location.y = -obj.location.y
 
         out_path = os.path.join(OUT_DIR, filename)
         bpy.ops.export_scene.gltf(
