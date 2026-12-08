@@ -378,6 +378,19 @@ export class EffectsRenderer {
         if (b.kind === BuildingType.Sawmill) {
           const sw = socketProvider?.getSawWorldPosition(b.index);
           this.spawnWorkChips(sw ? sw.x : b.x + 0.95, sw ? sw.z : b.y + 0.15, 'wood');
+        } else if (b.kind === BuildingType.Woodcutter) {
+          this.spawnWorkChips(b.x + 0.72, b.y + 0.52, 'wood');
+        } else if (
+          b.kind === BuildingType.Stonecutter ||
+          b.kind === BuildingType.Mine ||
+          b.kind === BuildingType.CoalMine ||
+          b.kind === BuildingType.IronOreMine ||
+          b.kind === BuildingType.GoldMine ||
+          b.kind === BuildingType.SulfurMine
+        ) {
+          this.spawnWorkChips(b.x + 0.32, b.y + 0.48, 'stone');
+        } else if (b.kind === BuildingType.Mill || b.kind === BuildingType.Farm) {
+          this.spawnWorkChips(b.x + 0.45, b.y + 0.65, 'grain');
         }
       }
     }
