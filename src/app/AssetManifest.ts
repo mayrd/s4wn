@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'overhaul-v17';
+export const ASSET_VERSION = 'overhaul-v18';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -317,7 +317,66 @@ export const REQUIRED_ASSETS = {
     street_lantern: '/models/props/street_lantern.glb',
     timber_fence: '/models/props/timber_fence.glb',
   },
+  monuments: {
+    romans: {
+      small: '/models/monuments/romans_small.glb',
+      medium: '/models/monuments/romans_medium.glb',
+      grand: '/models/monuments/romans_grand.glb',
+    },
+    vikings: {
+      small: '/models/monuments/vikings_small.glb',
+      medium: '/models/monuments/vikings_medium.glb',
+      grand: '/models/monuments/vikings_grand.glb',
+    },
+    mayans: {
+      small: '/models/monuments/mayans_small.glb',
+      medium: '/models/monuments/mayans_medium.glb',
+      grand: '/models/monuments/mayans_grand.glb',
+    },
+    trojans: {
+      small: '/models/monuments/trojans_small.glb',
+      medium: '/models/monuments/trojans_medium.glb',
+      grand: '/models/monuments/trojans_grand.glb',
+    },
+    dark: {
+      small: '/models/monuments/dark_small.glb',
+      medium: '/models/monuments/dark_medium.glb',
+      grand: '/models/monuments/dark_grand.glb',
+    },
+  },
 } as const;
+
+export type MonumentTierKey = 'small' | 'medium' | 'grand';
+
+export function getMonumentGlbUrl(nation: PlayableNation, tier: MonumentTierKey): string {
+  return REQUIRED_ASSETS.monuments[nation]?.[tier] ?? REQUIRED_ASSETS.monuments.romans[tier];
+}
+
+export interface MonumentCatalogEntry {
+  id: string;
+  nation: PlayableNation;
+  tier: MonumentTierKey;
+  label: string;
+  url: string;
+}
+
+export const MONUMENT_MODEL_CATALOG: MonumentCatalogEntry[] = [
+  { id: 'monument-romans-small', nation: 'romans', tier: 'small', label: 'Roman Marble Bust (.glb)', url: REQUIRED_ASSETS.monuments.romans.small },
+  { id: 'monument-romans-medium', nation: 'romans', tier: 'medium', label: 'Roman Obelisk (.glb)', url: REQUIRED_ASSETS.monuments.romans.medium },
+  { id: 'monument-romans-grand', nation: 'romans', tier: 'grand', label: 'Roman Triumphal Arch (.glb)', url: REQUIRED_ASSETS.monuments.romans.grand },
+  { id: 'monument-vikings-small', nation: 'vikings', tier: 'small', label: 'Viking Standing Stone (.glb)', url: REQUIRED_ASSETS.monuments.vikings.small },
+  { id: 'monument-vikings-medium', nation: 'vikings', tier: 'medium', label: 'Viking Axe Statue (.glb)', url: REQUIRED_ASSETS.monuments.vikings.medium },
+  { id: 'monument-vikings-grand', nation: 'vikings', tier: 'grand', label: 'Viking Dragon Ship Prow (.glb)', url: REQUIRED_ASSETS.monuments.vikings.grand },
+  { id: 'monument-mayans-small', nation: 'mayans', tier: 'small', label: 'Mayan Carved Stela (.glb)', url: REQUIRED_ASSETS.monuments.mayans.small },
+  { id: 'monument-mayans-medium', nation: 'mayans', tier: 'medium', label: 'Mayan Jaguar Statue (.glb)', url: REQUIRED_ASSETS.monuments.mayans.medium },
+  { id: 'monument-mayans-grand', nation: 'mayans', tier: 'grand', label: 'Mayan Golden Sun Wheel (.glb)', url: REQUIRED_ASSETS.monuments.mayans.grand },
+  { id: 'monument-trojans-small', nation: 'trojans', tier: 'small', label: 'Trojan Marble Pillar (.glb)', url: REQUIRED_ASSETS.monuments.trojans.small },
+  { id: 'monument-trojans-medium', nation: 'trojans', tier: 'medium', label: 'Trojan Horse Monument (.glb)', url: REQUIRED_ASSETS.monuments.trojans.medium },
+  { id: 'monument-trojans-grand', nation: 'trojans', tier: 'grand', label: 'Trojan Triumphal Arch (.glb)', url: REQUIRED_ASSETS.monuments.trojans.grand },
+  { id: 'monument-dark-small', nation: 'dark', tier: 'small', label: 'Dark Rune Totem (.glb)', url: REQUIRED_ASSETS.monuments.dark.small },
+  { id: 'monument-dark-medium', nation: 'dark', tier: 'medium', label: 'Dark Obsidian Spire (.glb)', url: REQUIRED_ASSETS.monuments.dark.medium },
+  { id: 'monument-dark-grand', nation: 'dark', tier: 'grand', label: 'Dark Shadow Gate (.glb)', url: REQUIRED_ASSETS.monuments.dark.grand },
+];
 
 export interface ShipOrPropCatalogEntry {
   id: string;

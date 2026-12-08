@@ -165,6 +165,10 @@ export class GlbAssetCache {
       for (const list of Object.values(variants)) {
         for (const u of list) urls.add(u);
       }
+      const monuments = REQUIRED_ASSETS.monuments[nation];
+      if (monuments) {
+        for (const u of Object.values(monuments)) urls.add(u);
+      }
     }
     for (const u of Object.values(REQUIRED_ASSETS.resources)) {
       urls.add(u);

@@ -110,6 +110,21 @@ const EXTRA_ITEM_TRANSLATIONS: Record<string, ExplorerTranslationsMap> = {
   'city-barrel_cart': { en: 'Oak Barrel Handcart', de: 'Eichenfass-Handkarren', fr: 'Charrette à tonneaux', es: 'Carro de barriles de roble' },
   'city-street_lantern': { en: 'Cobblestone Street Lantern', de: 'Straßenlaterne', fr: 'Lanterne de rue', es: 'Farol callejero' },
   'city-timber_fence': { en: 'Timber Fence & Planter', de: 'Holzzaun & Blumenkasten', fr: 'Clôture en bois et jardinière', es: 'Valla de madera y jardinera' },
+  'monument-romans-small': { en: 'Roman Marble Bust', de: 'Römische Marmorbüste', fr: 'Buste en marbre romain', es: 'Busto de mármol romano' },
+  'monument-romans-medium': { en: 'Roman Obelisk', de: 'Römischer Obelisk', fr: 'Obélisque romain', es: 'Obelisco romano' },
+  'monument-romans-grand': { en: 'Roman Triumphal Arch', de: 'Römischer Triumphbogen', fr: 'Arc de triomphe romain', es: 'Arco triunfal romano' },
+  'monument-vikings-small': { en: 'Viking Standing Stone', de: 'Wikinger-Runenstein', fr: 'Pierre runique viking', es: 'Piedra rúnica vikinga' },
+  'monument-vikings-medium': { en: 'Viking Axe Statue', de: 'Wikinger-Axtstatue', fr: 'Statue de hache viking', es: 'Estatua de hacha vikinga' },
+  'monument-vikings-grand': { en: 'Viking Dragon Ship Prow', de: 'Wikinger-Schiffsschnabel', fr: 'Proue de drakkar viking', es: 'Proa de drakkar vikingo' },
+  'monument-mayans-small': { en: 'Mayan Carved Stela', de: 'Maya-Stele', fr: 'Stèle gravée maya', es: 'Estela maya tallada' },
+  'monument-mayans-medium': { en: 'Mayan Jaguar Statue', de: 'Maya-Jaguarstatue', fr: 'Statue de jaguar maya', es: 'Estatua de jaguar maya' },
+  'monument-mayans-grand': { en: 'Mayan Golden Sun Wheel', de: 'Maya-Sonnenrad', fr: 'Roue solaire maya', es: 'Rueda solar maya' },
+  'monument-trojans-small': { en: 'Trojan Marble Pillar', de: 'Trojanische Marmorsäule', fr: 'Pilier en marbre troyen', es: 'Pilar de mármol troyano' },
+  'monument-trojans-medium': { en: 'Trojan Horse Monument', de: 'Trojanisches Pferd', fr: 'Cheval de Troie', es: 'Caballo de Troya' },
+  'monument-trojans-grand': { en: 'Trojan Triumphal Arch', de: 'Trojanischer Triumphbogen', fr: 'Arc triomphal troyen', es: 'Arco triunfal troyano' },
+  'monument-dark-small': { en: 'Dark Rune Totem', de: 'Dunkles Runentotem', fr: 'Totem runique sombre', es: 'Tótem rúnico oscuro' },
+  'monument-dark-medium': { en: 'Dark Obsidian Spire', de: 'Dunkler Obsidian-Obelisk', fr: 'Flèche d’obsidienne', es: 'Aguja de obsidiana' },
+  'monument-dark-grand': { en: 'Dark Shadow Gate', de: 'Dunkles Schattentor', fr: 'Porte des ombres', es: 'Puerta sombría' },
 };
 
 const VARIANT_SUFFIX: Record<Locale, string> = {

@@ -35,6 +35,7 @@ import {
   attachBuildingAnimation,
   updateBuildingAnimation,
 } from '../rendering/BuildingAnimations';
+import { matchArticulatedJointKey } from '../game/ExplorerMath';
 
 export type DemoMode = 'woodcutter' | 'forester' | 'farm' | 'stonecutter' | 'workshop' | 'patrol';
 
@@ -422,12 +423,10 @@ export class ProductionDemoRig {
       workerRes.root.scaling.set(0.86, 0.86, 0.86);
       const joints: WorkerJoints = {};
       for (const n of [...workerRes.nodes, ...workerRes.meshes]) {
-        const lower = n.name.toLowerCase();
-        if (lower.includes('leg_l')) joints.leg_l = n;
-        else if (lower.includes('leg_r')) joints.leg_r = n;
-        else if (lower.includes('arm_l')) joints.arm_l = n;
-        else if (lower.includes('arm_r')) joints.arm_r = n;
-        else if (lower.includes('torso')) joints.torso = n;
+        const key = matchArticulatedJointKey(n.name);
+        if (key && key !== 'head' && !joints[key]) {
+          joints[key] = n;
+        }
       }
       this.workerJoints = joints;
       if (joints.arm_r) {
