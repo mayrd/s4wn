@@ -56,10 +56,12 @@ def palette():
         "leather": mat("Leather", (0.32, 0.20, 0.11), 0.76),
         "dark_leather": mat("DarkLeather", (0.18, 0.11, 0.07), 0.78),
         "straw": mat("StrawHat", (0.78, 0.64, 0.34), 0.86),
-        "steel": mat("RomanSteel", (0.66, 0.68, 0.73), 0.28, metallic=0.88),
-        "gold": mat("RomanGold", (0.84, 0.65, 0.22), 0.26, metallic=0.86),
+        "steel": mat("RomanSteel", (0.76, 0.78, 0.84), 0.34, metallic=0.48),
+        "gold": mat("RomanGold", (0.90, 0.72, 0.28), 0.32, metallic=0.52),
         "wood": mat("Wood", (0.44, 0.28, 0.14), 0.80),
         "feather": mat("Feather", (0.92, 0.90, 0.84), 0.70),
+        "eye_dark": mat("EyeDark", (0.06, 0.05, 0.05), 0.25),
+        "rosy": mat("RosyCheek", (0.88, 0.48, 0.42), 0.75),
     }
 
 
@@ -102,6 +104,10 @@ class PartGroup:
 
     def build(self):
         for key, bm in self.bms.items():
+            # Flip authored front (+Y) to Blender -Y -> Babylon +Z (forward!) while keeping ShoulderL/R X-axis exact
+            for v in bm.verts:
+                v.co.y = -v.co.y
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
             mesh = bpy.data.meshes.new(f"{self.prefix}_{key}")
             bm.to_mesh(mesh)
             bm.free()
@@ -165,8 +171,14 @@ def build_unit(kind: str, filename: str):
     # ── Head & Iconic Roman Headgear ──────────────────────────────────
     g_head = PartGroup("Head", head, pal)
     g_head.sphere("skin", (0, 0, 0.12), 0.155, scale=(0.95, 1.0, 1.05))
-    # Friendly nose & hair tuft
-    g_head.sphere("skin", (0, 0.145, 0.11), 0.032)
+    # Expressive Settlers face: nose, eyes, brows, rosy cheeks & mustache
+    g_head.sphere("skin", (0, 0.148, 0.11), 0.032)
+    for sx in (-0.052, 0.052):
+        g_head.sphere("eye_dark", (sx, 0.138, 0.148), 0.019, subdiv=1)
+        g_head.box("hair", (sx, 0.142, 0.178), (0.044, 0.018, 0.014))
+        g_head.sphere("rosy", (sx * 1.48, 0.124, 0.095), 0.024, scale=(1.1, 0.55, 0.8), subdiv=1)
+    if kind in ("pioneer", "swordsman"):
+        g_head.sphere("hair", (0, 0.140, 0.072), 0.042, scale=(1.65, 0.60, 0.48), subdiv=1)
     g_head.sphere("hair", (0, -0.03, 0.16), 0.145, scale=(1.0, 0.95, 0.85))
     if kind == "settler":
         # Warm woven Roman worker cap
@@ -178,10 +190,10 @@ def build_unit(kind: str, filename: str):
         g_head.cyl("crimson", (0, 0, 0.225), 0.158, 0.158, 0.028, segs=12)
     elif kind == "swordsman":
         # Imperial Roman Galea helmet + golden cheek guards + crimson horsehair crest!
-        g_head.sphere("steel", (0, 0, 0.16), 0.168, scale=(1.0, 1.02, 0.95))
-        g_head.cyl("gold", (0, 0.02, 0.19), 0.176, 0.176, 0.025, segs=14)
-        g_head.box("crimson", (0, -0.01, 0.34), (0.055, 0.28, 0.12))
-        g_head.box("gold", (0, -0.01, 0.29), (0.04, 0.18, 0.04))
+        g_head.sphere("steel", (0, -0.01, 0.205), 0.165, scale=(1.02, 1.04, 0.82))
+        g_head.cyl("gold", (0, 0.01, 0.195), 0.174, 0.174, 0.024, segs=14)
+        g_head.box("crimson", (0, -0.01, 0.365), (0.055, 0.28, 0.12))
+        g_head.box("gold", (0, -0.01, 0.315), (0.04, 0.18, 0.04))
     elif kind == "bowman":
         # Pointed Roman auxiliary hood
         g_head.sphere("crimson", (0, -0.03, 0.16), 0.172, scale=(1.02, 1.06, 1.02))

@@ -352,7 +352,10 @@ class FactionKit:
     def export(self, filename: str):
         out_dir = os.path.join(MODELS_DIR, self.nation, "buildings")
         os.makedirs(out_dir, exist_ok=True)
+        # Rotate 180 deg around Z so authored front (+Y) becomes Blender -Y -> Babylon +Z (facing RTS camera)
+        rot180 = Matrix.Rotation(math.pi, 4, "Z")
         for key, bm in self.bms.items():
+            bmesh.ops.transform(bm, matrix=rot180, verts=bm.verts)
             apply_box_uv(bm, 0.62 if key in ("roof", "thatch") else 0.55)
             mesh = bpy.data.meshes.new(f"{self.nation}_{key}")
             bm.to_mesh(mesh)
@@ -363,6 +366,12 @@ class FactionKit:
             obj = bpy.data.objects.new(f"{self.nation}_{key}", mesh)
             obj.data.materials.append(self.mat_map[key])
             bpy.context.collection.objects.link(obj)
+
+        for obj in bpy.data.objects:
+            if obj.type == "EMPTY":
+                obj.location.x = -obj.location.x
+                obj.location.y = -obj.location.y
+
         out_path = os.path.join(out_dir, filename)
         bpy.ops.export_scene.gltf(
             filepath=out_path,

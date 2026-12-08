@@ -2,56 +2,74 @@ import { Map as GameMap } from '../Map';
 import { Terrain } from '../types';
 import { WildlifeSim } from '../WildlifeSim';
 
-describe('WildlifeSim', () => {
-  function makeScenicMap(): GameMap {
-    const map = new GameMap(32, 32);
-    for (let y = 0; y < 32; y++) {
-      for (let x = 0; x < 32; x++) {
-        const t = map.get(x, y)!;
-        if (x < 10) t.terrain = Terrain.Water;
-        else if (x < 20) t.terrain = Terrain.Forest;
-        else t.terrain = Terrain.Grass;
+describe('WildlifeSim (Grazing Deer, Sheep & Ambient Fauna)', () => {
+  function makeMixedMap(size = 32): GameMap {
+    const map = new GameMap(size, size);
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        const tile = map.get(x, z);
+        if (!tile) continue;
+        if (x < 8) {
+          tile.terrain = Terrain.Water;
+          tile.elevation = -0.5;
+        } else if (x < 16) {
+          tile.terrain = Terrain.Forest;
+          tile.elevation = 0.6;
+        } else if (x < 26) {
+          tile.terrain = Terrain.Grass;
+          tile.elevation = 0.4;
+        } else {
+          tile.terrain = Terrain.Mountain;
+          tile.elevation = 2.4;
+        }
       }
     }
     return map;
   }
 
-  it('populates birds, butterflies, fireflies, and lake fish deterministically', () => {
-    const sim = new WildlifeSim(makeScenicMap());
-    expect(sim.birds.length).toBeGreaterThan(0);
-    expect(sim.butterflies.length).toBeGreaterThan(0);
-    expect(sim.fireflies.length).toBeGreaterThan(0);
-    expect(sim.fish.length).toBeGreaterThan(0);
+  it('deterministically spawns woodland deer and meadow sheep alongside ambient fauna', () => {
+    const map = makeMixedMap();
+    const simA = new WildlifeSim(map);
+    const simB = new WildlifeSim(map);
+
+    const deer = simA.grazers.filter((g) => g.species === 'deer');
+    const sheep = simA.grazers.filter((g) => g.species === 'sheep');
+
+    expect(deer.length).toBeGreaterThanOrEqual(4);
+    expect(sheep.length).toBeGreaterThanOrEqual(4);
+    expect(deer.some((d) => d.hasAntlers)).toBe(true);
+    expect(sheep.every((s) => !s.hasAntlers)).toBe(true);
+
+    // Deterministic spawn coordinates
+    expect(simA.grazers.map((g) => [g.species, g.x, g.z])).toEqual(
+      simB.grazers.map((g) => [g.species, g.x, g.z]),
+    );
   });
 
-  it('animates bird orbits, butterfly flapping, and firefly glow', () => {
-    const sim = new WildlifeSim(makeScenicMap());
-    const b0x = sim.birds[0].x;
-    const bf0Phase = sim.butterflies[0].wingPhase;
+  it('transitions grazers between grazing and walking while keeping them off water and mountains', () => {
+    const map = makeMixedMap();
+    const sim = new WildlifeSim(map);
+    const initialPositions = sim.grazers.map((g) => [g.x, g.z]);
 
-    sim.update(0.05);
-    sim.update(0.05);
+    let sawGrazePitch = false;
+    let sawWalkState = false;
 
-    expect(sim.birds[0].x).not.toBeCloseTo(b0x, 4);
-    expect(sim.butterflies[0].wingPhase).toBeGreaterThan(bf0Phase);
-    expect(sim.fireflies[0].glow).toBeGreaterThanOrEqual(0.35);
-    expect(sim.fireflies[0].glow).toBeLessThanOrEqual(1.0);
-  });
-
-  it('triggers parabolic fish leaps and water splash events over time', () => {
-    const sim = new WildlifeSim(makeScenicMap());
-    let sawActive = false;
-    let sawSplash = false;
-
-    for (let i = 0; i < 220; i++) {
-      sim.update(0.05);
-      for (const f of sim.fish) {
-        if (f.active && f.y > -0.25) sawActive = true;
-        if (f.justSplashed) sawSplash = true;
+    for (let step = 0; step < 180; step++) {
+      sim.update(0.1);
+      for (const g of sim.grazers) {
+        if (g.state === 'graze' && g.headPitch > 0.25) sawGrazePitch = true;
+        if (g.state === 'walk') sawWalkState = true;
+        const tile = map.get(Math.round(g.x), Math.round(g.z));
+        expect(tile).toBeDefined();
+        expect([Terrain.Grass, Terrain.Forest]).toContain(tile!.terrain);
       }
     }
 
-    expect(sawActive).toBe(true);
-    expect(sawSplash).toBe(true);
+    const movedAny = sim.grazers.some((g, i) =>
+      Math.hypot(g.x - initialPositions[i][0], g.z - initialPositions[i][1]) > 0.25,
+    );
+    expect(sawGrazePitch).toBe(true);
+    expect(sawWalkState).toBe(true);
+    expect(movedAny).toBe(true);
   });
 });

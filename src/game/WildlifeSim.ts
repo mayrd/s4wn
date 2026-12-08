@@ -65,6 +65,27 @@ export interface FishEntity {
   justSplashed: boolean;
 }
 
+export type GrazingSpecies = 'deer' | 'sheep';
+
+export interface GrazingAnimalEntity {
+  species: GrazingSpecies;
+  x: number;
+  y: number;
+  z: number;
+  homeX: number;
+  homeZ: number;
+  targetX: number;
+  targetZ: number;
+  yaw: number;
+  speed: number;
+  state: 'graze' | 'walk';
+  stateTimer: number;
+  headPitch: number;
+  legPhase: number;
+  hasAntlers: boolean;
+  seed: number;
+}
+
 function detHash(a: number, b: number): number {
   const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return n - Math.floor(n);
@@ -75,11 +96,22 @@ export class WildlifeSim {
   readonly butterflies: ButterflyEntity[] = [];
   readonly fireflies: FireflyEntity[] = [];
   readonly fish: FishEntity[] = [];
+  readonly grazers: GrazingAnimalEntity[] = [];
 
   private elapsed = 0;
 
   constructor(private map: GameMap) {
     this.populate();
+  }
+
+  private isGrazeable(tx: number, tz: number): boolean {
+    const ix = Math.round(tx);
+    const iz = Math.round(tz);
+    if (ix < 2 || iz < 2 || ix >= this.map.width - 2 || iz >= this.map.height - 2) {
+      return false;
+    }
+    const t = this.map.get(ix, iz)?.terrain;
+    return t === Terrain.Grass || t === Terrain.Forest;
   }
 
   private populate(): void {
@@ -98,7 +130,7 @@ export class WildlifeSim {
       }
     }
 
-    // 1. Flocking birds (10 birds across 3 circling flocks)
+    // 1. Flocking birds (9 birds across 3 circling flocks)
     const flockCount = 3;
     const birdsPerFlock = 3;
     for (let f = 0; f < flockCount; f++) {
@@ -191,6 +223,74 @@ export class WildlifeSim {
         justSplashed: false,
       });
     }
+
+    // 5. Grazing Woodland Deer (up to 6 near forest edges & clearings)
+    const deerPool = forestTiles.length > 0 ? forestTiles : grassTiles;
+    const deerCount = Math.min(6, deerPool.length);
+    for (let i = 0; i < deerCount; i++) {
+      const idx = Math.floor(detHash(i, 51) * deerPool.length);
+      const [dx, dz] = deerPool[idx];
+      const ox = (detHash(i, 52) - 0.5) * 0.9;
+      const oz = (detHash(i, 53) - 0.5) * 0.9;
+      const x = dx + ox;
+      const z = dz + oz;
+      const y = this.map.getHeightAt(x, z);
+      this.grazers.push({
+        species: 'deer',
+        x,
+        y,
+        z,
+        homeX: dx,
+        homeZ: dz,
+        targetX: x,
+        targetZ: z,
+        yaw: detHash(i, 54) * Math.PI * 2,
+        speed: 0.85 + detHash(i, 55) * 0.25,
+        state: i % 2 === 0 ? 'graze' : 'walk',
+        stateTimer: 1.4 + detHash(i, 56) * 3.8,
+        headPitch: i % 2 === 0 ? 0.45 : 0.0,
+        legPhase: detHash(i, 57) * 6.28,
+        hasAntlers: i % 2 === 0,
+        seed: i * 17.3 + 1.1,
+      });
+    }
+
+    // 6. Meadow Sheep (up to 8 in cozy small flocks on open grass)
+    const sheepFlocks = Math.min(3, grassTiles.length);
+    let sheepSpawned = 0;
+    for (let f = 0; f < sheepFlocks && sheepSpawned < 8; f++) {
+      const idx = Math.floor(detHash(f, 61) * grassTiles.length);
+      const [fx, fz] = grassTiles[idx];
+      const countInFlock = f === 0 ? 3 : 2 + (f % 2);
+      for (let s = 0; s < countInFlock && sheepSpawned < 8; s++) {
+        const ang = detHash(f * 5 + s, 62) * Math.PI * 2;
+        const rad = 0.7 + detHash(f * 5 + s, 63) * 1.4;
+        const candX = fx + Math.cos(ang) * rad;
+        const candZ = fz + Math.sin(ang) * rad;
+        const x = this.isGrazeable(candX, candZ) ? candX : fx;
+        const z = this.isGrazeable(candX, candZ) ? candZ : fz;
+        const y = this.map.getHeightAt(x, z);
+        this.grazers.push({
+          species: 'sheep',
+          x,
+          y,
+          z,
+          homeX: fx,
+          homeZ: fz,
+          targetX: x,
+          targetZ: z,
+          yaw: detHash(sheepSpawned, 64) * Math.PI * 2,
+          speed: 0.55 + detHash(sheepSpawned, 65) * 0.18,
+          state: 'graze',
+          stateTimer: 1.8 + detHash(sheepSpawned, 66) * 4.5,
+          headPitch: 0.5,
+          legPhase: detHash(sheepSpawned, 67) * 6.28,
+          hasAntlers: false,
+          seed: sheepSpawned * 23.7 + 4.2,
+        });
+        sheepSpawned++;
+      }
+    }
   }
 
   update(dt: number): void {
@@ -248,6 +348,61 @@ export class WildlifeSim {
         }
         f.active = false;
         f.y = -0.6;
+      }
+    }
+
+    for (let i = 0; i < this.grazers.length; i++) {
+      const g = this.grazers[i];
+      g.stateTimer -= safeDt;
+      if (g.state === 'graze') {
+        const targetPitch = (g.species === 'sheep' ? 0.54 : 0.44)
+          + Math.sin(this.elapsed * 3.2 + g.seed) * 0.14;
+        g.headPitch += (targetPitch - g.headPitch) * Math.min(1, safeDt * 5.0);
+        if (g.stateTimer <= 0) {
+          // Pick a nearby grazeable spot within 3.2 tiles of home
+          let chosenX = g.homeX;
+          let chosenZ = g.homeZ;
+          const stepHash = Math.floor(this.elapsed * 10) + i * 31;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const ang = detHash(stepHash + attempt * 7, g.seed) * Math.PI * 2;
+            const dist = 1.0 + detHash(stepHash + attempt * 13, g.seed + 3.1) * 2.2;
+            const cx = g.homeX + Math.cos(ang) * dist;
+            const cz = g.homeZ + Math.sin(ang) * dist;
+            if (this.isGrazeable(cx, cz)) {
+              chosenX = cx;
+              chosenZ = cz;
+              break;
+            }
+          }
+          g.targetX = chosenX;
+          g.targetZ = chosenZ;
+          g.state = 'walk';
+          g.stateTimer = 4.5 + detHash(stepHash, g.seed + 9.2) * 3.5;
+        }
+      } else {
+        const dx = g.targetX - g.x;
+        const dz = g.targetZ - g.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.18 || g.stateTimer <= 0) {
+          g.state = 'graze';
+          g.stateTimer = 3.2 + detHash(Math.floor(this.elapsed * 7) + i, g.seed) * 4.0;
+        } else {
+          const step = Math.min(dist, g.speed * safeDt);
+          const nx = g.x + (dx / dist) * step;
+          const nz = g.z + (dz / dist) * step;
+          if (this.isGrazeable(nx, nz)) {
+            g.x = nx;
+            g.z = nz;
+            g.y = this.map.getHeightAt(g.x, g.z);
+            g.yaw = Math.atan2(dx, dz);
+            g.legPhase += safeDt * (g.species === 'deer' ? 8.2 : 6.4);
+            const walkHead = Math.sin(g.legPhase * 0.5) * 0.08;
+            g.headPitch += (walkHead - g.headPitch) * Math.min(1, safeDt * 6.0);
+          } else {
+            g.state = 'graze';
+            g.stateTimer = 2.8;
+          }
+        }
       }
     }
   }

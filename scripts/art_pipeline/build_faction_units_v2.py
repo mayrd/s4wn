@@ -80,11 +80,11 @@ def make_palette(theme: str):
         "specialist": (0.76, 0.68, 0.54),
     }[theme]
     metal_col = {
-        "vikings": (0.60, 0.64, 0.70),
-        "mayans": (0.86, 0.66, 0.16),
-        "trojans": (0.76, 0.54, 0.22),
-        "dark": (0.24, 0.20, 0.32),
-        "specialist": (0.58, 0.60, 0.64),
+        "vikings": (0.72, 0.76, 0.82),
+        "mayans": (0.90, 0.72, 0.24),
+        "trojans": (0.84, 0.64, 0.30),
+        "dark": (0.34, 0.28, 0.44),
+        "specialist": (0.72, 0.74, 0.78),
     }[theme]
 
     return {
@@ -92,8 +92,8 @@ def make_palette(theme: str):
         "hair": make_mat("Hair", hair_col, 0.85),
         "primary": make_mat("Primary", primary_col, 0.72),
         "tunic": make_mat("Tunic", tunic_col, 0.82),
-        "metal": make_mat("Metal", metal_col, 0.28, metallic=0.86),
-        "gold": make_mat("Gold", (0.86, 0.66, 0.18), 0.26, metallic=0.86),
+        "metal": make_mat("Metal", metal_col, 0.34, metallic=0.48),
+        "gold": make_mat("Gold", (0.90, 0.72, 0.26), 0.32, metallic=0.52),
         "leather": make_mat("Leather", (0.32, 0.20, 0.11), 0.76),
         "dark_leather": make_mat("DarkLeather", (0.16, 0.11, 0.08), 0.78),
         "fur": make_mat("Fur", (0.52, 0.42, 0.32), 0.92),
@@ -106,6 +106,8 @@ def make_palette(theme: str):
         "glow": make_mat("Glow", (0.72, 0.24, 1.0) if is_dark else (1.0, 0.82, 0.26),
                          0.25, emission=(0.74, 0.22, 1.0) if is_dark else (1.0, 0.78, 0.20)),
         "horn": make_mat("Horn", (0.88, 0.84, 0.72), 0.62),
+        "eye_dark": make_mat("EyeDark", (0.06, 0.05, 0.05), 0.25),
+        "rosy": make_mat("RosyCheek", (0.88, 0.48, 0.42), 0.75),
     }
 
 
@@ -146,6 +148,10 @@ class PartGroup:
 
     def build(self):
         for key, bm in self.bms.items():
+            # Flip authored front (+Y) to Blender -Y -> Babylon +Z (forward!) while preserving ShoulderL/R X-axis
+            for v in bm.verts:
+                v.co.y = -v.co.y
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
             mesh = bpy.data.meshes.new(f"{self.prefix}_{key}")
             bm.to_mesh(mesh)
             bm.free()
@@ -223,10 +229,23 @@ def build_faction_unit(nation: str, kind: str):
     # Head & Faction Headgear
     gh = PartGroup("Head", head, pal)
     gh.sphere("skin", (0, 0, 0.12), 0.155, scale=(0.95, 1.0, 1.05))
-    gh.sphere("skin", (0, 0.145, 0.11), 0.032)
+    gh.sphere("skin", (0, 0.148, 0.11), 0.032)
+    if nation == "dark":
+        if kind != "swordsman":
+            for sx in (-0.052, 0.052):
+                gh.sphere("glow", (sx, 0.138, 0.148), 0.020, subdiv=1)
+                gh.box("hair", (sx, 0.142, 0.178), (0.046, 0.018, 0.015))
+    else:
+        for sx in (-0.052, 0.052):
+            gh.sphere("eye_dark", (sx, 0.138, 0.148), 0.019, subdiv=1)
+            gh.box("hair", (sx, 0.142, 0.178), (0.044, 0.018, 0.014))
+            gh.sphere("rosy", (sx * 1.48, 0.124, 0.095), 0.024, scale=(1.1, 0.55, 0.8), subdiv=1)
+        if kind in ("pioneer", "swordsman") and nation != "vikings":
+            gh.sphere("hair", (0, 0.140, 0.072), 0.042, scale=(1.65, 0.60, 0.48), subdiv=1)
     gh.sphere("hair", (0, -0.03, 0.16), 0.145, scale=(1.0, 0.95, 0.85))
     if nation == "vikings" and kind in ("swordsman", "pioneer"):
-        # Braided Nordic beard!
+        # Braided Nordic beard & bushy mustache!
+        gh.sphere("hair", (0, 0.142, 0.072), 0.048, scale=(1.75, 0.65, 0.52), subdiv=1)
         gh.cyl("hair", (0, 0.11, 0.01), 0.09, 0.04, 0.14, segs=8)
 
     if kind == "settler":
@@ -239,9 +258,9 @@ def build_faction_unit(nation: str, kind: str):
     elif kind == "swordsman":
         if nation == "vikings":
             # Viking Iron Horned Helmet!
-            gh.sphere("metal", (0, 0, 0.16), 0.168, scale=(1.0, 1.02, 0.96))
+            gh.sphere("metal", (0, -0.01, 0.205), 0.166, scale=(1.02, 1.04, 0.82))
             for sx in (-1, 1):
-                gh.cyl("horn", (sx * 0.20, 0.0, 0.27), 0.042, 0.012, 0.22, segs=7, rot=(0, sx * 0.62, 0))
+                gh.cyl("horn", (sx * 0.20, 0.0, 0.29), 0.042, 0.012, 0.22, segs=7, rot=(0, sx * 0.62, 0))
         elif nation == "mayans":
             # Mayan Plumed Feathered Jaguar Headdress!
             gh.cyl("gold", (0, 0, 0.22), 0.175, 0.165, 0.08, segs=12)
@@ -252,15 +271,15 @@ def build_faction_unit(nation: str, kind: str):
                        (0.05, 0.03, 0.24), rot=(0, ang, 0))
         elif nation == "trojans":
             # Corinthian Bronze Helmet with Transverse Aegean Plume!
-            gh.sphere("metal", (0, 0, 0.16), 0.170, scale=(1.0, 1.02, 0.98))
-            gh.box("primary", (0, -0.01, 0.35), (0.06, 0.30, 0.13))
-            gh.box("gold", (0, -0.01, 0.29), (0.04, 0.20, 0.04))
+            gh.sphere("metal", (0, -0.01, 0.205), 0.168, scale=(1.02, 1.04, 0.84))
+            gh.box("primary", (0, -0.01, 0.37), (0.06, 0.30, 0.13))
+            gh.box("gold", (0, -0.01, 0.31), (0.04, 0.20, 0.04))
         else:
             # Dark Tribe Horned Obsidian Shadow-Helm + Glowing Eyes!
-            gh.sphere("metal", (0, 0, 0.16), 0.172, scale=(1.0, 1.04, 0.98))
+            gh.sphere("metal", (0, -0.01, 0.19), 0.172, scale=(1.02, 1.04, 0.88))
             for sx in (-1, 1):
-                gh.cyl("metal", (sx * 0.17, 0.0, 0.32), 0.04, 0.008, 0.24, segs=6, rot=(0, sx * 0.38, 0))
-            gh.box("glow", (0, 0.155, 0.14), (0.14, 0.03, 0.035))
+                gh.cyl("metal", (sx * 0.17, 0.0, 0.33), 0.04, 0.008, 0.24, segs=6, rot=(0, sx * 0.38, 0))
+            gh.box("glow", (0, 0.155, 0.145), (0.14, 0.03, 0.035))
     elif kind == "bowman":
         gh.sphere("primary", (0, -0.03, 0.16), 0.172, scale=(1.02, 1.06, 1.02))
         gh.cyl("primary", (0, -0.14, 0.20), 0.10, 0.02, 0.16, segs=8, rot=(-0.65, 0, 0))
@@ -362,7 +381,17 @@ def build_specialist(spec: str):
 
     gh = PartGroup("Head", head, pal)
     gh.sphere("skin", (0, 0, 0.12), 0.155, scale=(0.95, 1.0, 1.05))
-    gh.sphere("skin", (0, 0.145, 0.11), 0.032)
+    gh.sphere("skin", (0, 0.148, 0.11), 0.032)
+    for sx in (-0.052, 0.052):
+        gh.sphere("eye_dark", (sx, 0.138, 0.148), 0.019, subdiv=1)
+        gh.box("hair", (sx, 0.142, 0.178), (0.044, 0.018, 0.014))
+        if spec != "thief":
+            gh.sphere("rosy", (sx * 1.48, 0.124, 0.095), 0.024, scale=(1.1, 0.55, 0.8), subdiv=1)
+    if spec == "geologist":
+        gh.sphere("hair", (0, 0.140, 0.072), 0.044, scale=(1.70, 0.60, 0.50), subdiv=1)
+    elif spec == "thief":
+        # Lower stealth bandana mask covering nose/mouth
+        gh.box("stealth", (0, 0.135, 0.078), (0.16, 0.055, 0.068))
     gh.sphere("hair", (0, -0.03, 0.16), 0.145, scale=(1.0, 0.95, 0.85))
     if spec == "geologist":
         # Miner's domed helmet with glowing brass headlamp!
