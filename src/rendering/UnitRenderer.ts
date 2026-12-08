@@ -356,17 +356,67 @@ export class UnitRenderer {
         setNodeEuler(j.armR, swing * 0.58, 0, -0.08);
       }
     } else if (clip === 'work') {
-      // Enthusiastic hammering / chopping / digging motion
-      const t = timeSec * 8.5 + unitId * 1.3;
-      const chop = Math.sin(t);
-      j.pelvis!.position.y = j.pelvisBaseY - Math.max(0, chop) * 0.05;
-      setNodeEuler(j.pelvis, 0, 0, 0);
-      setNodeEuler(j.torso, 0.18 + chop * 0.28, -0.12, 0);
-      setNodeEuler(j.head, chop * 0.14, 0, 0);
-      setNodeEuler(j.armR, -1.35 + chop * 0.95, 0, -0.15);
-      setNodeEuler(j.armL, -0.75 + chop * 0.45, 0.18, 0.15);
-      setNodeEuler(j.hipL, 0.14, 0, 0);
-      setNodeEuler(j.hipR, -0.14, 0, 0);
+      const tool = entry.activeTool;
+      if (tool === 'axe' || tool === 'pickaxe') {
+        // Enthusiastic two-handed overhead lumberjack / miner chop with snappy impact
+        const t = timeSec * 7.8 + unitId * 1.3;
+        const swing = Math.sin(t) + 0.32 * Math.sin(t * 2.0);
+        j.pelvis!.position.y = j.pelvisBaseY - Math.max(0, swing) * 0.065;
+        setNodeEuler(j.pelvis, 0, swing * 0.14, 0);
+        setNodeEuler(j.torso, 0.22 + swing * 0.34, -0.18 + swing * 0.18, 0);
+        setNodeEuler(j.head, swing * 0.14, 0.10, 0);
+        setNodeEuler(j.armR, -1.55 + swing * 1.08, -0.14, -0.12);
+        setNodeEuler(j.armL, -1.35 + swing * 0.92, 0.24, 0.14);
+        setNodeEuler(j.hipL, 0.20, 0, 0);
+        setNodeEuler(j.hipR, -0.20, 0, 0);
+      } else if (tool === 'hammer') {
+        // Crisp rhythmic blacksmith / builder anvil hammering
+        const t = timeSec * 11.2 + unitId * 1.7;
+        const strike = Math.sin(t) + 0.4 * Math.sin(t * 2.0);
+        j.pelvis!.position.y = j.pelvisBaseY - Math.max(0, strike) * 0.035;
+        setNodeEuler(j.pelvis, 0, 0, 0);
+        setNodeEuler(j.torso, 0.16 + strike * 0.16, -0.16, 0);
+        setNodeEuler(j.head, 0.12 + strike * 0.08, 0, 0);
+        setNodeEuler(j.armR, -1.30 + strike * 0.88, -0.08, -0.10);
+        setNodeEuler(j.armL, -0.88, 0.28, 0.12);
+        setNodeEuler(j.hipL, 0.12, 0, 0);
+        setNodeEuler(j.hipR, -0.12, 0, 0);
+      } else if (tool === 'scythe') {
+        // Sweeping harvest / sapling-planting motion with gentle lean
+        const t = timeSec * 5.6 + unitId * 1.1;
+        const sweep = Math.sin(t);
+        j.pelvis!.position.y = j.pelvisBaseY - 0.06 - Math.abs(sweep) * 0.04;
+        setNodeEuler(j.pelvis, 0, sweep * 0.24, 0);
+        setNodeEuler(j.torso, 0.34 + Math.abs(sweep) * 0.14, sweep * 0.36, 0);
+        setNodeEuler(j.head, -0.12, -sweep * 0.18, 0);
+        setNodeEuler(j.armR, -1.05 + sweep * 0.38, -0.22, -0.16);
+        setNodeEuler(j.armL, -1.00 - sweep * 0.34, 0.22, 0.16);
+        setNodeEuler(j.hipL, 0.18, 0, 0);
+        setNodeEuler(j.hipR, -0.16, 0, 0);
+      } else if (tool === 'rod') {
+        // Patient shoreline angler pose with gentle rod tug
+        const tug = Math.sin(timeSec * 2.8 + unitId * 1.9);
+        j.pelvis!.position.y = j.pelvisBaseY;
+        setNodeEuler(j.pelvis, 0, 0, 0);
+        setNodeEuler(j.torso, 0.08 + tug * 0.04, 0, 0);
+        setNodeEuler(j.head, 0.08, tug * 0.08, 0);
+        setNodeEuler(j.armR, -0.95 + tug * 0.16, -0.10, -0.08);
+        setNodeEuler(j.armL, -0.85 + tug * 0.10, 0.18, 0.08);
+        setNodeEuler(j.hipL, 0.08, 0, 0);
+        setNodeEuler(j.hipR, -0.08, 0, 0);
+      } else {
+        // Lively two-handed workshop push-pull crafting cadence (sawing, kneading, smelting)
+        const t = timeSec * 9.2 + unitId * 1.3;
+        const push = Math.sin(t);
+        j.pelvis!.position.y = j.pelvisBaseY - Math.max(0, push) * 0.045;
+        setNodeEuler(j.pelvis, 0, push * 0.10, 0);
+        setNodeEuler(j.torso, 0.20 + push * 0.22, -0.08 + push * 0.12, 0);
+        setNodeEuler(j.head, push * 0.10, 0, 0);
+        setNodeEuler(j.armR, -1.15 + push * 0.58, -0.12, -0.12);
+        setNodeEuler(j.armL, -1.05 - push * 0.42, 0.18, 0.12);
+        setNodeEuler(j.hipL, 0.14, 0, 0);
+        setNodeEuler(j.hipR, -0.14, 0, 0);
+      }
     } else if (clip === 'attack') {
       // Dynamic sword slash / bow lunge
       const t = timeSec * 12.5 + unitId;
@@ -380,13 +430,16 @@ export class UnitRenderer {
       setNodeEuler(j.hipL, 0.28, 0, 0);
       setNodeEuler(j.hipR, -0.28, 0, 0);
     } else {
-      // Playful idle breathing & curious look-around
+      // Lively Wuselfaktor idle: breathing, curious look-around & occasional brow-wipe
       const breath = Math.sin(timeSec * 2.6 + unitId * 0.9);
-      const look = Math.sin(timeSec * 0.9 + unitId * 2.3);
-      j.pelvis!.position.y = j.pelvisBaseY + breath * 0.014;
-      setNodeEuler(j.pelvis, 0, 0, 0);
-      setNodeEuler(j.torso, breath * 0.03, 0, 0);
-      setNodeEuler(j.head, breath * 0.03, look * 0.26, 0);
+      const look = Math.sin(timeSec * 0.85 + unitId * 2.3);
+      const shift = Math.sin(timeSec * 0.45 + unitId * 3.1);
+      const wipeCycle = (timeSec + unitId * 2.7) % 11.0;
+      const wipe = !isCarrying && wipeCycle < 1.1 ? Math.sin((wipeCycle / 1.1) * Math.PI) : 0;
+      j.pelvis!.position.y = j.pelvisBaseY + breath * 0.015;
+      setNodeEuler(j.pelvis, 0, shift * 0.06, shift * 0.025);
+      setNodeEuler(j.torso, breath * 0.035, -shift * 0.05, 0);
+      setNodeEuler(j.head, breath * 0.03 - wipe * 0.12, look * 0.30, 0);
       setNodeEuler(j.hipL, 0, 0, 0);
       setNodeEuler(j.hipR, 0, 0, 0);
       if (isCarrying) {
@@ -394,7 +447,7 @@ export class UnitRenderer {
         setNodeEuler(j.armR, -1.22, -0.22, -0.15);
       } else {
         setNodeEuler(j.armL, breath * 0.05, 0, 0.08);
-        setNodeEuler(j.armR, -breath * 0.05, 0, -0.08);
+        setNodeEuler(j.armR, -breath * 0.05 - wipe * 1.65, -wipe * 0.35, -0.08 - wipe * 0.15);
       }
     }
   }
