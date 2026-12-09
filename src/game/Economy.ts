@@ -8,8 +8,6 @@
 import { BuildingType, ResourceType, RESOURCE_COUNT, ALL_RESOURCES, buildCost, buildingInputs, buildingOutputs, productionInterval, requiresSettler, buildTime, maxHp, maxSettlers, CostItem, garrisonCapacity, buildingCategory, BuildingCategory, ProdIO } from '../economy/types';
 import { Map as GameMap } from './Map';
 import { LogisticsManager } from './Logistics';
-import { TradeRouteManager } from './TradeRouteManager';
-import { MaritimeTradeManager } from './MaritimeTradeManager';
 
 export interface BuildingData {
   index: number;
@@ -86,8 +84,6 @@ export class Economy {
   constructionCompletions: number = 0;
   resourcePickups: number = 0;
   logistics: LogisticsManager;
-  tradeRoutes: TradeRouteManager;
-  maritimeTrade: MaritimeTradeManager;
 
   /** Global Combat Strength (Kampfkraft) modifier derived from gold bars + monuments */
   combatStrength: number = 0;
@@ -105,8 +101,6 @@ export class Economy {
     this.resources[ResourceType.Stone] = 10;
     this.resources[ResourceType.Tools] = 8;
     this.logistics = logistics || new LogisticsManager();
-    this.tradeRoutes = new TradeRouteManager();
-    this.maritimeTrade = new MaritimeTradeManager();
   }
 
   /** Active nation manifest for per-nation building overrides (null = use hardcoded defaults) */
@@ -147,46 +141,66 @@ export class Economy {
 
   // ── Resource Management ──────────────────────────────────────────
 
-  getResource(r: ResourceType): number {
-    return this.resources[r as number] || 0;
+  private playerStockpiles: Map<number, number[]> = new Map();
+
+  /** Return the mutable stockpile array for any player (ownerId 1 aliases `this.resources`). */
+  getStockpile(ownerId = 1): number[] {
+    if (ownerId === 1) return this.resources;
+    let arr = this.playerStockpiles.get(ownerId);
+    if (!arr) {
+      arr = new Array(RESOURCE_COUNT).fill(0);
+      arr[ResourceType.Planks] = 20;
+      arr[ResourceType.Stone] = 16;
+      arr[ResourceType.Tools] = 8;
+      arr[ResourceType.Wood] = 20;
+      arr[ResourceType.Bread] = 10;
+      this.playerStockpiles.set(ownerId, arr);
+    }
+    return arr;
   }
 
-  getResourceByDiscriminant(d: number): number {
-    return this.resources[d] || 0;
+  getResource(r: ResourceType, ownerId = 1): number {
+    return this.getStockpile(ownerId)[r as number] || 0;
   }
 
-  getResourceCounts(): number[] {
-    return [...this.resources];
+  getResourceByDiscriminant(d: number, ownerId = 1): number {
+    return this.getStockpile(ownerId)[d] || 0;
   }
 
-  addResource(r: ResourceType, amount: number): number {
+  getResourceCounts(ownerId = 1): number[] {
+    return [...this.getStockpile(ownerId)];
+  }
+
+  addResource(r: ResourceType, amount: number, ownerId = 1): number {
     const disc = r as number;
-    const current = this.resources[disc] || 0;
+    const stock = this.getStockpile(ownerId);
+    const current = stock[disc] || 0;
     const maxStorage = this.storageCapacity;
     const added = Math.min(amount, maxStorage - current);
-    this.resources[disc] = current + added;
+    stock[disc] = current + added;
     if (added > 0) this.resourcePickups++;
     return added;
   }
 
-  removeResource(r: ResourceType, amount: number): boolean {
+  removeResource(r: ResourceType, amount: number, ownerId = 1): boolean {
     const disc = r as number;
-    const current = this.resources[disc] || 0;
+    const stock = this.getStockpile(ownerId);
+    const current = stock[disc] || 0;
     if (current >= amount) {
-      this.resources[disc] = current - amount;
+      stock[disc] = current - amount;
       return true;
     }
     return false;
   }
 
-  canAfford(cost: CostItem[]): boolean {
-    return cost.every(c => this.getResource(c.resource) >= c.amount);
+  canAfford(cost: CostItem[], ownerId = 1): boolean {
+    return cost.every((c) => this.getResource(c.resource, ownerId) >= c.amount);
   }
 
-  spendResources(cost: CostItem[]): boolean {
-    if (!this.canAfford(cost)) return false;
+  spendResources(cost: CostItem[], ownerId = 1): boolean {
+    if (!this.canAfford(cost, ownerId)) return false;
     for (const c of cost) {
-      this.removeResource(c.resource, c.amount);
+      this.removeResource(c.resource, c.amount, ownerId);
     }
     return true;
   }
@@ -241,7 +255,7 @@ export class Economy {
 
   tryPlaceBuilding(kind: BuildingType, x: number, y: number, map: GameMap, ownerId: number): BuildingData | null {
     const cost = this.getBuildingCost(kind);
-    if (!this.canAfford(cost)) return null;
+    if (!this.canAfford(cost, ownerId)) return null;
 
     // Check if tile is buildable
     if (!map.isBuildable(x, y)) return null;
@@ -255,7 +269,7 @@ export class Economy {
       if (b.x === x && b.y === y) return null;
     }
 
-    this.spendResources(cost);
+    this.spendResources(cost, ownerId);
 
     const building: BuildingData = {
       index: this.nextBuildingIndex++,
@@ -770,36 +784,6 @@ export class Economy {
     this.registerStorageYards();
     this.registerStorageYardDemands();
 
-    // Process land trade routes for Marketplace buildings
-    const tradeResult = this.tradeRoutes.tickMarketplaces(
-      this.buildings, this.resources, speedMult
-    );
-
-    // Apply resource removals from land trade exports
-    for (const r of tradeResult.resourcesToRemove) {
-      this.removeResource(r.type, r.amount);
-    }
-
-    // Add gold from completed land trade missions
-    if (tradeResult.goldToAdd > 0) {
-      this.addResource(ResourceType.Gold, tradeResult.goldToAdd);
-    }
-
-    // Process maritime trade routes for LandingDock buildings
-    const maritimeResult = this.maritimeTrade.tickLandingDocks(
-      this.buildings, this.resources, speedMult
-    );
-
-    // Apply resource removals from maritime trade exports
-    for (const r of maritimeResult.resourcesToRemove) {
-      this.removeResource(r.type, r.amount);
-    }
-
-    // Add gold from completed maritime trade missions
-    if (maritimeResult.goldToAdd > 0) {
-      this.addResource(ResourceType.Gold, maritimeResult.goldToAdd);
-    }
-
     // Recalculate combat strength each tick
     this.recalculateCombatStrength();
   }
@@ -940,22 +924,23 @@ export class Economy {
       nextBuildingIndex: this.nextBuildingIndex,
       storageCapacity: this.storageCapacity,
       combatStrength: this.combatStrength,
-      tradeRoutes: this.tradeRoutes.toJSON(),
-      maritimeTrade: this.maritimeTrade.toJSON(),
+      playerStockpiles: Object.fromEntries(this.playerStockpiles.entries()),
     };
   }
 
   restoreFromJSON(data: any): void {
     this.resources = [...data.resources];
+    this.playerStockpiles.clear();
+    if (data.playerStockpiles && typeof data.playerStockpiles === 'object') {
+      for (const [k, v] of Object.entries(data.playerStockpiles)) {
+        if (Array.isArray(v)) {
+          this.playerStockpiles.set(Number(k), [...v]);
+        }
+      }
+    }
     this.nextBuildingIndex = data.nextBuildingIndex;
     this.storageCapacity = data.storageCapacity;
     this.combatStrength = data.combatStrength ?? 0;
-    if (data.tradeRoutes) {
-      this.tradeRoutes.restoreFromJSON(data.tradeRoutes);
-    }
-    if (data.maritimeTrade) {
-      this.maritimeTrade.restoreFromJSON(data.maritimeTrade);
-    }
     this.buildings = (data.buildings || []).map((b: any) => ({
       index: b.index,
       kind: b.kind,

@@ -1,0 +1,264 @@
+/**
+ * S4WN v3 — Couch Match Setup (2–4 Players + AI Bots + Teams)
+ *
+ * Pure, deterministic match factory supporting:
+ * - Solo vs 1–3 AI opponents
+ * - 2–4 Human Couch Co-op vs AI
+ * - 2v2 Teams or 4-Player Free-For-All
+ */
+
+import { Map as GameMap } from './Map';
+import { GameLoop } from './GameLoop';
+import { BuildingData, Economy } from './Economy';
+import { BuildingType, RESOURCE_COUNT, ResourceType, maxHp, maxSettlers } from '../economy/types';
+import { Terrain, UnitKind, UnitStance } from './types';
+import { DifficultyLevel, EnemyAI } from './EnemyAI';
+import { applySeededMapVariation } from './VictoryConditions';
+
+export type SeatPlayerId = 1 | 2 | 3 | 4;
+export type CouchNation = 'romans' | 'vikings' | 'mayans';
+
+export interface CouchSeatConfig {
+  playerId: SeatPlayerId;
+  kind: 'human' | 'ai';
+  nation: CouchNation;
+  team: number; // players sharing a team number are Co-op Allies with shared vision
+  difficulty?: DifficultyLevel;
+  label?: string;
+}
+
+export interface CouchMatchConfig {
+  width: number;
+  height: number;
+  seats: CouchSeatConfig[];
+  localPlayerId?: SeatPlayerId;
+  seed?: number;
+}
+
+function addBuilding(
+  eco: Economy,
+  kind: BuildingType,
+  x: number,
+  y: number,
+  ownerId: number,
+): BuildingData {
+  const hp = maxHp(kind);
+  const b: BuildingData = {
+    index: eco.nextBuildingIndex++,
+    kind,
+    x,
+    y,
+    hp,
+    maxHp: hp,
+    constructionProgress: 1.0,
+    isActive: true,
+    productionProgress: 0,
+    productionCounter: 0,
+    inputBuffer: new Array(RESOURCE_COUNT).fill(0),
+    outputBuffer: new Array(RESOURCE_COUNT).fill(0),
+    assignedSettlers: [],
+    maxSettlers: maxSettlers(kind),
+    destructionTimer: null,
+    destructionProgress: null,
+    ownerId,
+    garrisonUnitIds: [],
+  };
+  eco.buildings.push(b);
+  return b;
+}
+
+function paintDisc(
+  map: GameMap,
+  cx: number,
+  cy: number,
+  radius: number,
+  terrain: Terrain,
+  elevation: number,
+): void {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      const t = map.get(cx + dx, cy + dy);
+      if (!t) continue;
+      t.terrain = terrain;
+      t.elevation = elevation;
+    }
+  }
+}
+
+/** Compute balanced starting anchors around the map for up to 4 seats. */
+export function getSeatAnchors(width: number, height: number): Record<SeatPlayerId, { x: number; y: number }> {
+  return {
+    1: { x: Math.floor(width * 0.24), y: Math.floor(height * 0.24) },
+    2: { x: Math.floor(width * 0.76), y: Math.floor(height * 0.76) },
+    3: { x: Math.floor(width * 0.24), y: Math.floor(height * 0.76) },
+    4: { x: Math.floor(width * 0.76), y: Math.floor(height * 0.24) },
+  };
+}
+
+/** Build a balanced 2–4 player + AI couch match with guaranteed starting forests, mountains, and central water. */
+export function createCouchMatch(config: CouchMatchConfig): GameLoop {
+  const width = Math.max(48, config.width);
+  const height = Math.max(48, config.height);
+  const map = new GameMap(width, height, 'demo');
+
+  // Flatten base meadow first for crisp isometric readability
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const t = map.get(x, y);
+      if (t) {
+        t.terrain = Terrain.Grass;
+        t.elevation = 0;
+      }
+    }
+  }
+
+  // Central lake & scenic coastal ponds
+  const cx = Math.floor(width / 2);
+  const cy = Math.floor(height / 2);
+  paintDisc(map, cx, cy, Math.max(3, Math.floor(width * 0.06)), Terrain.Water, -1);
+  paintDisc(map, cx, cy, Math.max(1, Math.floor(width * 0.03)), Terrain.DeepWater, -2);
+
+  // Mid-map resource mountains & groves
+  paintDisc(map, cx - Math.floor(width * 0.14), cy, 4, Terrain.Mountain, 3);
+  paintDisc(map, cx + Math.floor(width * 0.14), cy, 4, Terrain.Mountain, 3);
+  paintDisc(map, cx, cy - Math.floor(height * 0.16), 5, Terrain.Forest, 0);
+  paintDisc(map, cx, cy + Math.floor(height * 0.16), 5, Terrain.Forest, 0);
+
+  if (typeof config.seed === 'number' && Number.isFinite(config.seed)) {
+    applySeededMapVariation(map, config.seed);
+  }
+
+  const anchors = getSeatAnchors(width, height);
+  const activeSeats = config.seats.length > 0
+    ? config.seats
+    : [
+        { playerId: 1 as SeatPlayerId, kind: 'human' as const, nation: 'romans' as const, team: 1 },
+        { playerId: 2 as SeatPlayerId, kind: 'ai' as const, nation: 'vikings' as const, team: 2, difficulty: 'normal' as DifficultyLevel },
+      ];
+
+  // Carve balanced grass clearing + nearby forest & mountain ridge for EVERY active seat
+  for (const seat of activeSeats) {
+    const a = anchors[seat.playerId];
+    paintDisc(map, a.x, a.y, 7, Terrain.Grass, 0);
+
+    const fdx = a.x < cx ? -5 : 5;
+    const fdy = a.y < cy ? 5 : -5;
+    paintDisc(map, a.x + fdx, a.y + fdy, 4, Terrain.Forest, 0);
+
+    const mdx = a.x < cx ? 10 : -10;
+    const mdy = a.y < cy ? -3 : 3;
+    paintDisc(map, a.x + mdx, a.y + mdy, 3, Terrain.Mountain, 3);
+  }
+
+  const loop = new GameLoop(map);
+  const localId = config.localPlayerId ?? activeSeats.find((s) => s.kind === 'human')?.playerId ?? 1;
+  loop.localPlayerId = localId;
+  loop.territoryManager.currentNationId = localId;
+  loop.aiControllers = [];
+
+  const eco = loop.economy;
+
+  // Register team alliances
+  for (const seat of activeSeats) {
+    loop.diplomacy.setTeam(seat.playerId, seat.team);
+    loop.seatNations[seat.playerId] = seat.nation;
+  }
+
+  const isHostile = (a: number, b: number) => loop.diplomacy.isHostile(a, b);
+
+  // Spawn Castle, starting stockpiles, settlers, and escorts for every seat
+  for (const seat of activeSeats) {
+    const a = anchors[seat.playerId];
+    const stock = eco.getStockpile(seat.playerId);
+    stock.fill(0);
+    stock[ResourceType.Wood] = seat.nation === 'vikings' ? 30 : 24;
+    stock[ResourceType.Planks] = seat.nation === 'vikings' ? 22 : 18;
+    stock[ResourceType.Stone] = seat.nation === 'mayans' ? 26 : 18;
+    stock[ResourceType.Bread] = 10;
+    stock[ResourceType.Tools] = 8;
+    stock[ResourceType.IronIngots] = 4;
+    stock[ResourceType.Coal] = 4;
+    stock[ResourceType.Weapons] = 4;
+    stock[ResourceType.Gold] = seat.nation === 'mayans' ? 8 : 4;
+
+    addBuilding(eco, BuildingType.Castle, a.x, a.y, seat.playerId);
+
+    // Physical starting crates outside the Castle
+    for (let i = 0; i < 3; i++) {
+      eco.logistics.spawnItem(ResourceType.Planks, a.x - 2, a.y - 1);
+      eco.logistics.spawnItem(ResourceType.Stone, a.x - 1, a.y - 2);
+    }
+
+    if (seat.kind === 'human') {
+      // Cozy full Settlers IV starting crew (12 free settlers + 3 builders + 1 pioneer + 1 geologist + 3 guards)
+      const offsets: Array<[UnitKind, number, number]> = [
+        [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
+        [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
+        [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
+        [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
+        [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
+        [UnitKind.Pioneer, 0, -3],
+        [UnitKind.Geologist, 4, -1],
+        [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Bowman, 3, 4],
+      ];
+      for (const [kind, dx, dy] of offsets) {
+        const u = loop.unitManager.spawnUnit(kind, a.x + dx, a.y + dy);
+        u.ownerId = seat.playerId;
+        if (u.canFight()) u.stance = UnitStance.Defensive;
+      }
+    } else {
+      // AI outpost starts with Castle, GuardTower, defenders & an independent EnemyAI controller
+      const tx = a.x + (a.x < cx ? 5 : -5);
+      const ty = a.y + (a.y < cy ? 5 : -5);
+      addBuilding(eco, BuildingType.GuardTower, tx, ty, seat.playerId);
+      const defenders: Array<[UnitKind, number, number]> = [
+        [UnitKind.Swordsman, tx - 1, ty],
+        [UnitKind.Swordsman, tx + 1, ty],
+        [UnitKind.Bowman, tx, ty - 1],
+        [UnitKind.Swordsman, a.x - 2, a.y + 2],
+      ];
+      for (const [kind, ux, uy] of defenders) {
+        const u = loop.unitManager.spawnUnit(kind, ux, uy);
+        u.ownerId = seat.playerId;
+        u.stance = UnitStance.StandGround;
+      }
+      const ai = new EnemyAI(
+        map,
+        eco,
+        loop.unitManager,
+        seat.difficulty ?? 'normal',
+        isHostile,
+        seat.playerId,
+      );
+      loop.aiControllers.push(ai);
+    }
+  }
+
+  if (loop.aiControllers.length > 0) {
+    loop.enemyAI = loop.aiControllers[0];
+  }
+
+  // Initial territory & visibility pass
+  loop.territoryManager.updateTerritory();
+  loop.update(0.11);
+
+  return loop;
+}
+
+/** Check whether the local player's team has won or been defeated in a 2–4P match. */
+export function evaluateCouchMatchOutcome(
+  loop: GameLoop,
+  localPlayerId: number,
+): 'playing' | 'victory' | 'defeat' {
+  const castles = loop.economy.buildings.filter(
+    (b) => b.kind === BuildingType.Castle && b.hp > 0,
+  );
+  const alliedCastleAlive = castles.some((b) => loop.diplomacy.areAllies(localPlayerId, b.ownerId));
+  if (!alliedCastleAlive) return 'defeat';
+
+  const hostileCastleAlive = castles.some((b) => loop.diplomacy.isHostile(localPlayerId, b.ownerId));
+  if (!hostileCastleAlive) return 'victory';
+
+  return 'playing';
+}

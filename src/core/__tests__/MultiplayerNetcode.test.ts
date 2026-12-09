@@ -159,4 +159,52 @@ describe('MultiplayerNetcode (Track 4 — 2P Lockstep & Relay Client)', () => {
     client.disconnect();
     expect(mockSock.readyState).toBe(3);
   });
+
+  test('LockstepCoordinator supports 4 couch players deterministically (P1..P4)', () => {
+    const p1 = new LockstepCoordinator(1, 2, [1, 2, 3, 4]);
+    p1.queueLocalCommand({ tick: 0, type: 'place_building', payload: { kind: 12, x: 5, y: 5 } });
+    p1.flushLocalTurn(0);
+
+    // Waiting on P2, P3, P4
+    expect(p1.canAdvanceTick(2)).toBe(false);
+    p1.receiveRemoteTurn(2, [{ tick: 2, type: 'pave_road', payload: { tiles: [] } }], undefined, 2);
+    expect(p1.canAdvanceTick(2)).toBe(false);
+    p1.receiveRemoteTurn(2, [{ tick: 2, type: 'move_units', payload: { ids: [1], x: 9, y: 9 } }], undefined, 3);
+    expect(p1.canAdvanceTick(2)).toBe(false);
+    p1.receiveRemoteTurn(2, [{ tick: 2, type: 'recruit_unit', payload: { role: 'swordsman' } }], undefined, 4);
+
+    // All 4 peers arrived -> advances in deterministic 1->2->3->4 order!
+    expect(p1.canAdvanceTick(2)).toBe(true);
+    const drained = p1.drainCommandsForTick(2);
+    expect(drained.map((c) => `${c.playerId}:${c.type}`)).toEqual([
+      '1:place_building',
+      '2:pave_road',
+      '3:move_units',
+      '4:recruit_unit',
+    ]);
+  });
+
+  test('MultiplayerClient forwards ally map pings and mobile reconnect sync snapshots', async () => {
+    const mockSock = createMockSocket();
+    const pings: Array<{ from: number; x: number; y: number }> = [];
+    const snapshots: string[] = [];
+
+    const client = new MultiplayerClient(
+      {
+        onMapPing: (from, x, y) => pings.push({ from, x, y }),
+        onSyncSnapshot: (json) => snapshots.push(json),
+      },
+      () => mockSock,
+    );
+
+    const p = client.connect('ws://localhost:8767');
+    mockSock.triggerOpen();
+    await p;
+
+    mockSock.receive({ type: 'ping_map', from: 3, x: 24, y: 18, label: 'Defend here!' });
+    mockSock.receive({ type: 'sync_snapshot', to: 2, snapshotJson: '{"version":3}' });
+
+    expect(pings).toEqual([{ from: 3, x: 24, y: 18 }]);
+    expect(snapshots).toEqual(['{"version":3}']);
+  });
 });

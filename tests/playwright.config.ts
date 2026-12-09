@@ -1,4 +1,8 @@
+import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
+
+const localChrome =
+  !process.env.CI && fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined;
 
 export default defineConfig({
   testDir: '.',
@@ -13,8 +17,9 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:8766',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
-    viewport: { width: 1280, height: 720 },
+    video: process.env.CI ? 'retain-on-failure' : 'off',
+    viewport: { width: 390, height: 844 },
+    launchOptions: localChrome ? { executablePath: localChrome } : undefined,
   },
   outputDir: '../test-results',
   webServer: {

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Build-time Asset Existence Validator
+ * Build-time Asset Validator (S4WN v3 Isometric Edition)
  *
  * Verifies every static asset referenced in:
  * - src/app/AssetManifest.ts
  * - src/ui/styles.css
  * - index.html
- * actually exists under assets/ so broken 404 URLs fail CI immediately.
+ * exists under assets/, checks JSON atlas manifests and enforces mobile size budgets.
  */
 
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ const FILES_TO_SCAN = [
   'index.html',
 ];
 
-const URL_REGEX = /['"(](\/(?:terrain|ui|textures|models|nations|decorations)\/[^'")\s]+)['")]/g;
+const URL_REGEX = /['"(](\/(?:sprites|ui|nations)\/[^'")\s]+)['")]/g;
 
 const referenced = new Map();
 
@@ -42,10 +42,12 @@ for (const rel of FILES_TO_SCAN) {
   }
 }
 
-const MAX_GLB_BYTES = 512 * 1024; // 512 KB budget per web-optimized .glb
+const MAX_ATLAS_BYTES = 1536 * 1024; // 1.5 MB per sprite sheet budget for fast mobile load
 
 let missing = 0;
 let invalid = 0;
+let totalSpriteBytes = 0;
+
 for (const [assetUrl, sources] of referenced.entries()) {
   const diskPath = path.join(ASSETS_DIR, assetUrl.slice(1));
   if (!fs.existsSync(diskPath)) {
@@ -54,18 +56,36 @@ for (const [assetUrl, sources] of referenced.entries()) {
     continue;
   }
 
-  if (assetUrl.endsWith('.glb')) {
+  if (assetUrl.startsWith('/sprites/') && assetUrl.endsWith('.webp')) {
     const stat = fs.statSync(diskPath);
-    if (stat.size > MAX_GLB_BYTES) {
-      console.error(`❌ GLB exceeds 512 KB budget (${(stat.size / 1024).toFixed(1)} KB): ${assetUrl}`);
+    totalSpriteBytes += stat.size;
+    if (stat.size > MAX_ATLAS_BYTES) {
+      console.error(`❌ Sprite sheet exceeds 1.5 MB mobile budget (${(stat.size / 1024).toFixed(1)} KB): ${assetUrl}`);
       invalid++;
     }
-    const header = Buffer.alloc(4);
+    const header = Buffer.alloc(12);
     const fd = fs.openSync(diskPath, 'r');
-    fs.readSync(fd, header, 0, 4, 0);
+    fs.readSync(fd, header, 0, 12, 0);
     fs.closeSync(fd);
-    if (header.toString('ascii') !== 'glTF') {
-      console.error(`❌ Invalid glTF binary header in ${assetUrl}`);
+    if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WEBP') {
+      console.error(`❌ Invalid WebP header in ${assetUrl}`);
+      invalid++;
+    }
+  }
+
+  if (assetUrl.startsWith('/sprites/') && assetUrl.endsWith('.json')) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(diskPath, 'utf8'));
+      if (!parsed.frames || typeof parsed.frames !== 'object' || Object.keys(parsed.frames).length === 0) {
+        console.error(`❌ Sprite atlas JSON has no frames: ${assetUrl}`);
+        invalid++;
+      }
+      if (!parsed.meta?.image) {
+        console.error(`❌ Sprite atlas JSON missing meta.image: ${assetUrl}`);
+        invalid++;
+      }
+    } catch (err) {
+      console.error(`❌ Invalid JSON in ${assetUrl}:`, err);
       invalid++;
     }
   }
@@ -76,4 +96,6 @@ if (missing > 0 || invalid > 0) {
   process.exit(1);
 }
 
-console.log(`✅ Asset validation passed: all ${referenced.size} referenced asset(s) exist on disk and pass GLB header/size budgets.`);
+console.log(
+  `✅ Asset validation passed: all ${referenced.size} referenced asset(s) exist and pass WebP/JSON budgets (${(totalSpriteBytes / 1024).toFixed(1)} KB total sprites).`,
+);

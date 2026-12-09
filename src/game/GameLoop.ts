@@ -21,9 +21,6 @@ import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem } from './GeologistSystem';
 import { AlertInbox } from './AlertInbox';
-import { DarkBlightSystem, isDarkBlightBuilding } from './DarkBlightSystem';
-import { NavalFleet } from './NavalFleet';
-import { tickDonkeyCarts } from './MilitaryWarfare';
 import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
 import { DiplomacyManager } from './Diplomacy';
@@ -54,20 +51,28 @@ export class GameLoop {
   workerAI: WorkerAI;
   combatAI: CombatAI;
   enemyAI: EnemyAI;
+  /** All active AI controllers (supports 1..3 AI opponents alongside 1..4 human couch players). */
+  aiControllers: EnemyAI[] = [];
+  /** Local human player's seat ID (1..4). Defaults to 1 for solo play. */
+  localPlayerId: number = 1;
+  /** Faction architecture per seat ID (1..4). */
+  seatNations: Record<number, 'romans' | 'vikings' | 'mayans'> = {
+    1: 'romans',
+    2: 'vikings',
+    3: 'mayans',
+    4: 'romans',
+  };
   constructionManager: ConstructionManager;
   roadNetwork: RoadNetwork;
   distribution: EconomyDistribution;
   geologist: GeologistSystem;
   alertInbox: AlertInbox;
-  darkBlight: DarkBlightSystem;
-  navalFleet: NavalFleet;
   decorations: DecorationManager = new DecorationManager();
   diplomacy: DiplomacyManager = new DiplomacyManager();
   matchStats: MatchStatsTracker = new MatchStatsTracker();
 
   private prevBuildingHp = new Map<number, number>();
   private completedBuildingIds = new Set<number>();
-  private blightSeeded = false;
   private combatVisualEvents: CombatVisualEvent[] = [];
   private matchStatsSeeded = false;
   private trackedPlayerBuildings = new Set<number>();
@@ -75,7 +80,7 @@ export class GameLoop {
   private trackedPlayerUnits = new Set<number>();
   private trackedEnemyUnits = new Set<number>();
 
-  /** Drain queued visual events (healing bursts, tower captures) for the 3D renderer. */
+  /** Drain queued visual events (healing bursts, tower captures) for the renderer. */
   drainCombatVisualEvents(): CombatVisualEvent[] {
     if (this.combatVisualEvents.length === 0) return [];
     const out = this.combatVisualEvents;
@@ -115,14 +120,13 @@ export class GameLoop {
     const isHostile = (a: number, b: number) => this.diplomacy.isHostile(a, b);
     this.combatAI = new CombatAI(this.unitManager, isHostile);
     this.territoryManager = new TerritoryManager(map, this.unitManager, this.economy);
-    this.enemyAI = new EnemyAI(map, this.economy, this.unitManager, 'normal', isHostile);
+    this.enemyAI = new EnemyAI(map, this.economy, this.unitManager, 'normal', isHostile, 2);
+    this.aiControllers = [this.enemyAI];
     this.constructionManager = new ConstructionManager();
     this.roadNetwork = new RoadNetwork(map.width, map.height);
     this.distribution = new EconomyDistribution();
     this.geologist = new GeologistSystem(map);
     this.alertInbox = new AlertInbox();
-    this.darkBlight = new DarkBlightSystem(map.width, map.height);
-    this.navalFleet = new NavalFleet();
   }
 
   update(dt: number): void {
@@ -234,29 +238,32 @@ export class GameLoop {
     this.workerAI.tick();
     this.workerAI.logisticsTick();
 
-    // Combat AI & Enemy Outpost AI
+    // Combat AI & All AI Outposts (1..3 AI bots)
     this.combatAI.tick();
-    this.enemyAI.tick();
-    if (typeof this.enemyAI.consumeRaidEvents === 'function') {
-      for (const raid of this.enemyAI.consumeRaidEvents()) {
-        this.alertInbox.push(
-          {
-            category: 'warfare',
-            title: 'Incoming Enemy Raid!',
-            detail: `${raid.count} enemy raiders spotted marching toward your settlement.`,
-            x: Math.round(raid.fromX),
-            y: Math.round(raid.fromY),
-            tick: this.state.ticks,
-            dedupeKey: 'enemy-raid',
-          },
-          180,
-        );
-        this.combatVisualEvents.push({
-          type: 'raid_warning',
-          x: raid.fromX,
-          y: raid.fromY,
-          ownerId: 2,
-        });
+    const ais = this.aiControllers.length > 0 ? this.aiControllers : [this.enemyAI];
+    for (const ai of ais) {
+      ai.tick();
+      if (typeof ai.consumeRaidEvents === 'function') {
+        for (const raid of ai.consumeRaidEvents()) {
+          this.alertInbox.push(
+            {
+              category: 'warfare',
+              title: 'Incoming Enemy Raid!',
+              detail: `${raid.count} enemy raiders spotted marching toward your settlement.`,
+              x: Math.round(raid.fromX),
+              y: Math.round(raid.fromY),
+              tick: this.state.ticks,
+              dedupeKey: `enemy-raid-${ai.ownerId}`,
+            },
+            180,
+          );
+          this.combatVisualEvents.push({
+            type: 'raid_warning',
+            x: raid.fromX,
+            y: raid.fromY,
+            ownerId: ai.ownerId,
+          });
+        }
       }
     }
     // Diplomacy tick (ceasefire countdown & allied Gold dividends)
@@ -281,13 +288,8 @@ export class GameLoop {
 
     this.tickPlayerDefenseAndHealing();
 
-    // Autonomous Pioneer border expansion, Geologist surveying, Dark Blight, Donkey Carts & Naval Fleet
-    this.tickDarkBlight();
+    // Autonomous Pioneer border expansion & Geologist surveying
     this.tickAutonomousSpecialists();
-    if (this.state.ticks % 10 === 0) {
-      tickDonkeyCarts(this.unitManager.getAliveUnits(), this.economy, this.map, this.unitManager);
-    }
-    this.navalFleet.tick(this.map, this.economy, this.unitManager.getAliveUnits());
     this.tickResidences();
     this.tickSettlementAlerts();
 
@@ -296,8 +298,8 @@ export class GameLoop {
       this.territoryManager.updateTerritory();
     }
 
-    // Update visibility (always, but cull off-screen sources on non-full ticks)
-    if (isFullTick || this.state.showFullMap) {
+    // Update visibility (always run full unculled pass on tick 1 so all allied bases start revealed)
+    if (this.state.ticks === 1 || isFullTick || this.state.showFullMap) {
       this.updateVisibility();
     } else {
       this.updateVisibilityCulled();
@@ -480,26 +482,21 @@ export class GameLoop {
         }
       }
 
-      // 3. Gardener Dark Land & Swamp purification (Settlers IV signature counter to Dark Tribe)
+      // 3. Gardener Swamp reclamation (converts Swamp tiles to buildable Grass)
       if (u.kind === UnitKind.Gardener && !(u.state === UnitState.Moving && u.path && !u.path.isEmpty())) {
         const cx = Math.round(u.x);
         const cy = Math.round(u.y);
         u.expandTimer++;
         if (u.expandTimer >= 25) {
           u.expandTimer = 0;
-          const restored = this.darkBlight.purifyAround(cx, cy, this.map, 2.0);
-          if (restored) {
+          const tile = this.map.get(cx, cy);
+          if (tile && tile.terrain === Terrain.Swamp) {
+            tile.terrain = Terrain.Grass;
             u.state = UnitState.Working;
             u.workTool = 'scythe';
           } else {
-            // Autonomously march toward nearest blighted or swamp tile within 16 tiles
-            const nextBlight = this.darkBlight.findNearestBlightedTile(cx, cy, this.map, 16);
-            if (nextBlight && typeof this.unitManager.moveUnitTo === 'function') {
-              this.unitManager.moveUnitTo(u.id, nextBlight.x, nextBlight.y, this.map);
-            } else {
-              u.state = UnitState.Idle;
-              u.workTool = null;
-            }
+            u.state = UnitState.Idle;
+            u.workTool = null;
           }
         }
       }
@@ -523,65 +520,6 @@ export class GameLoop {
             });
           }
         }
-      }
-    }
-  }
-
-  /** Seed and organically spread Dark Tribe Blight from Dark buildings & Dark Shamans. */
-  private tickDarkBlight(): void {
-    if (!this.map || typeof this.map.get !== 'function' || !Array.isArray(this.economy?.buildings)) {
-      return;
-    }
-
-    // Seed initial Dark Land disc around enemy Dark structures once at match start
-    if (!this.blightSeeded && this.economy.buildings.length > 0) {
-      this.blightSeeded = true;
-      for (const b of this.economy.buildings) {
-        if (b.hp > 0 && isDarkBlightBuilding(b.kind, b.ownerId)) {
-          this.darkBlight.seedDisc(b.x, b.y, b.kind === BuildingType.DarkTemple ? 6 : 4, this.map);
-        }
-      }
-    }
-
-    if (this.state.ticks % 28 !== 0) return;
-
-    const sources: Array<{ x: number; y: number; radius: number }> = [];
-    for (const b of this.economy.buildings) {
-      if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
-      if (isDarkBlightBuilding(b.kind, b.ownerId)) {
-        const radius =
-          b.kind === BuildingType.DarkTemple
-            ? 12
-            : b.kind === BuildingType.MushroomFarm || b.kind === BuildingType.DarkGarden
-              ? 8
-              : 7;
-        sources.push({ x: b.x, y: b.y, radius });
-      }
-    }
-
-    for (const u of this.unitManager.getAliveUnits()) {
-      if (u.kind === UnitKind.Shaman) {
-        sources.push({ x: u.x, y: u.y, radius: 3.5 });
-      }
-    }
-
-    const spreads = this.darkBlight.spreadFromSources(sources, this.map);
-    for (const ev of spreads) {
-      const tile = this.map.get(ev.x, ev.y);
-      if (tile && tile.territory === 1) {
-        this.alertInbox.push(
-          {
-            category: 'warfare',
-            title: 'Dark Land encroaching!',
-            detail: `Send a Gardener to purify (${ev.x}, ${ev.y})`,
-            x: ev.x,
-            y: ev.y,
-            tick: this.state.ticks,
-            dedupeKey: 'dark-blight-border',
-          },
-          240,
-        );
-        break;
       }
     }
   }
@@ -847,6 +785,11 @@ export class GameLoop {
     return candidates[Math.abs(seed) % candidates.length];
   }
 
+  private canSeeOwner(ownerId: number): boolean {
+    if (ownerId === 0 || ownerId === this.localPlayerId) return true;
+    return this.diplomacy.hasSharedVision() && this.diplomacy.areAllies(this.localPlayerId, ownerId);
+  }
+
   private updateVisibility(): void {
     if (this.state.showFullMap) {
       this.map.setAllVisible();
@@ -855,12 +798,8 @@ export class GameLoop {
 
     const sources: Array<{ x: number; y: number; radius: number }> = [];
 
-    const sharedVision = this.diplomacy.hasSharedVision();
-    const canSeeOwner = (ownerId: number) =>
-      ownerId === 0 || ownerId === 1 || (sharedVision && ownerId === 2);
-
     for (const building of this.economy.getCompleteBuildings()) {
-      if (!canSeeOwner(building.ownerId)) continue;
+      if (!this.canSeeOwner(building.ownerId)) continue;
       const isMajor =
         building.kind === BuildingType.Castle ||
         building.kind === BuildingType.Fortress ||
@@ -869,7 +808,7 @@ export class GameLoop {
     }
 
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (!canSeeOwner(unit.ownerId)) continue;
+      if (!this.canSeeOwner(unit.ownerId)) continue;
       sources.push({ x: Math.floor(unit.x), y: Math.floor(unit.y), radius: 7 });
     }
 
@@ -883,13 +822,10 @@ export class GameLoop {
     }
 
     const sources: Array<{ x: number; y: number; radius: number }> = [];
-    const sharedVision = this.diplomacy.hasSharedVision();
-    const canSeeOwner = (ownerId: number) =>
-      ownerId === 0 || ownerId === 1 || (sharedVision && ownerId === 2);
 
-    // Only include player (and allied) buildings near the view
+    // Only include local player (and allied teammates) buildings near the view
     for (const building of this.economy.getCompleteBuildings()) {
-      if (!canSeeOwner(building.ownerId)) continue;
+      if (!this.canSeeOwner(building.ownerId)) continue;
       if (this.viewCuller.isWithinView(building.x, building.y)) {
         const isMajor =
           building.kind === BuildingType.Castle ||
@@ -899,9 +835,9 @@ export class GameLoop {
       }
     }
 
-    // Only include player (and allied) units near the view
+    // Only include local player (and allied teammates) units near the view
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (!canSeeOwner(unit.ownerId)) continue;
+      if (!this.canSeeOwner(unit.ownerId)) continue;
       const ux = Math.floor(unit.x);
       const uy = Math.floor(unit.y);
       if (this.viewCuller.isWithinView(ux, uy)) {
@@ -988,7 +924,6 @@ export class GameLoop {
     }
 
     this.matchStats.veinsDiscovered = this.geologist.getDiscoveredVeins().length;
-    this.matchStats.tilesPurified = this.darkBlight.purifiedTotal;
     this.matchStats.stoneRoadsBuilt = this.roadNetwork.getAllStoneRoads().length;
 
     if (this.state.ticks === 1 || this.state.ticks % 50 === 0) {
@@ -1021,7 +956,6 @@ export class GameLoop {
       difficulty: this.enemyAI.getDifficulty(),
       geologist: this.geologist.serialize(),
       roads: this.roadNetwork.serialize(),
-      darkBlight: this.darkBlight.serialize(),
       matchStats: this.matchStats.serialize(),
       decorations: this.decorations.serialize(),
       diplomacy: this.diplomacy.serialize(),
@@ -1067,12 +1001,6 @@ export class GameLoop {
     this.roadNetwork = new RoadNetwork(this.map.width, this.map.height);
     if (data.roads) {
       this.roadNetwork.deserialize(data.roads);
-    }
-
-    this.darkBlight = new DarkBlightSystem(this.map.width, this.map.height);
-    if (data.darkBlight) {
-      this.darkBlight.deserialize(data.darkBlight);
-      this.blightSeeded = true;
     }
 
     this.matchStats = new MatchStatsTracker();

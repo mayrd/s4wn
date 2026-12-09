@@ -146,9 +146,9 @@ export class DecorationManager {
 
     const spec = getDecorationSpec(nation, tier);
     if (
-      economy.getResource(ResourceType.Planks) < spec.cost.planks ||
-      economy.getResource(ResourceType.Stone) < spec.cost.stone ||
-      economy.getResource(ResourceType.Gold) < spec.cost.gold
+      economy.getResource(ResourceType.Planks, ownerId) < spec.cost.planks ||
+      economy.getResource(ResourceType.Stone, ownerId) < spec.cost.stone ||
+      economy.getResource(ResourceType.Gold, ownerId) < spec.cost.gold
     ) {
       return {
         ok: false,
@@ -156,9 +156,9 @@ export class DecorationManager {
       };
     }
 
-    economy.removeResource(ResourceType.Planks, spec.cost.planks);
-    economy.removeResource(ResourceType.Stone, spec.cost.stone);
-    economy.removeResource(ResourceType.Gold, spec.cost.gold);
+    economy.removeResource(ResourceType.Planks, spec.cost.planks, ownerId);
+    economy.removeResource(ResourceType.Stone, spec.cost.stone, ownerId);
+    economy.removeResource(ResourceType.Gold, spec.cost.gold, ownerId);
 
     const decoration: PlacedDecoration = {
       id: this.nextId++,

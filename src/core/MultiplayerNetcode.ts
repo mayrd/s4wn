@@ -1,21 +1,52 @@
 /**
- * S4WN v2 — Deterministic Lockstep Multiplayer Netcode (1v1 PvP & 2P Co-op)
+ * S4WN v3 — Deterministic Lockstep Multiplayer Netcode (2–4 Couch Players + AI)
  *
- * Pure TypeScript module (zero Babylon.js imports).
- * Built on top of S4WN's deterministic simulation & ReplayCommand stream:
- * - FNV-1a 32-bit state checksum across tick, buildings, units, resources & blight
- * - LockstepCoordinator with input-delay command scheduling & desync detection
- * - Lightweight WebSocket MultiplayerClient for room-code lobby & turn relay
+ * Pure TypeScript module (zero rendering imports).
+ * Features:
+ * - FNV-1a 32-bit state checksum across tick, buildings, units & resources
+ * - Multi-peer LockstepCoordinator (2..4 human players) with input-delay & desync detection
+ * - Lightweight WebSocket MultiplayerClient for 4-char room codes, AI seat config,
+ *   ally map pings, quick couch chat, and mobile reconnect state snapshots
  */
 
-import { ReplayCommand } from './ReplayLog';
+export type PlayerSlotId = 1 | 2 | 3 | 4;
+
+export interface ReplayCommand {
+  tick: number;
+  type:
+    | 'build_road'
+    | 'place_building'
+    | 'place_decoration'
+    | 'pave_road'
+    | 'move_units'
+    | 'attack_move'
+    | 'patrol_units'
+    | 'stop_units'
+    | 'recruit_unit'
+    | 'set_work_area'
+    | 'toggle_pause_building'
+    | 'demolish_building'
+    | 'garrison_tower'
+    | 'ping_map';
+  payload: Record<string, unknown>;
+}
 
 export type MultiplayerMode = 'pvp' | 'coop';
 
 export interface RoomPeerInfo {
-  playerId: 1 | 2;
+  playerId: PlayerSlotId;
   nation: string;
   ready: boolean;
+  team?: number;
+}
+
+export interface RoomSeatInfo {
+  playerId: PlayerSlotId;
+  kind: 'human' | 'ai' | 'empty';
+  nation: 'romans' | 'vikings' | 'mayans';
+  team: number;
+  difficulty?: 'easy' | 'normal' | 'hard';
+  connected?: boolean;
 }
 
 export interface RoomStatePayload {
@@ -25,16 +56,21 @@ export interface RoomStatePayload {
   theme: string;
   seed: number;
   peers: RoomPeerInfo[];
+  seats?: RoomSeatInfo[];
   started: boolean;
 }
 
 export type NetMessage =
-  | { type: 'create_room'; nation: string; mode: MultiplayerMode; mapSize: number; theme: string }
-  | { type: 'join_room'; roomCode: string; nation: string }
-  | { type: 'room_state'; room: RoomStatePayload; assignedPlayerId: 1 | 2 }
+  | { type: 'create_room'; nation: string; mode: MultiplayerMode; mapSize: number; theme: string; seats?: RoomSeatInfo[] }
+  | { type: 'join_room'; roomCode: string; nation: string; reconnectPlayerId?: PlayerSlotId }
+  | { type: 'update_seats'; seats: RoomSeatInfo[] }
+  | { type: 'room_state'; room: RoomStatePayload; assignedPlayerId: PlayerSlotId }
   | { type: 'start_match'; room: RoomStatePayload }
-  | { type: 'turn_commands'; tick: number; playerId: 1 | 2; commands: ReplayCommand[]; checksum?: string }
-  | { type: 'chat'; from: 1 | 2; text: string }
+  | { type: 'turn_commands'; tick: number; playerId: PlayerSlotId; commands: ReplayCommand[]; checksum?: string }
+  | { type: 'ping_map'; from: PlayerSlotId; x: number; y: number; label?: string }
+  | { type: 'sync_request'; from: PlayerSlotId }
+  | { type: 'sync_snapshot'; to: PlayerSlotId; snapshotJson: string }
+  | { type: 'chat'; from: PlayerSlotId; text: string }
   | { type: 'error'; message: string };
 
 export interface DesyncReport {
@@ -92,29 +128,41 @@ export function computeStateChecksum(input: ChecksumInput): string {
 }
 
 export interface ScheduledCommand extends ReplayCommand {
-  playerId: 1 | 2;
+  playerId: PlayerSlotId;
 }
 
 /**
- * Coordinates deterministic lockstep turns between local & remote players.
+ * Coordinates deterministic lockstep turns across 2–4 human peers.
  * Commands issued at tick `T` are scheduled for `T + inputDelayTicks`.
  */
 export class LockstepCoordinator {
-  public readonly localPlayerId: 1 | 2;
-  public readonly remotePlayerId: 1 | 2;
+  public readonly localPlayerId: PlayerSlotId;
+  public readonly remotePlayerIds: PlayerSlotId[];
+  public readonly remotePlayerId: PlayerSlotId;
   public readonly inputDelayTicks: number;
 
   private pendingLocal: ReplayCommand[] = [];
   private localTurns = new Map<number, ReplayCommand[]>();
-  private remoteTurns = new Map<number, ReplayCommand[]>();
+  private remoteTurns = new Map<PlayerSlotId, Map<number, ReplayCommand[]>>();
   private localChecksums = new Map<number, string>();
   private remoteChecksums = new Map<number, string>();
   public desyncs: DesyncReport[] = [];
 
-  constructor(localPlayerId: 1 | 2, inputDelayTicks = 2) {
+  constructor(
+    localPlayerId: PlayerSlotId,
+    inputDelayTicks = 2,
+    allHumanPlayerIds?: PlayerSlotId[],
+  ) {
     this.localPlayerId = localPlayerId;
-    this.remotePlayerId = localPlayerId === 1 ? 2 : 1;
+    const peers = allHumanPlayerIds && allHumanPlayerIds.length > 0
+      ? allHumanPlayerIds
+      : ([1, 2] as PlayerSlotId[]);
+    this.remotePlayerIds = peers.filter((id) => id !== localPlayerId);
+    this.remotePlayerId = this.remotePlayerIds[0] ?? (localPlayerId === 1 ? 2 : 1);
     this.inputDelayTicks = Math.max(0, inputDelayTicks);
+    for (const rid of this.remotePlayerIds) {
+      this.remoteTurns.set(rid, new Map());
+    }
   }
 
   /** Queue a local command to be broadcast for `currentTick + inputDelayTicks`. */
@@ -122,10 +170,7 @@ export class LockstepCoordinator {
     this.pendingLocal.push(cmd);
   }
 
-  /**
-   * Seal local commands for `currentTick + inputDelayTicks` and return the outgoing
-   * NetMessage to transmit to the remote peer.
-   */
+  /** Seal local commands for `currentTick + inputDelayTicks` and return outgoing NetMessage. */
   flushLocalTurn(currentTick: number, checksum?: string): NetMessage {
     const targetTick = currentTick + this.inputDelayTicks;
     const cmds = this.pendingLocal.map((c) => ({ ...c, tick: targetTick }));
@@ -144,9 +189,23 @@ export class LockstepCoordinator {
     };
   }
 
-  /** Record an incoming turn bundle from the remote peer. */
-  receiveRemoteTurn(tick: number, commands: ReplayCommand[], checksum?: string): void {
-    this.remoteTurns.set(tick, commands);
+  /** Record an incoming turn bundle from any remote peer. */
+  receiveRemoteTurn(
+    tick: number,
+    commands: ReplayCommand[],
+    checksum?: string,
+    fromPlayerId?: PlayerSlotId,
+  ): void {
+    const pid = fromPlayerId ?? this.remotePlayerId;
+    let bucket = this.remoteTurns.get(pid);
+    if (!bucket) {
+      bucket = new Map();
+      this.remoteTurns.set(pid, bucket);
+      if (!this.remotePlayerIds.includes(pid) && pid !== this.localPlayerId) {
+        this.remotePlayerIds.push(pid);
+      }
+    }
+    bucket.set(tick, commands);
     if (checksum) {
       const checkTick = Math.max(0, tick - this.inputDelayTicks);
       this.remoteChecksums.set(checkTick, checksum);
@@ -154,25 +213,32 @@ export class LockstepCoordinator {
     }
   }
 
-  /** True once both local and remote turn bundles exist for `tick` (or tick < inputDelayTicks). */
+  /** True once local and ALL remote peers have submitted turn bundles for `tick`. */
   canAdvanceTick(tick: number): boolean {
     if (tick < this.inputDelayTicks) return true;
-    return this.localTurns.has(tick) && this.remoteTurns.has(tick);
+    if (!this.localTurns.has(tick)) return false;
+    for (const rid of this.remotePlayerIds) {
+      if (!this.remoteTurns.get(rid)?.has(tick)) return false;
+    }
+    return true;
   }
 
-  /** Drain deterministically ordered (player 1 before player 2) commands for `tick`. */
+  /** Drain deterministically ordered (player 1 → 2 → 3 → 4) commands for `tick`. */
   drainCommandsForTick(tick: number): ScheduledCommand[] {
-    const localCmds = (this.localTurns.get(tick) ?? []).map((c) => ({
+    const all: ScheduledCommand[] = (this.localTurns.get(tick) ?? []).map((c) => ({
       ...c,
       playerId: this.localPlayerId,
     }));
-    const remoteCmds = (this.remoteTurns.get(tick) ?? []).map((c) => ({
-      ...c,
-      playerId: this.remotePlayerId,
-    }));
     this.localTurns.delete(tick);
-    this.remoteTurns.delete(tick);
-    return [...localCmds, ...remoteCmds].sort((a, b) => a.playerId - b.playerId);
+
+    for (const rid of this.remotePlayerIds) {
+      const bucket = this.remoteTurns.get(rid);
+      const rcmds = (bucket?.get(tick) ?? []).map((c) => ({ ...c, playerId: rid }));
+      bucket?.delete(tick);
+      all.push(...rcmds);
+    }
+
+    return all.sort((a, b) => a.playerId - b.playerId);
   }
 
   private checkForDesync(tick: number): void {
@@ -199,18 +265,32 @@ export interface MinimalSocket {
 }
 
 export interface MultiplayerClientHandlers {
-  onRoomState?: (room: RoomStatePayload, playerId: 1 | 2) => void;
-  onMatchStart?: (room: RoomStatePayload, playerId: 1 | 2) => void;
-  onRemoteTurn?: (tick: number, playerId: 1 | 2, commands: ReplayCommand[], checksum?: string) => void;
-  onChat?: (from: 1 | 2, text: string) => void;
+  onRoomState?: (room: RoomStatePayload, playerId: PlayerSlotId) => void;
+  onMatchStart?: (room: RoomStatePayload, playerId: PlayerSlotId) => void;
+  onRemoteTurn?: (tick: number, playerId: PlayerSlotId, commands: ReplayCommand[], checksum?: string) => void;
+  onMapPing?: (from: PlayerSlotId, x: number, y: number, label?: string) => void;
+  onSyncRequest?: (from: PlayerSlotId) => void;
+  onSyncSnapshot?: (snapshotJson: string) => void;
+  onChat?: (from: PlayerSlotId, text: string) => void;
   onError?: (message: string) => void;
   onClose?: () => void;
 }
 
-/** Lightweight WebSocket client for S4WN's room-code relay server. */
+/** Resolve default WebSocket relay URL for both local dev and single-origin Caddy `/ws` deploys. */
+export function resolveDefaultRelayUrl(loc?: { protocol: string; hostname: string; host: string; port?: string }): string {
+  const l = loc ?? (typeof window !== 'undefined' ? window.location : null);
+  if (!l) return 'ws://localhost:8767';
+  if (l.hostname === 'localhost' || l.hostname === '127.0.0.1') {
+    return `ws://${l.hostname}:8767`;
+  }
+  const proto = l.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${l.host}/ws`;
+}
+
+/** Lightweight WebSocket client for S4WN's 2–4P couch room relay server. */
 export class MultiplayerClient {
   private ws: MinimalSocket | null = null;
-  public playerId: 1 | 2 = 1;
+  public playerId: PlayerSlotId = 1;
   public room: RoomStatePayload | null = null;
 
   constructor(
@@ -229,7 +309,7 @@ export class MultiplayerClient {
         this.ws = ws;
         ws.onopen = () => resolve();
         ws.onerror = () => {
-          const msg = `Cannot connect to relay server (${url})`;
+          const msg = `Cannot connect to couch relay (${url})`;
           this.handlers.onError?.(msg);
           reject(new Error(msg));
         };
@@ -266,6 +346,15 @@ export class MultiplayerClient {
       case 'turn_commands':
         this.handlers.onRemoteTurn?.(msg.tick, msg.playerId, msg.commands, msg.checksum);
         break;
+      case 'ping_map':
+        this.handlers.onMapPing?.(msg.from, msg.x, msg.y, msg.label);
+        break;
+      case 'sync_request':
+        this.handlers.onSyncRequest?.(msg.from);
+        break;
+      case 'sync_snapshot':
+        this.handlers.onSyncSnapshot?.(msg.snapshotJson);
+        break;
       case 'chat':
         this.handlers.onChat?.(msg.from, msg.text);
         break;
@@ -281,17 +370,44 @@ export class MultiplayerClient {
     return true;
   }
 
-  createRoom(nation: string, mode: MultiplayerMode, mapSize: number, theme: string): boolean {
-    return this.send({ type: 'create_room', nation, mode, mapSize, theme });
+  createRoom(
+    nation: string,
+    mode: MultiplayerMode,
+    mapSize: number,
+    theme: string,
+    seats?: RoomSeatInfo[],
+  ): boolean {
+    return this.send({ type: 'create_room', nation, mode, mapSize, theme, seats });
   }
 
-  joinRoom(roomCode: string, nation: string): boolean {
-    return this.send({ type: 'join_room', roomCode: roomCode.trim().toUpperCase(), nation });
+  joinRoom(roomCode: string, nation: string, reconnectPlayerId?: PlayerSlotId): boolean {
+    return this.send({
+      type: 'join_room',
+      roomCode: roomCode.trim().toUpperCase(),
+      nation,
+      reconnectPlayerId,
+    });
+  }
+
+  updateSeats(seats: RoomSeatInfo[]): boolean {
+    return this.send({ type: 'update_seats', seats });
   }
 
   startMatch(): boolean {
     if (!this.room) return false;
     return this.send({ type: 'start_match', room: { ...this.room, started: true } });
+  }
+
+  sendMapPing(x: number, y: number, label?: string): boolean {
+    return this.send({ type: 'ping_map', from: this.playerId, x, y, label });
+  }
+
+  requestResync(): boolean {
+    return this.send({ type: 'sync_request', from: this.playerId });
+  }
+
+  sendSyncSnapshot(to: PlayerSlotId, snapshotJson: string): boolean {
+    return this.send({ type: 'sync_snapshot', to, snapshotJson });
   }
 
   sendChat(text: string): boolean {

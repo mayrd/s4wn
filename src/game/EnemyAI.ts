@@ -88,14 +88,18 @@ export class EnemyAI {
   public recentProjectiles: ProjectileEvent[] = [];
   private raidEvents: EnemyRaidEvent[] = [];
 
+  public readonly ownerId: number;
+
   constructor(
     private map: GameMap,
     private economy: Economy,
     private unitManager: UnitManager,
     difficulty: DifficultyLevel = 'normal',
     private isHostile: (ownerA: number, ownerB: number) => boolean = () => true,
+    ownerId: number = EnemyAI.ENEMY_OWNER,
   ) {
     this.difficulty = difficulty;
+    this.ownerId = ownerId;
   }
 
   consumeRaidEvents(): EnemyRaidEvent[] {
@@ -123,75 +127,64 @@ export class EnemyAI {
 
     if (!this.economy?.buildings) return;
     const enemyBuildings = this.economy.buildings.filter(
-      b => b.ownerId === EnemyAI.ENEMY_OWNER && b.hp > 0 && b.constructionProgress >= 1.0,
+      (b) => b.ownerId === this.ownerId && b.hp > 0 && b.constructionProgress >= 1.0,
     );
     if (enemyBuildings.length === 0) return;
 
     const tuning = DIFFICULTY_TUNING[this.difficulty];
 
-    const playerUnits = this.unitManager.getAliveUnits().filter(
-      u => u.ownerId === EnemyAI.PLAYER_OWNER && !u.isGarrisoned(),
+    const hostileUnits = this.unitManager.getAliveUnits().filter(
+      (u) => u.ownerId !== this.ownerId && !u.isGarrisoned() && this.isHostile(this.ownerId, u.ownerId),
     );
     const enemyFighters = this.unitManager.getAliveUnits().filter(
-      u => u.ownerId === EnemyAI.ENEMY_OWNER && u.canFight(),
+      (u) => u.ownerId === this.ownerId && u.canFight(),
     );
 
-    const hostileToPlayer = this.isHostile(EnemyAI.ENEMY_OWNER, EnemyAI.PLAYER_OWNER);
-
-    // 1. Reactive garrison defense: intercept intruders near enemy buildings
-    if (hostileToPlayer && this.tickCount % 5 === 0 && playerUnits.length > 0) {
-      this.dispatchDefenders(enemyBuildings, enemyFighters, playerUnits);
+    // 1. Reactive garrison defense: intercept hostile intruders near buildings
+    if (this.tickCount % 5 === 0 && hostileUnits.length > 0) {
+      this.dispatchDefenders(enemyBuildings, enemyFighters, hostileUnits);
     }
 
     // 2. Defensive tower / castle arrow fire
-    if (hostileToPlayer && this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && playerUnits.length > 0) {
-      this.fireDefensiveBuildings(enemyBuildings, playerUnits, tuning.towerDamage);
+    if (this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && hostileUnits.length > 0) {
+      this.fireDefensiveBuildings(enemyBuildings, hostileUnits, tuning.towerDamage);
     }
 
-    // 3. Terrain-aware, bottleneck-driven settlement expansion around Enemy Castle
+    // 3. Terrain-aware, bottleneck-driven settlement expansion around AI Castle
     if (
       this.tickCount % tuning.expandInterval === 0 &&
       enemyBuildings.length < tuning.maxBuildings
     ) {
-      const castle = enemyBuildings.find(b => b.kind === BuildingType.Castle);
+      const castle = enemyBuildings.find((b) => b.kind === BuildingType.Castle);
       if (castle) {
-        const hasDarkTemple = enemyBuildings.some(b => b.kind === BuildingType.DarkTemple);
-        const hasMushroom = enemyBuildings.some(b => b.kind === BuildingType.MushroomFarm);
-        let nextKind: BuildingType | null = null;
-        if (enemyBuildings.length >= 3 && !hasMushroom) {
-          nextKind = BuildingType.MushroomFarm;
-        } else if (enemyBuildings.length >= 4 && !hasDarkTemple) {
-          nextKind = BuildingType.DarkTemple;
-        } else {
-          const hasMountain = this.hasMountainNearby(castle.x, castle.y, 12);
-          nextKind = pickNextAIBuilding(enemyBuildings, hasMountain);
-        }
+        const hasMountain = this.hasMountainNearby(castle.x, castle.y, 12);
+        const nextKind = pickNextAIBuilding(enemyBuildings, hasMountain);
         if (nextKind !== null) {
           this.expandSettlement(castle, nextKind);
         }
       }
     }
 
-    // 4. Mixed unit reinforcement (faster when Enemy has a Barracks; includes Dark Shamans)
-    const hasBarracks = enemyBuildings.some(b => b.kind === BuildingType.Barracks);
+    // 4. Mixed unit reinforcement (Swordsmen + Archers; faster with Barracks)
+    const hasBarracks = enemyBuildings.some((b) => b.kind === BuildingType.Barracks);
     const reinforceEvery = hasBarracks ? tuning.barracksReinforceInterval : tuning.reinforceInterval;
     if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < tuning.maxGarrison) {
-      const spawnFrom = enemyBuildings.find(b => b.kind === BuildingType.Barracks)
-        ?? enemyBuildings.find(b => b.kind === BuildingType.DarkTemple)
-        ?? enemyBuildings.find(b => b.kind === BuildingType.Castle);
+      const spawnFrom =
+        enemyBuildings.find((b) => b.kind === BuildingType.Barracks) ??
+        enemyBuildings.find((b) => b.kind === BuildingType.Castle);
       if (spawnFrom) {
-        const mod = this.recruitToggle % 4;
-        const kind =
-          mod === 3 ? UnitKind.Shaman : mod === 2 ? UnitKind.Bowman : UnitKind.Swordsman;
+        const kind = this.recruitToggle % 3 === 2 ? UnitKind.Bowman : UnitKind.Swordsman;
         this.recruitToggle++;
-        const u = this.unitManager.spawnUnit(kind, spawnFrom.x - 2, spawnFrom.y - 2);
-        u.ownerId = EnemyAI.ENEMY_OWNER;
+        const sx = Math.max(1, Math.min(this.map.width - 2, spawnFrom.x - 2));
+        const sy = Math.max(1, Math.min(this.map.height - 2, spawnFrom.y - 2));
+        const u = this.unitManager.spawnUnit(kind, sx, sy);
+        u.ownerId = this.ownerId;
         u.stance = UnitStance.StandGround;
       }
     }
 
     // 5. Tactical counter-raid when strike squad reaches difficulty threshold
-    if (hostileToPlayer && this.tickCount % tuning.raidInterval === 0) {
+    if (this.tickCount % tuning.raidInterval === 0) {
       this.launchCounterRaid(enemyFighters, tuning.raidMinSquad);
     }
   }
@@ -207,8 +200,8 @@ export class EnemyAI {
   }
 
   private expandSettlement(castle: { x: number; y: number }, kind: BuildingType): void {
-    const playerCastle = this.economy.buildings.find(
-      b => b.ownerId === EnemyAI.PLAYER_OWNER && b.hp > 0,
+    const hostileCastle = this.economy.buildings.find(
+      (b) => b.ownerId !== this.ownerId && b.hp > 0 && this.isHostile(this.ownerId, b.ownerId),
     );
     const spot = findBestPlacement(
       this.map,
@@ -216,8 +209,8 @@ export class EnemyAI {
       kind,
       castle,
       12,
-      EnemyAI.ENEMY_OWNER,
-      playerCastle ? { x: playerCastle.x, y: playerCastle.y } : null,
+      this.ownerId,
+      hostileCastle ? { x: hostileCastle.x, y: hostileCastle.y } : null,
     );
     if (!spot) return;
 
@@ -239,23 +232,23 @@ export class EnemyAI {
       maxSettlers: maxSettlers(kind),
       destructionTimer: null,
       destructionProgress: null,
-      ownerId: EnemyAI.ENEMY_OWNER,
+      ownerId: this.ownerId,
       garrisonUnitIds: [],
     });
   }
 
   private launchCounterRaid(enemyFighters: import('./Unit').Unit[], minSquad = 5): void {
-    const idle = enemyFighters.filter(u => u.state === UnitState.Idle && u.attackTargetId === null);
+    const idle = enemyFighters.filter((u) => u.state === UnitState.Idle && u.attackTargetId === null);
     if (idle.length < minSquad) return;
 
-    const playerCastle = this.economy.buildings.find(
-      b => b.ownerId === EnemyAI.PLAYER_OWNER && b.hp > 0,
+    const hostileCastle = this.economy.buildings.find(
+      (b) => b.ownerId !== this.ownerId && b.hp > 0 && this.isHostile(this.ownerId, b.ownerId),
     );
-    if (!playerCastle) return;
+    if (!hostileCastle) return;
 
     // Send 3 raiders, keep remaining defenders at home
-    const targetX = Math.max(2, playerCastle.x + 2);
-    const targetY = Math.max(2, playerCastle.y + 2);
+    const targetX = Math.max(2, hostileCastle.x + 2);
+    const targetY = Math.max(2, hostileCastle.y + 2);
     const sendCount = Math.min(3, idle.length);
     for (let i = 0; i < sendCount; i++) {
       const raider = idle[i];

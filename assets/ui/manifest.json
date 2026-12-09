@@ -1,5 +1,5 @@
 {
-  "name": "S4WN — Siedler 4 Web-Native",
+  "name": "S4WN — Mobile Isometric Settlers IV",
   "short_name": "S4WN",
   "icons": [
     {
@@ -29,9 +29,9 @@
     }
   ],
   "start_url": ".",
-  "display": "fullscreen",
-  "orientation": "landscape",
-  "background_color": "#080c18",
-  "theme_color": "#d4a843",
-  "description": "Siedler 4 Web-Native — a modern browser-based reimplementation of the classic Settlers IV"
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#15222e",
+  "theme_color": "#1e2d3b",
+  "description": "Mobile Isometric Settlers IV (Couch Edition) — cozy one-handed 2D isometric RTS with 2–4 player couch co-op & AI"
 }
