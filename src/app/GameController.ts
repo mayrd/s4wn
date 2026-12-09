@@ -397,7 +397,7 @@ export class GameController {
     this.shipRenderer = new ShipRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
     this.cityLifeRenderer = new CityLifeRenderer(this.scene, map, this.glbCache, fowTex, registerShadowCaster);
     this.cityLifeRenderer.setLowQuality(isLowTier);
-    this.decorationRenderer = new DecorationRenderer(this.scene, map, registerShadowCaster);
+    this.decorationRenderer = new DecorationRenderer(this.scene, map, registerShadowCaster, this.glbCache, fowTex);
     this.weatherRenderer = new WeatherRenderer(this.scene, map.width, map.height);
     this.weatherRenderer.setEnabled(!isLowTier);
     this.weatherRenderer.applyTheme(this.themeId);
@@ -405,7 +405,7 @@ export class GameController {
     // Apply selected seasonal / atmospheric theme across sky, IBL, lights, terrain, roads, water & foliage
     this.applyTheme(this.themeId);
 
-    // Preload the 2 active nations', 19 shared 3D resources, 11 sculpted nature, 3 ship & (on GPU) 4 city prop .glb prefabs
+    // Preload the 2 active nations' buildings, units, monuments, 19 shared 3D resources, 11 sculpted nature, 3 ship & (on GPU) 4 city prop .glb prefabs
     void this.glbCache.preloadNations([nation, getOpposingNation(nation)], !isLowTier).then(() => {
       if (this.disposed) return;
       this.buildingRenderer.rebuildCompleted(this.gameLoop.economy.buildings);
@@ -416,6 +416,7 @@ export class GameController {
       this.scenicRenderer.rebuild();
       this.shipRenderer.rebuildAll();
       this.cityLifeRenderer.invalidate();
+      this.decorationRenderer.rebuildAll(this.gameLoop.decorations.getDecorations());
     });
 
     if (this.playbackReplay) {

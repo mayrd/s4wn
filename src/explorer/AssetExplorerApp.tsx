@@ -42,6 +42,8 @@ import {
   SpecialistCatalogEntry,
   SHIP_AND_PROP_CATALOG,
   ShipOrPropCatalogEntry,
+  MONUMENT_MODEL_CATALOG,
+  MonumentCatalogEntry,
   ALL_NATIONS,
   NATION_META,
   PlayableNation,
@@ -54,6 +56,10 @@ import {
   resolveExplorerNation,
 } from './ExplorerTranslations';
 import { ProductionDemoRig } from './ProductionDemoRig';
+import {
+  computeExplorerCameraFraming,
+  matchArticulatedJointKey,
+} from '../game/ExplorerMath';
 import { useTranslation } from '../i18n/i18n';
 import { Locale } from '../i18n/types';
 
@@ -63,10 +69,10 @@ interface ModelStats {
   status: string;
 }
 
-type ExplorerFilter = 'all' | PlayableNation | 'resources' | 'world';
+type ExplorerFilter = 'all' | PlayableNation | 'monuments' | 'resources' | 'world';
 
 type ExplorerItem =
-  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry | ShipOrPropCatalogEntry }
+  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'monuments' | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry | ShipOrPropCatalogEntry | MonumentCatalogEntry }
   | { kind: 'procedural'; id: string; label: string; subtitle: string; filterGroup: 'world'; entry: ProceduralModelEntry };
 
 const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
@@ -76,6 +82,15 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
     label: entry.label,
     subtitle: `${entry.nation} · ${entry.category}`,
     filterGroup: entry.nation,
+    url: entry.url,
+    entry,
+  })),
+  ...MONUMENT_MODEL_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'glb',
+    id: entry.id,
+    label: entry.label,
+    subtitle: `${entry.nation} · ${entry.tier} monument`,
+    filterGroup: 'monuments',
     url: entry.url,
     entry,
   })),
@@ -221,6 +236,7 @@ export function AssetExplorerApp() {
           joints.leg_r.rotation.x = -swing;
           if (joints.arm_l) joints.arm_l.rotation.x = -swing * 0.85;
           if (joints.arm_r) joints.arm_r.rotation.x = swing * 0.85;
+          if (joints.head) joints.head.rotation.y = Math.sin(elapsed * 1.45) * 0.24;
           if (joints.torso) joints.torso.position.y = Math.abs(Math.sin(elapsed * 5.2)) * 0.04;
         }
       }
@@ -325,17 +341,44 @@ export function AssetExplorerApp() {
           setDemoPhase(demo.getPhaseText());
         }
 
-        // Collect articulated unit joints for solo unit walk preview
+        // Collect canonical articulated unit joints (J_Hip/J_Shoulder/J_Torso/J_Head + legacy)
         const joints: Record<string, TransformNode> = {};
         for (const n of [...container.transformNodes, ...container.meshes]) {
-          const lower = n.name.toLowerCase();
-          if (lower.includes('leg_l')) joints.leg_l = n;
-          else if (lower.includes('leg_r')) joints.leg_r = n;
-          else if (lower.includes('arm_l')) joints.arm_l = n;
-          else if (lower.includes('arm_r')) joints.arm_r = n;
-          else if (lower.includes('torso')) joints.torso = n;
+          const key = matchArticulatedJointKey(n.name);
+          if (key && !joints[key]) joints[key] = n;
         }
         unitJointsRef.current = joints;
+
+        // Auto-frame turntable camera cleanly from loaded model bounds (no cropped Castle roofs!)
+        if (cameraRef.current && container.meshes.length > 0) {
+          modelRoot.computeWorldMatrix(true);
+          let minX = Infinity;
+          let minY = Infinity;
+          let minZ = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          let maxZ = -Infinity;
+          for (const m of container.meshes) {
+            if (m.getTotalVertices() === 0) continue;
+            m.computeWorldMatrix(true);
+            const bb = m.getBoundingInfo().boundingBox;
+            minX = Math.min(minX, bb.minimumWorld.x);
+            minY = Math.min(minY, bb.minimumWorld.y);
+            minZ = Math.min(minZ, bb.minimumWorld.z);
+            maxX = Math.max(maxX, bb.maximumWorld.x);
+            maxY = Math.max(maxY, bb.maximumWorld.y);
+            maxZ = Math.max(maxZ, bb.maximumWorld.z);
+          }
+          if (Number.isFinite(minX) && Number.isFinite(maxY)) {
+            const halfX = Math.max((maxX - minX) * 0.5, 0.2);
+            const halfZ = Math.max((maxZ - minZ) * 0.5, 0.2);
+            const framing = computeExplorerCameraFraming(minY, maxY, halfX, halfZ, isBuildingDemo);
+            cameraRef.current.radius = framing.radius;
+            cameraRef.current.setTarget(
+              new Vector3(isBuildingDemo ? 0.35 : (minX + maxX) * 0.5, framing.targetY, isBuildingDemo ? 0.35 : (minZ + maxZ) * 0.5),
+            );
+          }
+        }
 
         loadedDisposablesRef.current = disposables;
 
@@ -399,6 +442,13 @@ export function AssetExplorerApp() {
               {NATION_META[n].label.replace(' Tribe', '')}
             </button>
           ))}
+          <button
+            class={`btn btn-sm ${filter === 'monuments' ? 'btn-active' : ''}`}
+            data-testid="filter-monuments"
+            onClick={() => setFilter('monuments')}
+          >
+            Monuments
+          </button>
           <button class={`btn btn-sm ${filter === 'resources' ? 'btn-active' : ''}`} onClick={() => setFilter('resources')}>
             Resources
           </button>
