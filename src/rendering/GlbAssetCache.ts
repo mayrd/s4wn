@@ -137,13 +137,13 @@ export function resolveUnitGlbUrl(kind: UnitKind, nation: PlayableNation = 'roma
     case UnitKind.Gardener:
       return REQUIRED_ASSETS.specialists.gardener;
     case UnitKind.Shaman:
-      return REQUIRED_ASSETS.models.dark.units.bowman;
+      return REQUIRED_ASSETS.specialists.shaman;
     case UnitKind.SquadLeader:
       return u.swordsman;
     case UnitKind.WarMachine:
-      return u.bowman;
+      return REQUIRED_ASSETS.warMachines[nation] ?? REQUIRED_ASSETS.warMachines.romans;
     case UnitKind.DonkeyCart:
-      return u.settler;
+      return REQUIRED_ASSETS.specialists.donkey_cart;
     default:
       return u.settler;
   }
@@ -154,7 +154,7 @@ export class GlbAssetCache {
 
   constructor(private scene: Scene) {}
 
-  /** Preload only the specified nations (including architectural variations) + shared 3D resource, nature & specialist GLBs. */
+  /** Preload only the specified nations (including architectural variations, monuments & war machines) + shared 3D resource, nature & specialist GLBs. */
   async preloadNations(nations: PlayableNation[], includeCityProps = true): Promise<void> {
     const urls = new Set<string>();
     for (const nation of nations) {
@@ -169,6 +169,8 @@ export class GlbAssetCache {
       if (monuments) {
         for (const u of Object.values(monuments)) urls.add(u);
       }
+      const wm = REQUIRED_ASSETS.warMachines[nation];
+      if (wm) urls.add(wm);
     }
     for (const u of Object.values(REQUIRED_ASSETS.resources)) {
       urls.add(u);

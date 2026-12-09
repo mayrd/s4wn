@@ -19,7 +19,8 @@ import {
 } from '@babylonjs/core';
 import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
-import { UnitState } from '../game/types';
+import { UnitKind, UnitState } from '../game/types';
+import { computeSiegeMotion } from '../game/UnitVisualMath';
 import { buildProceduralUnit } from './AssetRegistry';
 import { GlbAssetCache, resolveUnitGlbUrl, resolveResourceGlbUrl } from './GlbAssetCache';
 import { PlayableNation, getOpposingNation } from '../app/AssetManifest';
@@ -36,6 +37,9 @@ interface UnitJoints {
   armR?: TransformNode;
   hipL?: TransformNode;
   hipR?: TransformNode;
+  wheelL?: TransformNode;
+  wheelR?: TransformNode;
+  siegeArm?: TransformNode;
   pelvisBaseY: number;
 }
 
@@ -283,6 +287,24 @@ export class UnitRenderer {
     unitId: number,
   ): void {
     const j = entry.joints;
+    const hasMechanical = Boolean(j.wheelL || j.wheelR || j.siegeArm);
+    if (hasMechanical) {
+      if (clip === 'death') {
+        entry.body.rotation.x = 0.25;
+        entry.body.rotation.z = 0.35;
+        entry.body.position.y = -0.08;
+        return;
+      }
+      const pose = computeSiegeMotion(clip, timeSec, unitId);
+      entry.body.rotation.x = 0;
+      entry.body.rotation.z = 0;
+      entry.body.position.y = pose.bodyBounceY;
+      setNodeEuler(j.wheelL, pose.wheelSpinX, 0, 0);
+      setNodeEuler(j.wheelR, pose.wheelSpinX, 0, 0);
+      setNodeEuler(j.siegeArm, pose.armPitchX, 0, 0);
+      return;
+    }
+
     const hasArticulated = Boolean(j.pelvis && j.torso && j.armL && j.armR && j.hipL && j.hipR);
 
     if (!hasArticulated) {
@@ -473,8 +495,62 @@ export class UnitRenderer {
       armR: findJoint(body, 'j_shoulderr'),
       hipL: findJoint(body, 'j_hipl'),
       hipR: findJoint(body, 'j_hipr'),
+      wheelL: findJoint(body, 'j_wheell'),
+      wheelR: findJoint(body, 'j_wheelr'),
+      siegeArm: findJoint(body, 'j_arm'),
       pelvisBaseY: pelvis ? pelvis.position.y : 0.44,
     };
+
+    // Iconic golden battle standard & command-aura ring for Squad Leaders (+20% nearby soldier damage)
+    if (u.kind === UnitKind.SquadLeader) {
+      const goldMat = new StandardMaterial(`leader-gold-${u.id}`, this.scene);
+      goldMat.diffuseColor = new Color3(0.95, 0.78, 0.22);
+      goldMat.emissiveColor = new Color3(0.45, 0.34, 0.06);
+      goldMat.specularColor = Color3.Black();
+
+      const flagMat = new StandardMaterial(`leader-flag-${u.id}`, this.scene);
+      flagMat.diffuseColor = owner === 2 ? new Color3(0.22, 0.44, 0.88) : new Color3(0.76, 0.14, 0.14);
+      flagMat.emissiveColor = flagMat.diffuseColor.scale(0.25);
+      flagMat.backFaceCulling = false;
+
+      const standardParent = joints.torso ?? body;
+      const pole = MeshBuilder.CreateCylinder(
+        `leader-pole-${u.id}`,
+        { diameter: 0.036, height: 1.48, tessellation: 6 },
+        this.scene,
+      );
+      pole.parent = standardParent;
+      pole.position.set(0.14, 0.78, -0.18);
+      pole.material = goldMat;
+      pole.isPickable = false;
+
+      const finial = MeshBuilder.CreateSphere(`leader-finial-${u.id}`, { diameter: 0.11, segments: 6 }, this.scene);
+      finial.parent = pole;
+      finial.position.y = 0.76;
+      finial.material = goldMat;
+      finial.isPickable = false;
+
+      const pennant = MeshBuilder.CreatePlane(`leader-pennant-${u.id}`, { width: 0.42, height: 0.28 }, this.scene);
+      pennant.parent = pole;
+      pennant.position.set(0.22, 0.56, 0);
+      pennant.material = flagMat;
+      pennant.isPickable = false;
+
+      const auraMat = new StandardMaterial(`leader-aura-mat-${u.id}`, this.scene);
+      auraMat.diffuseColor = new Color3(1.0, 0.84, 0.22);
+      auraMat.emissiveColor = new Color3(0.95, 0.76, 0.16);
+      auraMat.alpha = 0.55;
+      auraMat.disableLighting = true;
+      const auraRing = MeshBuilder.CreateTorus(
+        `leader-aura-${u.id}`,
+        { diameter: 1.32, thickness: 0.055, tessellation: 22 },
+        this.scene,
+      );
+      auraRing.parent = root;
+      auraRing.position.y = 0.06;
+      auraRing.material = auraMat;
+      auraRing.isPickable = false;
+    }
 
     const animMap: Partial<Record<AnimClip, AnimationGroup>> = {};
     if (glb) {

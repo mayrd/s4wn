@@ -41,8 +41,11 @@ blender --background --python scripts/art_pipeline/build_resources_v2.py
 echo "=== 11/12: 3 Tall Ships & 4 Living-City Props ==="
 blender --background --python scripts/art_pipeline/build_ships_props_v2.py
 
-echo "=== 12/12: 15 Sculpted Faction Monuments (Zierobjekte) ==="
+echo "=== 12/13: 15 Sculpted Faction Monuments (Zierobjekte) ==="
 blender --background --python scripts/art_pipeline/build_monuments_v2.py
+
+echo "=== 13/13: 5 Faction War Machines, Donkey Cart & Dark Shaman ==="
+blender --background --python scripts/art_pipeline/build_siege_special_units_v2.py
 
 echo "=== Validating All Assets ==="
 npm run validate:assets
