@@ -5,7 +5,7 @@
  * Validated at build time by `scripts/validate_assets.mjs` so missing files fail CI.
  */
 
-export const ASSET_VERSION = 'overhaul-v18';
+export const ASSET_VERSION = 'overhaul-v19';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -305,6 +305,15 @@ export const REQUIRED_ASSETS = {
     geologist: '/models/specialists/geologist.glb',
     thief: '/models/specialists/thief.glb',
     gardener: '/models/specialists/gardener.glb',
+    donkey_cart: '/models/specialists/donkey_cart.glb',
+    shaman: '/models/specialists/shaman.glb',
+  },
+  warMachines: {
+    romans: '/models/war_machines/romans_catapult.glb',
+    vikings: '/models/war_machines/vikings_ram.glb',
+    mayans: '/models/war_machines/mayans_cannon.glb',
+    trojans: '/models/war_machines/trojans_ballista.glb',
+    dark: '/models/war_machines/dark_engine.glb',
   },
   ships: {
     cargo_ship: '/models/ships/cargo_ship.glb',
@@ -345,6 +354,25 @@ export const REQUIRED_ASSETS = {
     },
   },
 } as const;
+
+export function getWarMachineGlbUrl(nation: PlayableNation): string {
+  return REQUIRED_ASSETS.warMachines[nation] ?? REQUIRED_ASSETS.warMachines.romans;
+}
+
+export interface WarMachineCatalogEntry {
+  id: string;
+  nation: PlayableNation;
+  label: string;
+  url: string;
+}
+
+export const WAR_MACHINE_MODEL_CATALOG: WarMachineCatalogEntry[] = [
+  { id: 'warmachine-romans', nation: 'romans', label: 'Roman Catapult (.glb)', url: REQUIRED_ASSETS.warMachines.romans },
+  { id: 'warmachine-vikings', nation: 'vikings', label: 'Viking Battering Ram (.glb)', url: REQUIRED_ASSETS.warMachines.vikings },
+  { id: 'warmachine-mayans', nation: 'mayans', label: 'Mayan Cannon (.glb)', url: REQUIRED_ASSETS.warMachines.mayans },
+  { id: 'warmachine-trojans', nation: 'trojans', label: 'Trojan Ballista (.glb)', url: REQUIRED_ASSETS.warMachines.trojans },
+  { id: 'warmachine-dark', nation: 'dark', label: 'Dark Siege Engine (.glb)', url: REQUIRED_ASSETS.warMachines.dark },
+];
 
 export type MonumentTierKey = 'small' | 'medium' | 'grand';
 
@@ -406,6 +434,8 @@ const SPECIALIST_LABELS: Record<keyof typeof REQUIRED_ASSETS.specialists, string
   geologist: 'Geologist (Ore Prospector)',
   thief: 'Thief (Hooded Scout)',
   gardener: 'Gardener (Land Reclaimer)',
+  donkey_cart: 'Donkey Trade Cart (Bulk Logistics)',
+  shaman: 'Dark Shaman (Blight Weaver)',
 };
 
 export const SPECIALIST_MODEL_CATALOG: SpecialistCatalogEntry[] = (

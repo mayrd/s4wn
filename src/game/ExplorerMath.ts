@@ -7,7 +7,16 @@
  *   while tiny carried Resource wares fill the turntable cleanly.
  */
 
-export type ArticulatedJointKey = 'leg_l' | 'leg_r' | 'arm_l' | 'arm_r' | 'torso' | 'head';
+export type ArticulatedJointKey =
+  | 'leg_l'
+  | 'leg_r'
+  | 'arm_l'
+  | 'arm_r'
+  | 'torso'
+  | 'head'
+  | 'wheel_l'
+  | 'wheel_r'
+  | 'siege_arm';
 
 export interface ExplorerCameraFraming {
   radius: number;
@@ -16,8 +25,8 @@ export interface ExplorerCameraFraming {
 
 /**
  * Match a glTF TransformNode / Mesh name to a canonical articulated rig slot.
- * Prefers TransformNode joint names (e.g. `J_HipL`, `J_ShoulderR`) while remaining
- * backward-compatible with legacy `leg_l` / `arm_l` names.
+ * Prefers TransformNode joint names (e.g. `J_HipL`, `J_ShoulderR`, `J_WheelL`, `J_Arm`)
+ * while remaining backward-compatible with legacy `leg_l` / `arm_l` names.
  */
 export function matchArticulatedJointKey(nodeName: string): ArticulatedJointKey | null {
   const lower = nodeName.toLowerCase();
@@ -25,6 +34,9 @@ export function matchArticulatedJointKey(nodeName: string): ArticulatedJointKey 
   if (lower.includes('j_hipr') || lower.includes('leg_r')) return 'leg_r';
   if (lower.includes('j_shoulderl') || lower.includes('arm_l')) return 'arm_l';
   if (lower.includes('j_shoulderr') || lower.includes('arm_r')) return 'arm_r';
+  if (lower.includes('j_wheell')) return 'wheel_l';
+  if (lower.includes('j_wheelr')) return 'wheel_r';
+  if (lower.includes('j_arm')) return 'siege_arm';
   if (lower.includes('j_torso') || lower === 'torso' || lower.endsWith('_torso')) return 'torso';
   if (lower.includes('j_head') || lower === 'head' || lower.endsWith('_head')) return 'head';
   return null;

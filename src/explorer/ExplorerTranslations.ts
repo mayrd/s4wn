@@ -125,6 +125,13 @@ const EXTRA_ITEM_TRANSLATIONS: Record<string, ExplorerTranslationsMap> = {
   'monument-dark-small': { en: 'Dark Rune Totem', de: 'Dunkles Runentotem', fr: 'Totem runique sombre', es: 'Tótem rúnico oscuro' },
   'monument-dark-medium': { en: 'Dark Obsidian Spire', de: 'Dunkler Obsidian-Obelisk', fr: 'Flèche d’obsidienne', es: 'Aguja de obsidiana' },
   'monument-dark-grand': { en: 'Dark Shadow Gate', de: 'Dunkles Schattentor', fr: 'Porte des ombres', es: 'Puerta sombría' },
+  'warmachine-romans': { en: 'Roman Catapult', de: 'Römisches Katapult', fr: 'Catapulte romaine', es: 'Catapulta romana' },
+  'warmachine-vikings': { en: 'Viking Battering Ram', de: 'Wikinger-Rammbock', fr: 'Bélier viking', es: 'Ariete vikingo' },
+  'warmachine-mayans': { en: 'Mayan Cannon', de: 'Maya-Kanone', fr: 'Canon maya', es: 'Cañón maya' },
+  'warmachine-trojans': { en: 'Trojan Ballista', de: 'Trojanische Balliste', fr: 'Baliste troyenne', es: 'Balista troyana' },
+  'warmachine-dark': { en: 'Dark Siege Engine', de: 'Dunkle Belagerungsmaschine', fr: 'Engin de siège sombre', es: 'Máquina de asedio oscura' },
+  'specialist-donkey_cart': { en: 'Donkey Trade Cart', de: 'Eselskarren', fr: 'Charrette à âne', es: 'Carro de burro' },
+  'specialist-shaman': { en: 'Dark Blight Shaman', de: 'Dunkler Schamane', fr: 'Chaman sombre', es: 'Chamán oscuro' },
 };
 
 const VARIANT_SUFFIX: Record<Locale, string> = {

@@ -424,7 +424,10 @@ export class ProductionDemoRig {
       const joints: WorkerJoints = {};
       for (const n of [...workerRes.nodes, ...workerRes.meshes]) {
         const key = matchArticulatedJointKey(n.name);
-        if (key && key !== 'head' && !joints[key]) {
+        if (
+          (key === 'leg_l' || key === 'leg_r' || key === 'arm_l' || key === 'arm_r' || key === 'torso') &&
+          !joints[key]
+        ) {
           joints[key] = n;
         }
       }

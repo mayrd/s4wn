@@ -44,6 +44,8 @@ import {
   ShipOrPropCatalogEntry,
   MONUMENT_MODEL_CATALOG,
   MonumentCatalogEntry,
+  WAR_MACHINE_MODEL_CATALOG,
+  WarMachineCatalogEntry,
   ALL_NATIONS,
   NATION_META,
   PlayableNation,
@@ -72,7 +74,7 @@ interface ModelStats {
 type ExplorerFilter = 'all' | PlayableNation | 'monuments' | 'resources' | 'world';
 
 type ExplorerItem =
-  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'monuments' | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry | ShipOrPropCatalogEntry | MonumentCatalogEntry }
+  | { kind: 'glb'; id: string; label: string; subtitle: string; filterGroup: PlayableNation | 'monuments' | 'resources' | 'world'; url: string; entry?: ModelCatalogEntry | ResourceCatalogEntry | NatureCatalogEntry | SpecialistCatalogEntry | ShipOrPropCatalogEntry | MonumentCatalogEntry | WarMachineCatalogEntry }
   | { kind: 'procedural'; id: string; label: string; subtitle: string; filterGroup: 'world'; entry: ProceduralModelEntry };
 
 const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
@@ -81,6 +83,15 @@ const ALL_EXPLORER_ITEMS: ExplorerItem[] = [
     id: entry.id,
     label: entry.label,
     subtitle: `${entry.nation} · ${entry.category}`,
+    filterGroup: entry.nation,
+    url: entry.url,
+    entry,
+  })),
+  ...WAR_MACHINE_MODEL_CATALOG.map((entry): ExplorerItem => ({
+    kind: 'glb',
+    id: entry.id,
+    label: entry.label,
+    subtitle: `${entry.nation} · war machine`,
     filterGroup: entry.nation,
     url: entry.url,
     entry,
@@ -238,6 +249,21 @@ export function AssetExplorerApp() {
           if (joints.arm_r) joints.arm_r.rotation.x = swing * 0.85;
           if (joints.head) joints.head.rotation.y = Math.sin(elapsed * 1.45) * 0.24;
           if (joints.torso) joints.torso.position.y = Math.abs(Math.sin(elapsed * 5.2)) * 0.04;
+        }
+        if (joints.wheel_l || joints.wheel_r) {
+          const spin = (elapsed * 3.2) % (Math.PI * 2);
+          if (joints.wheel_l) {
+            joints.wheel_l.rotationQuaternion = null;
+            joints.wheel_l.rotation.x = spin;
+          }
+          if (joints.wheel_r) {
+            joints.wheel_r.rotationQuaternion = null;
+            joints.wheel_r.rotation.x = spin;
+          }
+        }
+        if (joints.siege_arm) {
+          joints.siege_arm.rotationQuaternion = null;
+          joints.siege_arm.rotation.x = Math.sin(elapsed * 2.2) * 0.32;
         }
       }
       scene.render();
