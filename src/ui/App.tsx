@@ -1,138 +1,141 @@
 import { useEffect, useState } from 'preact/hooks';
-import { GameStore, GameSnapshot } from '../app/GameStore';
+import { GameStore, GameStoreState } from '../app/GameStore';
 import { MainMenu } from './MainMenu';
 import { TopBar } from './TopBar';
+import { BottomDock } from './BottomDock';
 import { BuildPanel } from './BuildPanel';
 import { SelectionPanel } from './SelectionPanel';
-import { Minimap } from './Minimap';
-import { DebugOverlay } from './DebugOverlay';
-import { TutorialBanner } from './TutorialBanner';
+import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDrawers';
 import { PauseModal } from './PauseModal';
-import { EconomyPanel } from './EconomyPanel';
-import { DiplomacyPanel } from './DiplomacyPanel';
-import { AlertInboxPanel } from './AlertInboxPanel';
 import { OutcomeModal } from './OutcomeModal';
-import { ShortcutsModal } from './ShortcutsModal';
 
-interface AppProps {
-  store: GameStore;
-}
+export function App({ store }: { store: GameStore }) {
+  const [state, setState] = useState<GameStoreState>(store.state);
 
-export function App({ store }: AppProps) {
-  const [snap, setSnap] = useState<GameSnapshot>(() => store.getSnapshot());
+  useEffect(() => store.subscribe(setState), [store]);
 
-  useEffect(() => store.subscribe(setSnap), [store]);
-
-  const commands = store.commands;
-  if (!commands) return null;
-
-  if (snap.screen === 'menu') {
-    return <MainMenu hasSave={snap.hasSave} commands={commands} />;
+  if (state.screen === 'menu') {
+    return (
+      <div class="m-root">
+        <MainMenu state={state} store={store} />
+        {state.toast && <div class="m-toast">{state.toast}</div>}
+      </div>
+    );
   }
 
+  const isPlacing =
+    state.placingBuilding !== null ||
+    state.placingDecoration !== null ||
+    state.pavingRoadMode ||
+    state.settingWorkArea ||
+    state.pingMode;
+
+  const canConfirm =
+    (state.pavingRoadMode && state.pendingRoadCount > 0) ||
+    Boolean(state.pendingPlacementTile?.valid);
+
   return (
-    <>
-      <TopBar snapshot={snap} commands={commands} />
-      <AlertInboxPanel alerts={snap.alerts} unreadCount={snap.unreadAlertCount} commands={commands} />
-      <BuildPanel snapshot={snap} commands={commands} />
-      <SelectionPanel snapshot={snap} commands={commands} />
-      {snap.tutorial && <TutorialBanner tutorial={snap.tutorial} commands={commands} />}
-      {snap.minimap && (
-        <Minimap
-          minimap={snap.minimap}
-          territoryVisible={snap.debug.territoryVisible}
-          commands={commands}
-        />
-      )}
-      <DebugOverlay debug={snap.debug} commands={commands} />
-      {snap.economyPanelOpen && <EconomyPanel snap={snap} commands={commands} />}
-      {snap.diplomacyPanelOpen && <DiplomacyPanel snap={snap} commands={commands} />}
-      {snap.shortcutsModalOpen && <ShortcutsModal commands={commands} />}
-      {snap.pauseMenuOpen && (
-        <PauseModal
-          slots={snap.saveSlots}
-          quality={snap.quality}
-          dayDuskCycle={snap.dayDuskCycle}
-          weatherOverride={snap.weatherOverride}
-          autoSaveEnabled={snap.autoSaveEnabled}
-          sfxVolume={snap.sfxVolume}
-          ambienceVolume={snap.ambienceVolume}
-          musicVolume={snap.musicVolume}
-          commands={commands}
-        />
+    <div class="m-root m-playing">
+      <TopBar state={state} store={store} />
+
+      {/* Right-Edge One-Handed Zoom & Castle Focus Rail */}
+      <div class="m-zoom-rail" aria-label="Camera Zoom Controls">
+        <button
+          type="button"
+          class="m-rail-btn"
+          aria-label="Zoom In"
+          onClick={() => store.commands.setZoom(state.zoom * 1.2)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          class="m-rail-btn"
+          aria-label="Zoom Out"
+          onClick={() => store.commands.setZoom(state.zoom / 1.2)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="m-rail-btn"
+          aria-label="Center on Castle"
+          onClick={() => store.commands.focusCastle()}
+        >
+          🏰
+        </button>
+      </div>
+
+      {/* Floating Alert Jump Pill */}
+      {state.alerts.length > 0 && !isPlacing && (
+        <button
+          type="button"
+          class="m-alert-pill"
+          onClick={() => store.commands.focusTile(state.alerts[0].x, state.alerts[0].y)}
+        >
+          🔔 {state.alerts[0].title}
+        </button>
       )}
 
-      {snap.campaignProgress && (
-        <aside class="campaign-hud" data-testid="campaign-objectives">
-          <div class="campaign-hud-title">📜 {snap.campaignProgress.title}</div>
-          <ul class="campaign-hud-list">
-            {snap.campaignProgress.objectives.map((obj) => (
-              <li key={obj.id} class={obj.done ? 'obj-done' : ''}>
-                <span>{obj.done ? '✅' : '⬜'} {obj.label}</span>
-                <span class="obj-prog">{obj.progress}</span>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
+      {/* Floating Toast Notification */}
+      {state.toast && <div class="m-toast">{state.toast}</div>}
 
-      {!snap.campaignProgress && snap.victoryProgress && (
-        <aside class="campaign-hud" data-testid="victory-goal-hud">
-          <div class="campaign-hud-title">🏆 {snap.victoryProgress.title}</div>
-          <ul class="campaign-hud-list">
-            <li class={snap.victoryProgress.achieved ? 'obj-done' : ''}>
-              <span>{snap.victoryProgress.achieved ? '✅' : '🎯'} {snap.victoryProgress.title}</span>
-              <span class="obj-prog">{snap.victoryProgress.progress}</span>
-            </li>
-            {snap.mapSeed !== null && (
-              <li style={{ opacity: 0.78, fontSize: '0.7rem' }}>
-                <span>🎲 Seed</span>
-                <span class="obj-prog">#{snap.mapSeed}</span>
-              </li>
+      {/* Floating Confirm / Cancel Bar for Placement & Road Paving */}
+      {isPlacing && (
+        <div class="m-confirm-bar" data-testid="placement-bar">
+          <span class="m-confirm-hint">
+            {state.pavingRoadMode
+              ? state.pendingRoadCount > 0
+                ? `Road: ${state.pendingRoadCount} tiles`
+                : 'Drag across land to pave'
+              : state.settingWorkArea
+                ? 'Tap map to set Work Flag'
+                : state.pingMode
+                  ? 'Tap map to Ping Allies'
+                  : state.pendingPlacementTile
+                    ? state.pendingPlacementTile.valid
+                      ? 'Spot ready — tap ✓ to build'
+                      : 'Invalid spot — tap a green badge'
+                    : 'Tap a green spot to place'}
+          </span>
+          <div class="m-confirm-btns">
+            {(state.placingBuilding !== null || state.placingDecoration !== null || state.pavingRoadMode) && (
+              <button
+                type="button"
+                class="m-action-btn primary"
+                disabled={!canConfirm}
+                data-testid="btn-confirm-place"
+                onClick={() => store.commands.confirmPlacement()}
+              >
+                ✓ Build
+              </button>
             )}
-          </ul>
-        </aside>
-      )}
-
-      {snap.controlGroups.length > 0 && (
-        <div class="control-groups-bar" data-testid="control-groups-bar">
-          {snap.controlGroups.map((g) => (
             <button
-              key={g.slot}
               type="button"
-              class="btn btn-sm cg-pill"
-              data-testid={`control-group-${g.slot}`}
-              title={`Group ${g.slot} (${g.count}) — click or press ${g.slot}`}
-              onClick={() => commands.recallControlGroup(g.slot)}
+              class="m-action-btn"
+              data-testid="btn-cancel-mode"
+              onClick={() => store.commands.cancelModes()}
             >
-              <span class="cg-key">{g.slot}</span>
-              <span class="cg-count">{g.count}</span>
+              ✕
             </button>
-          ))}
+          </div>
         </div>
       )}
 
-      {snap.statusMessage && (
-        <div class="status-toast" data-testid="status-toast">
-          {snap.statusMessage}
-        </div>
-      )}
+      {/* Active Bottom Drawer OR Context Selection Sheet */}
+      <div class="m-bottom-stack">
+        {!isPlacing && state.activeTab === 'build' && <BuildPanel state={state} store={store} />}
+        {!isPlacing && state.activeTab === 'settlers' && <SettlersDrawer state={state} store={store} />}
+        {!isPlacing && state.activeTab === 'economy' && <EconomyDrawer state={state} store={store} />}
+        {!isPlacing && state.activeTab === 'army' && <ArmyDrawer state={state} store={store} />}
+        {!isPlacing && state.activeTab === 'map' && <MapDrawer state={state} store={store} />}
+        {!isPlacing && state.activeTab === 'none' && <SelectionPanel state={state} store={store} />}
 
-      {snap.selectionBox && (
-        <div
-          class="selection-rect"
-          style={{
-            left: `${snap.selectionBox.x1}px`,
-            top: `${snap.selectionBox.y1}px`,
-            width: `${snap.selectionBox.x2 - snap.selectionBox.x1}px`,
-            height: `${snap.selectionBox.y2 - snap.selectionBox.y1}px`,
-          }}
-        />
-      )}
+        <BottomDock state={state} store={store} />
+      </div>
 
-      {snap.outcome !== 'playing' && (
-        <OutcomeModal snapshot={snap} commands={commands} />
-      )}
-    </>
+      <PauseModal state={state} store={store} />
+      <OutcomeModal state={state} store={store} />
+    </div>
   );
 }

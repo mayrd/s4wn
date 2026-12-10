@@ -1,343 +1,276 @@
 /**
- * S4WN v2 — Lightweight Entry Point
+ * S4WN v3 — Mobile Isometric Settlers IV (Couch Edition) Entry Point
  *
- * Mounts the Preact UI immediately without loading Babylon.js.
- * Dynamically imports GameController only when the player starts or loads a match.
+ * Boots the lightweight Preact portrait HUD immediately and starts the
+ * PixiJS 8 IsoGameSession on match start (solo or 2–4P couch room).
  */
 
-import { render, h } from 'preact';
+import { h, render } from 'preact';
 import { errorHandler } from './core/ErrorHandler';
 import { SaveManager } from './core/SaveManager';
-import { GameStore } from './app/GameStore';
+import {
+  MultiplayerClient,
+  PlayerSlotId,
+  RoomSeatInfo,
+  RoomStatePayload,
+  resolveDefaultRelayUrl,
+} from './core/MultiplayerNetcode';
+import { CouchMatchConfig, CouchNation, CouchSeatConfig, SeatPlayerId } from './game/CouchMatchSetup';
+import { GameStore, MapSizeOption } from './app/GameStore';
+import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
 import { App } from './ui/App';
 import './ui/styles.css';
 
 errorHandler.init();
 
 const uiRoot = document.getElementById('ui-root');
-const params = new URLSearchParams(window.location.search);
-const isExplorerRoute = params.get('explorer') === '1';
-const isEditorRoute = params.get('editor') === '1';
-
-function mountStandaloneEditor(
-  size: import('./app/GameStore').MapSizeOption = 80,
-  theme: import('./game/VisualThemes').ThemeId = 'spring',
-  onPlayMap?: (mapJson: string) => void,
-): void {
-  if (!uiRoot) return;
-  void import('./ui/MapEditorApp').then(({ MapEditorApp }) => {
-    render(
-      h(MapEditorApp, {
-        initialSize: size,
-        initialTheme: theme,
-        onPlayMap,
-        onExit: () => {
-          if (isEditorRoute) {
-            window.location.href = '/';
-          } else {
-            bootGameApp();
-          }
-        },
-      }),
-      uiRoot,
-    );
-  });
-}
-
-if (isExplorerRoute && uiRoot) {
-  void import('./explorer/AssetExplorerApp').then(({ AssetExplorerApp }) => {
-    render(h(AssetExplorerApp, {}), uiRoot);
-  });
-} else if (isEditorRoute && uiRoot) {
-  mountStandaloneEditor(80, 'spring');
-} else {
-  bootGameApp();
-}
-
-function bootGameApp(): void {
 const store = new GameStore(SaveManager.hasSave());
 
-type ControllerType = import('./app/GameController').GameController;
-let controller: ControllerType | null = null;
+let session: IsoGameSession | null = null;
+let mpClient: MultiplayerClient | null = null;
 
-async function startMatch(
-  mode: 'new' | 'load' | 'tutorial',
-  nation: import('./app/AssetManifest').PlayableNation = 'romans',
-  mapSize: import('./app/GameStore').MapSizeOption = 80,
-  theme: import('./game/VisualThemes').ThemeId = 'spring',
-  playbackReplay?: import('./core/ReplayLog').ReplayLog,
-  scenario: import('./game/ScenarioPresets').ScenarioId = 'standard',
-  customMap?: import('./game/ScenarioPresets').CustomMapPayload,
-  campaignMissionId?: string,
-  mpSession?: {
-    client: import('./core/MultiplayerNetcode').MultiplayerClient;
-    room: import('./core/MultiplayerNetcode').RoomStatePayload;
-    playerId: 1 | 2;
-  },
-  difficulty: import('./game/EnemyAI').DifficultyLevel = 'normal',
-  victoryMode: import('./game/VictoryConditions').VictoryConditionId = 'domination',
-  mapSeed?: number,
+function disposeSession(): void {
+  if (session) {
+    session.dispose();
+    session = null;
+  }
+}
+
+async function bootSession(
+  config: CouchMatchConfig,
+  loadSaved = false,
+  mpCtx?: ActiveMpContext,
 ): Promise<void> {
-  if (controller) {
-    controller.dispose();
-    controller = null;
-  }
+  disposeSession();
   const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement | null;
-  if (!canvas) {
-    throw new Error('Missing #renderCanvas element');
+  if (!canvas) throw new Error('Missing #renderCanvas');
+
+  const next = new IsoGameSession(canvas, store, config, loadSaved, mpCtx);
+  session = next;
+  (window as unknown as { s4wnSession?: IsoGameSession }).s4wnSession = next;
+  store.update({
+    screen: 'playing',
+    activeTab: 'none',
+    pauseMenuOpen: false,
+    outcome: 'playing',
+    localPlayerId: config.localPlayerId ?? 1,
+    mapSize: (config.width as MapSizeOption) ?? 72,
+  });
+  await next.start();
+}
+
+function buildSeatsFromRoom(room: RoomStatePayload): CouchSeatConfig[] {
+  if (room.seats && room.seats.length > 0) {
+    return room.seats
+      .filter((s) => s.kind !== 'empty')
+      .map((s) => ({
+        playerId: s.playerId,
+        kind: s.kind === 'human' ? 'human' : 'ai',
+        nation: s.nation,
+        team: s.team,
+        difficulty: s.difficulty ?? 'normal',
+      }));
   }
-  const { GameController } = await import('./app/GameController');
-  controller = new GameController(
-    canvas,
-    store,
-    mode,
-    nation,
-    mapSize,
-    theme,
-    playbackReplay,
-    scenario,
-    customMap,
-    campaignMissionId,
-    mpSession,
-    difficulty,
-    victoryMode,
-    mapSeed,
-  );
-  (window as unknown as { s4wnController?: ControllerType }).s4wnController = controller;
+  return room.peers.map((p) => ({
+    playerId: p.playerId,
+    kind: 'human',
+    nation: (p.nation as CouchNation) || 'romans',
+    team: p.team ?? (room.mode === 'coop' ? 1 : p.playerId),
+  }));
+}
+
+function ensureMpClient(): MultiplayerClient {
+  if (mpClient) return mpClient;
+  mpClient = new MultiplayerClient({
+    onRoomState: (room, playerId) => {
+      store.update({ mpConnected: true, mpRoom: room, localPlayerId: playerId });
+    },
+    onMatchStart: (room, playerId) => {
+      store.update({ mpConnected: true, mpRoom: room, localPlayerId: playerId });
+      const seats = buildSeatsFromRoom(room);
+      void bootSession(
+        {
+          width: room.mapSize || 72,
+          height: room.mapSize || 72,
+          seats,
+          localPlayerId: playerId,
+          seed: room.seed,
+        },
+        false,
+        { client: mpClient!, room, playerId },
+      );
+    },
+    onRemoteTurn: (tick, playerId, commands, checksum) => {
+      session?.receiveRemoteTurn(tick, playerId, commands, checksum);
+    },
+    onMapPing: (from, x, y, label) => {
+      session?.receiveMapPing(from, x, y, label);
+    },
+    onSyncRequest: (from) => {
+      if (session && mpClient?.playerId === 1) {
+        mpClient.sendSyncSnapshot(from, session.exportSnapshotJson());
+      }
+    },
+    onSyncSnapshot: (snapshotJson) => {
+      session?.applySnapshotJson(snapshotJson);
+    },
+    onChat: (from, text) => {
+      store.update({
+        mpChatLog: [...store.state.mpChatLog.slice(-15), { from, text }],
+      });
+      store.showToast(`P${from}: ${text}`);
+    },
+    onError: (msg) => {
+      store.showToast(msg, 3200);
+    },
+    onClose: () => {
+      store.update({ mpConnected: false });
+    },
+  });
+  return mpClient;
 }
 
 store.commands = {
-  startNewSkirmish: (
-    nation = 'romans',
-    mapSize = 80,
-    theme = 'spring',
-    scenario = 'standard',
-    difficulty = 'normal',
-    victoryMode = 'domination',
-    mapSeed,
-  ) => {
-    void startMatch(
-      'new',
-      nation,
-      mapSize,
-      theme,
-      undefined,
-      scenario,
-      undefined,
-      undefined,
-      undefined,
-      difficulty,
-      victoryMode,
-      mapSeed,
-    ).catch((err) => errorHandler.handleError('StartMatch', err));
+  startSoloMatch: (nation, mapSize, aiCount, difficulty) => {
+    const aiNations: CouchNation[] = ['vikings', 'mayans', 'romans'].filter((n) => n !== nation) as CouchNation[];
+    aiNations.push(nation);
+    const seats: CouchSeatConfig[] = [
+      { playerId: 1, kind: 'human', nation, team: 1 },
+    ];
+    for (let i = 0; i < Math.min(3, Math.max(1, aiCount)); i++) {
+      seats.push({
+        playerId: (i + 2) as SeatPlayerId,
+        kind: 'ai',
+        nation: aiNations[i % aiNations.length],
+        team: i + 2,
+        difficulty,
+      });
+    }
+    void bootSession({ width: mapSize, height: mapSize, seats, localPlayerId: 1 });
   },
-  startMultiplayerMatch: (session) => {
-    const peer = session.room.peers.find((p) => p.playerId === session.playerId);
-    const nation = (peer?.nation ?? 'romans') as import('./app/AssetManifest').PlayableNation;
-    const mapSize = (session.room.mapSize === 64 || session.room.mapSize === 100 ? session.room.mapSize : 80) as import('./app/GameStore').MapSizeOption;
-    const theme = (session.room.theme || 'spring') as import('./game/VisualThemes').ThemeId;
-    const scenario = session.room.mode === 'coop' ? 'dark_invasion' : 'standard';
-    void startMatch('new', nation, mapSize, theme, undefined, scenario, undefined, undefined, session).catch((err) =>
-      errorHandler.handleError('StartMultiplayer', err),
+
+  startCouchMatch: (seats, mapSize, localPlayerId, seed) => {
+    void bootSession({ width: mapSize, height: mapSize, seats, localPlayerId, seed });
+  },
+
+  continueSavedGame: () => {
+    void bootSession(
+      {
+        width: 72,
+        height: 72,
+        seats: [
+          { playerId: 1, kind: 'human', nation: 'romans', team: 1 },
+          { playerId: 2, kind: 'ai', nation: 'vikings', team: 2, difficulty: 'normal' },
+        ],
+        localPlayerId: 1,
+      },
+      true,
     );
   },
-  startCampaignMission: (missionId: string) => {
-    void (async () => {
-      const { CAMPAIGN_MISSIONS } = await import('./game/CampaignMissions');
-      const m = CAMPAIGN_MISSIONS.find((x) => x.id === missionId);
-      if (!m) return;
-      await startMatch(
-        'new',
-        m.nation,
-        m.mapSize,
-        m.theme,
-        undefined,
-        m.scenario,
-        undefined,
-        m.id,
-        undefined,
-        m.difficulty ?? 'normal',
-        m.victoryMode ?? 'domination',
-      );
-    })().catch((err) => errorHandler.handleError('StartCampaign', err));
-  },
-  startCustomMap: (mapJson: string, nation = 'romans') => {
-    void (async () => {
-      const { parseCustomMapJson } = await import('./game/ScenarioPresets');
-      const custom = parseCustomMapJson(mapJson);
-      const mapSize = ([64, 80, 100].includes(custom.width) ? custom.width : 80) as import('./app/GameStore').MapSizeOption;
-      const theme = custom.theme ?? 'spring';
-      if (uiRoot) render(h(App, { store }), uiRoot);
-      await startMatch('new', nation, mapSize, theme, undefined, 'standard', custom);
-    })().catch((err) => errorHandler.handleError('StartCustomMap', err));
-  },
-  startTutorial: () => {
-    void startMatch('tutorial', 'romans', 80, 'spring').catch((err) => errorHandler.handleError('StartTutorial', err));
-  },
-  loadSavedGame: () => {
-    const saved = SaveManager.load(0);
-    const nation = (saved?.nation && ['romans', 'vikings', 'mayans', 'trojans'].includes(saved.nation)
-      ? saved.nation
-      : 'romans') as import('./app/AssetManifest').PlayableNation;
-    const savedMapW = (saved?.map as { width?: number } | undefined)?.width;
-    const mapSize = (savedMapW === 64 || savedMapW === 100 ? savedMapW : 80) as import('./app/GameStore').MapSizeOption;
-    const theme = (saved?.theme && ['spring', 'summer', 'autumn', 'winter', 'dark'].includes(saved.theme)
-      ? saved.theme
-      : 'spring') as import('./game/VisualThemes').ThemeId;
-    const difficulty = (saved?.difficulty === 'easy' || saved?.difficulty === 'hard'
-      ? saved.difficulty
-      : 'normal') as import('./game/EnemyAI').DifficultyLevel;
-    const campaignMissionId = saved?.campaignMissionId ?? undefined;
-    const victoryMode = (saved?.victoryMode === 'economic' ||
-    saved?.victoryMode === 'monument' ||
-    saved?.victoryMode === 'diplomatic'
-      ? saved.victoryMode
-      : 'domination') as import('./game/VictoryConditions').VictoryConditionId;
-    const mapSeed = typeof saved?.mapSeed === 'number' ? saved.mapSeed : undefined;
-    void startMatch(
-      'load',
-      nation,
-      mapSize,
-      theme,
-      undefined,
-      'standard',
-      undefined,
-      campaignMissionId,
-      undefined,
-      difficulty,
-      victoryMode,
-      mapSeed,
-    ).catch((err) => errorHandler.handleError('LoadMatch', err));
-  },
-  watchReplay: (replayJson: string) => {
-    void (async () => {
-      const { ReplayLog } = await import('./core/ReplayLog');
-      const replay = ReplayLog.fromJson(replayJson);
-      const nation = (replay.meta.nation as import('./app/AssetManifest').PlayableNation) || 'romans';
-      const mapSize = ([64, 80, 100].includes(replay.meta.mapSize) ? replay.meta.mapSize : 80) as import('./app/GameStore').MapSizeOption;
-      const theme = (replay.meta.theme as import('./game/VisualThemes').ThemeId) || 'spring';
-      await startMatch('new', nation, mapSize, theme, replay);
-    })().catch((err) => errorHandler.handleError('WatchReplay', err));
-  },
-  openMapEditor: (mapSize = 80, theme = 'spring') => {
-    if (controller) {
-      controller.dispose();
-      controller = null;
-    }
-    mountStandaloneEditor(mapSize, theme, (mapJson) => {
-      store.commands?.startCustomMap(mapJson, 'romans');
-    });
-  },
-  exitToMenu: () => {
-    if (controller) {
-      controller.dispose();
-      controller = null;
-    }
+
+  returnToMenu: () => {
+    disposeSession();
     store.update({
       screen: 'menu',
-      hasSave: SaveManager.hasSave(),
       pauseMenuOpen: false,
-      placingBuilding: null,
+      outcome: 'playing',
+      activeTab: 'none',
       selectedBuilding: null,
-      selectedUnits: [],
-      selectionBox: null,
-      statusMessage: null,
-      tutorial: null,
+      selectedUnits: null,
+      hasSave: SaveManager.hasSave(),
     });
   },
-  toggleDayDusk: () => controller?.toggleDayDusk(),
-  togglePauseMenu: () => controller?.togglePauseMenu(),
-  toggleEconomyPanel: () => controller?.toggleEconomyPanel(),
-  toggleWareFlow: () => controller?.toggleWareFlow(),
-  setDistributionPriority: (r, b, p) => controller?.setDistributionPriority(r, b, p),
-  setTargetQuantity: (r, target) => controller?.setTargetQuantity(r, target),
-  marketSell: (r) => controller?.marketSell(r),
-  marketBuy: (r) => controller?.marketBuy(r),
-  setTradePreferredExport: (kind, r) => controller?.setTradePreferredExport(kind, r),
-  openTradePanel: () => controller?.openTradePanel(),
-  toggleDiplomacyPanel: () => controller?.toggleDiplomacyPanel(),
-  sendTribute: (r) => controller?.sendTribute(r),
-  proposeCeasefire: () => controller?.proposeCeasefire(),
-  proposePeace: () => controller?.proposePeace(),
-  proposeAlliance: () => controller?.proposeAlliance(),
-  declareWar: () => controller?.declareWar(),
-  markAlertRead: (id) => controller?.markAlertRead(id),
-  dismissAlert: (id) => controller?.dismissAlert(id),
-  clearAlerts: () => controller?.clearAlerts(),
-  toggleRoadMode: () => controller?.toggleRoadMode(),
-  sendGeologist: () => controller?.sendGeologist(),
-  relocateWorkArea: (idx) => controller?.relocateWorkArea(idx),
-  toggleEditor: () => controller?.toggleEditor(),
-  setEditorTool: (tool) => controller?.setEditorTool(tool),
-  setEditorRadius: (radius) => controller?.setEditorRadius(radius),
-  rebuildNature: () => controller?.rebuildNature(),
-  exportMapJson: () => controller?.exportMapJson(),
-  saveGame: () => controller?.saveGame(),
-  saveSlot: (slot) => controller?.saveSlot(slot),
-  loadSlot: (slot) => controller?.loadSlot(slot),
-  deleteSlot: (slot) => controller?.deleteSlot(slot),
-  exportSave: () => controller?.exportSave(),
-  exportReplay: () => controller?.exportReplay(),
-  garrisonBuilding: (idx) => controller?.garrisonBuilding(idx),
-  releaseGarrison: (idx) => controller?.releaseGarrison(idx),
-  togglePause: () => controller?.togglePause(),
-  toggleMute: () => controller?.toggleMute(),
-  setSfxVolume: (v) => controller?.setSfxVolume(v),
-  setAmbienceVolume: (v) => controller?.setAmbienceVolume(v),
-  setMusicVolume: (v) => controller?.setMusicVolume(v),
-  cycleTheme: () => controller?.cycleTheme(),
-  cycleWeather: () => controller?.cycleWeather(),
-  cycleIdleSpecialist: () => controller?.cycleIdleSpecialist(),
-  cycleStalledBuilding: () => controller?.cycleStalledBuilding(),
-  cycleQuality: () => controller?.cycleQuality(),
-  setGameSpeed: (speed) => controller?.setGameSpeed(speed),
-  setPlacingBuilding: (kind) => controller?.setPlacingBuilding(kind),
-  setPlacingDecoration: (tier) => controller?.setPlacingDecoration(tier),
-  recruitUnit: (kind) => controller?.recruitUnit(kind),
-  promoteSelectedUnits: () => controller?.promoteSelectedUnits(),
-  commissionVessel: (idx, kind) => controller?.commissionVessel(idx, kind),
-  castSpell: (spellId) => controller?.castSpell(spellId),
-  toggleBuildingPause: (idx) => controller?.toggleBuildingPause(idx),
-  setAllWorkshopsPaused: (paused) => controller?.setAllWorkshopsPaused(paused),
-  toggleShortcutsModal: () => controller?.toggleShortcutsModal(),
-  toggleConstructionPriority: (idx) => controller?.toggleConstructionPriority(idx),
-  repairBuilding: (idx) => controller?.repairBuilding(idx),
-  enqueueTraining: (kind) => controller?.enqueueTraining(kind),
-  cancelTrainingAt: (index) => controller?.cancelTrainingAt(index),
-  toggleAutoSave: () => controller?.toggleAutoSave(),
-  convertSpecialistToSettler: (kind) => controller?.convertSpecialistToSettler(kind),
-  selectUnitsByKind: (filter) => controller?.selectUnitsByKind(filter),
-  toggleStorageResource: (idx, res) => controller?.toggleStorageResource(idx, res),
-  setAllStorageResources: (idx, allowed) => controller?.setAllStorageResources(idx, allowed),
-  demolishBuilding: (idx) => controller?.demolishBuilding(idx),
-  setSelectedUnitsStance: (stance) => controller?.setSelectedUnitsStance(stance),
-  startPatrolOrder: () => controller?.startPatrolOrder(),
-  startAttackMoveOrder: () => controller?.startAttackMoveOrder(),
-  stopSelectedUnits: () => controller?.stopSelectedUnits(),
-  pioneerExpandHere: () => controller?.pioneerExpandHere(),
-  geologistSurveyHere: () => controller?.geologistSurveyHere(),
-  thiefInfiltrate: () => controller?.thiefInfiltrate(),
-  gardenerPurify: () => controller?.gardenerPurify(),
-  focusCamera: (x, z) => controller?.focusCamera(x, z),
-  focusCastle: () => controller?.focusCastle(),
-  recallControlGroup: (slot) => controller?.recallControlGroup(slot),
-  skipTutorialStep: () => controller?.skipTutorialStep(),
-  closeTutorial: () => controller?.closeTutorial(),
-  toggleDebug: () => controller?.toggleDebug(),
-  toggleFog: () => controller?.toggleFog(),
-  toggleTerritory: () => controller?.toggleTerritory(),
-  toggleWireframe: () => controller?.toggleWireframe(),
-  openBabylonInspector: () => {
-    void controller?.openBabylonInspector();
+
+  setZoom: (z) => session?.setZoom(z),
+  focusCastle: () => session?.focusCastle(),
+  focusTile: (x, y) => session?.focusTile(x, y),
+  togglePause: () => {
+    if (!session) return;
+    session.loop.togglePause();
+    session.syncStore();
   },
+  cycleGameSpeed: () => {
+    if (!session) return;
+    const speeds = [1, 2, 0.5];
+    const cur = session.loop.state.gameSpeed;
+    const next = speeds[(speeds.indexOf(cur) + 1) % speeds.length];
+    session.loop.state.isPaused = false;
+    session.loop.setGameSpeed(next);
+    session.syncStore();
+  },
+
+  startPlaceBuilding: (kind) => session?.startPlaceBuilding(kind),
+  startPlaceDecoration: (tier) => session?.startPlaceDecoration(tier),
+  startPaveRoad: () => session?.startPaveRoad(),
+  confirmPlacement: () => session?.confirmPlacement(),
+  cancelModes: () => session?.cancelModes(),
+
+  toggleSelectedBuildingPause: () => session?.toggleSelectedBuildingPause(),
+  startSetWorkArea: () => session?.startSetWorkArea(),
+  recruitFromSelected: (role) => session?.recruitUnit(role),
+  garrisonSelectedTower: () => session?.garrisonSelectedTower(),
+  demolishSelectedBuilding: () => session?.demolishSelectedBuilding(),
+
+  selectUnitGroup: (group) => session?.selectUnitGroup(group),
+  issueUnitStanceOrStop: (action) => session?.issueUnitAction(action),
+  recruitQuickUnit: (role) => session?.recruitUnit(role, -1),
+
+  setDistributionPriority: (resource, building, weight) => {
+    session?.loop.distribution.setPriority(resource, building, weight);
+    session?.syncStore();
+  },
+  getDistributionSnapshot: () => {
+    if (!session) return [];
+    return session.loop.distribution.getRules().map((r) => ({
+      resource: r.resource,
+      building: r.building,
+      weight: r.priority,
+    }));
+  },
+
+  togglePingMode: () => {
+    store.update({ pingMode: !store.state.pingMode, activeTab: 'none' });
+  },
+  sendCouchChat: (text) => {
+    mpClient?.sendChat(text);
+    store.showToast(`You: ${text}`);
+  },
+  hostCouchRoom: async (nation, mode, mapSize, seats) => {
+    const client = ensureMpClient();
+    const url = resolveDefaultRelayUrl();
+    await client.connect(url);
+    client.createRoom(nation, mode, mapSize, 'spring', seats);
+  },
+  joinCouchRoom: async (roomCode, nation) => {
+    const client = ensureMpClient();
+    const url = resolveDefaultRelayUrl();
+    await client.connect(url);
+    client.joinRoom(roomCode, nation);
+  },
+  updateCouchSeats: (seats: RoomSeatInfo[]) => {
+    mpClient?.updateSeats(seats);
+  },
+  launchCouchRoomMatch: () => {
+    mpClient?.startMatch();
+  },
+  leaveCouchRoom: () => {
+    mpClient?.disconnect();
+    mpClient = null;
+    store.update({ mpConnected: false, mpRoom: null, localPlayerId: 1 as PlayerSlotId });
+  },
+
+  saveGame: (slot = 0) => session?.saveGame(slot),
+  setAudioVolumes: (sfx, ambience, music, muted) => {
+    store.update({ sfxVolume: sfx, ambienceVolume: ambience, musicVolume: music, muted });
+    if (session) {
+      session.sound.setSfxVolume(muted ? 0 : sfx);
+      session.sound.setAmbienceVolume(muted ? 0 : ambience);
+      session.sound.setMusicVolume(muted ? 0 : music);
+    }
+  },
+  getMinimapData: () => session?.getMinimapData() ?? null,
 };
 
 if (uiRoot) {
   render(h(App, { store }), uiRoot);
-}
-
-window.addEventListener('beforeunload', () => {
-  controller?.dispose();
-  controller = null;
-});
 }

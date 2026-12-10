@@ -1,29 +1,28 @@
-# S4WN — Production Caddy 2 Configuration
-# Serves the static Vite bundle + 3D GLB/PNG assets with compression and caching.
+# S4WN v3 — Production Caddy 2 Configuration
+# Serves the Mobile Isometric PWA + proxies /ws to the 2–4P couch multiplayer relay.
 
 :80 {
-	# Lightweight healthcheck endpoint (used by Docker HEALTHCHECK)
 	respond /healthz "ok" 200
+
+	# Couch Multiplayer WebSocket Relay (2–4 players + AI)
+	handle /ws {
+		reverse_proxy 127.0.0.1:8767
+	}
 
 	root * /usr/share/caddy
 	encode zstd gzip
 
-	# Security headers
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
-		Cross-Origin-Opener-Policy same-origin
 	}
 
-	# Long-lived immutable cache for Vite content-hashed JS/CSS bundles
 	@hashed path /assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
 
-	# Revalidate unhashed 3D models, textures, and icons via ETag so new deploys appear immediately
-	@static_media path *.glb *.png *.webp *.ico *.json
+	@static_media path *.png *.webp *.ico *.json
 	header @static_media Cache-Control "no-cache"
 
-	# Always revalidate HTML entry point so new deployments load immediately
 	@html path / /index.html
 	header @html Cache-Control "no-cache"
 

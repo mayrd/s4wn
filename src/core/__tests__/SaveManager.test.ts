@@ -92,7 +92,7 @@ describe('SaveManager', () => {
       // Load
       const data = SaveManager.load();
       expect(data).not.toBeNull();
-      expect(data!.version).toBe(2);
+      expect(data!.version).toBe(3);
       expect(data!.gameState.gameTime).toBe(123);
       expect(data!.gameState.isPaused).toBe(true); // always loads paused
     });
@@ -127,13 +127,12 @@ describe('SaveManager', () => {
       SaveManager.deleteSave(2);
     });
 
-    it('should restore real Unit instances and full v2 extras (geologist, roads, blight, control groups, mana, stats)', async () => {
+    it('should restore real Unit instances and full v3 extras (geologist, roads, control groups, stats)', async () => {
       const { UnitManager } = await import('../../game/UnitManager');
       const { Unit } = await import('../../game/Unit');
       const { UnitKind } = await import('../../game/types');
       const { GeologistSystem } = await import('../../game/GeologistSystem');
       const { RoadNetwork } = await import('../../game/RoadNetwork');
-      const { DarkBlightSystem } = await import('../../game/DarkBlightSystem');
       const { ControlGroupManager } = await import('../../game/ControlGroups');
       const { MatchStatsTracker } = await import('../../game/MatchStats');
 
@@ -164,11 +163,6 @@ describe('SaveManager', () => {
       roads.buildStoneRoad(2, 2, map, 1);
       roads.recordFootstep(3, 2, 0.5);
 
-      const blight = new DarkBlightSystem(12, 12);
-      map.setTerrain(8, 8, Terrain.Grass);
-      blight.setBlight(8, 8, 200, map);
-      blight.purifiedTotal = 9;
-
       const cg = new ControlGroupManager();
       cg.assign(1, [u.id]);
 
@@ -182,11 +176,8 @@ describe('SaveManager', () => {
         SaveManager.save(gs, map, economy, um, 1, 'vikings', {
           theme: 'winter',
           difficulty: 'hard',
-          campaignMissionId: 'm2_vikings',
-          mana: 77,
           geologist: geo.serialize(),
           roads: roads.serialize(),
-          darkBlight: blight.serialize(),
           controlGroups: cg.serialize(),
           matchStats: stats.serialize(),
         }),
@@ -194,11 +185,9 @@ describe('SaveManager', () => {
 
       const loaded = SaveManager.load(1)!;
       expect(loaded).not.toBeNull();
-      expect(loaded.version).toBe(2);
+      expect(loaded.version).toBe(3);
       expect(loaded.theme).toBe('winter');
       expect(loaded.difficulty).toBe('hard');
-      expect(loaded.campaignMissionId).toBe('m2_vikings');
-      expect(loaded.mana).toBe(77);
 
       const restoredUm = SaveManager.restoreUnits(loaded);
       expect(restoredUm.units).toHaveLength(1);
@@ -225,11 +214,6 @@ describe('SaveManager', () => {
       restoredRoads.deserialize(loaded.roads);
       expect(restoredRoads.hasStoneRoad(2, 2)).toBe(true);
       expect(restoredRoads.getWear(3, 2)).toBeCloseTo(0.5, 2);
-
-      const restoredBlight = new DarkBlightSystem(12, 12);
-      restoredBlight.deserialize(loaded.darkBlight);
-      expect(restoredBlight.isBlighted(8, 8)).toBe(true);
-      expect(restoredBlight.purifiedTotal).toBe(9);
 
       const restoredCg = new ControlGroupManager();
       restoredCg.deserialize(loaded.controlGroups);

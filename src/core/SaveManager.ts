@@ -12,14 +12,12 @@ import { Unit } from '../game/Unit';
 import { GameState } from '../game/GameLoop';
 import { SerializedGeologistState } from '../game/GeologistSystem';
 import { SerializedRoadState } from '../game/RoadNetwork';
-import { SerializedBlightState } from '../game/DarkBlightSystem';
 import { MatchStatsData } from '../game/MatchStats';
 import { SerializedDecorationsState } from '../game/Decorations';
 import { SerializedDiplomacyState } from '../game/Diplomacy';
-import { WeatherOverride } from '../game/WeatherControl';
 
 const STORAGE_KEY = 's4wn_save';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const MAX_SAVE_SLOTS = 3;
 
 export interface SaveSlotInfo {
@@ -29,18 +27,13 @@ export interface SaveSlotInfo {
   gameTime: number;
   nation?: string;
   victoryMode?: string;
-  campaignMissionId?: string | null;
 }
 
 export interface SaveExtras {
   theme?: string;
-  weatherOverride?: WeatherOverride;
   difficulty?: string;
-  campaignMissionId?: string | null;
-  mana?: number;
   geologist?: SerializedGeologistState;
   roads?: SerializedRoadState;
-  darkBlight?: SerializedBlightState;
   controlGroups?: Record<number, number[]>;
   matchStats?: MatchStatsData;
   decorations?: SerializedDecorationsState;
@@ -190,7 +183,6 @@ export class SaveManager {
     gameTime: number;
     nation?: string;
     victoryMode?: string;
-    campaignMissionId?: string | null;
   } | null {
     const data = SaveManager.load(slot);
     if (!data) return null;
@@ -199,7 +191,6 @@ export class SaveManager {
       gameTime: data.gameState.gameTime,
       nation: data.nation,
       victoryMode: data.victoryMode,
-      campaignMissionId: data.campaignMissionId,
     };
   }
 
@@ -217,7 +208,6 @@ export class SaveManager {
           gameTime: info.gameTime,
           nation: info.nation,
           victoryMode: info.victoryMode,
-          campaignMissionId: info.campaignMissionId,
         });
       }
     }

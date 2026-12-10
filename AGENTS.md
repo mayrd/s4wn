@@ -5,13 +5,13 @@
 ### Asset Policy (Non-Negotiable)
 - **NO original Siedler 4 assets** (sprites, textures, sounds, music) are ever extracted or committed.
 - All visuals and audio must be **generated from scratch** in `assets/` (or synthesized via Web Audio API).
-- Standard web formats only: `.glb`, `.png`, `.webp`, `.ico`, `.json`, `.ogg` — never proprietary containers.
-- Every `.glb` model must pass `npm run validate:assets` (valid `glTF` binary header and `<= 512 KB`).
+- Standard web formats only: `.webp`, `.png`, `.ico`, `.json`, `.ogg` — never proprietary containers.
+- Every isometric sprite sheet & JSON atlas must pass `npm run validate:assets` (valid WebP header, valid JSON frame table, and `<= 1.5 MB` per sheet).
 
 ### Base Knowledge
 - **[siedlercommunity.de/siedler4](https://www.siedlercommunity.de/siedler4/)** — authoritative source for *Settlers IV* buildings, units, production chains, and mechanics.
 - **[BASE.md](BASE.md)** — authoritative building, resource, settler, and tutorial reference data (validated by `NationBASECompleteness.test.ts`).
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — v2 system architecture, data flow, and module map.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — v3 Mobile Isometric system architecture, data flow, and module map.
 - **[plans/IMPLEMENTATION_STATUS.md](plans/IMPLEMENTATION_STATUS.md)** — completed milestones and upcoming roadmap.
 
 ### Session Protocol
@@ -26,24 +26,21 @@
 | Layer | Technology | Notes |
 |---|---|---|
 | Language | TypeScript (strict mode) | `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns` |
-| 3D Engine | Babylon.js 9 (`@babylonjs/core`, `@babylonjs/loaders`) | WebGL2, PBR materials, custom GLSL shaders, `CascadedShadowGenerator` |
-| UI Overlay | Preact 11 | Lightweight reactive HUD driven by `GameStore` |
+| 2D Isometric Engine | PixiJS 8 (`pixi.js`) | Batched WebGL2 `@2x` Retina isometric sprites, Y-sorted layers, touch inertia camera |
+| UI Overlay | Preact 11 | Portrait-first one-handed mobile HUD driven by `GameStore` |
 | Build | Vite 8 | `publicDir: 'assets'`, production sourcemaps → `dist/` |
-| Unit Tests | Jest + `ts-jest` | Pure Babylon-free simulation tests (`src/**/__tests__/`) |
-| E2E Tests | Playwright | Live browser gameplay smoke & interaction tests (`tests/ui/gameplay.spec.ts`) |
-| Production | Caddy 2 (`caddy:2-alpine`) + Docker Buildx | Multi-arch (`amd64` + `arm64`), `/healthz`, zstd/gzip, immutable asset caching |
+| Unit Tests | Jest + `ts-jest` | Pure rendering-free simulation & projection tests (`src/**/__tests__/`) |
+| E2E Tests | Playwright | Mobile portrait (`390×844`) & desktop gameplay tests (`tests/ui/gameplay.spec.ts`) |
+| Production | Caddy 2 (`caddy:2-alpine`) + Node Couch Relay | Single container serving PWA + `/ws` 2–4P couch relay, `/healthz`, zstd/gzip |
 
 ---
 
 ## 3. Code Style & Architectural Guardrails
 
 - **Strict TypeScript:** `npx tsc --noEmit` must be clean before any commit.
-- **Pure simulation core:** Keep `src/game/`, `src/economy/`, and `src/core/` **free of Babylon.js imports** so all simulation logic stays fast and unit-testable in Node/Jest.
+- **Pure simulation core:** Keep `src/game/`, `src/economy/`, `src/core/`, and `src/iso/IsoProjection.ts` **free of PixiJS/DOM imports** so all simulation & projection logic stays fast and unit-testable in Node/Jest.
 - **Small, cohesive modules:** Prefer single-responsibility files (< 300–400 LOC).
-- **CI Software WebGL (SwiftShader) safety:**
-  - Keep `scene.skipPointerMovePicking = true` and terrain/foliage `isPickable = false`.
-  - Keep `GraphicsQuality` auto-detecting software renderers (SwiftShader/llvmpipe) to `'low'` so `DefaultRenderingPipeline` and `CascadedShadowGenerator` do not stall headless CI.
-  - Guard expensive shader branches (e.g., tri-planar cliff sampling only when `steep > 0.01`).
+- **Mobile-first ergonomics:** Portrait-first one-handed reachability, 44px+ touch targets, `touch-action: none` on `#renderCanvas`, safe-area insets, pooled sprites to avoid GC stutter on phones.
 - **Gitignored artifacts:** Never commit `node_modules/`, `dist/`, `test-results/`, `playwright-report/`, `.venv/`, or `__pycache__/`.
 - **GitHub workflow:** Use feature branches and PRs; never push directly to `main`.
 
@@ -166,6 +163,8 @@ Run `npm run validate:assets` to verify every referenced asset exists and passes
 | P125 | **180° Front-Axis Alignment, Expressive *Settlers* Faces, Grazing Deer & Sheep & Live WebGL2 QA (PR #179):** Baked `180°` Z-rotation across all 86 rebuilt buildings + `socket_*` nodes and flipped Y-axis on all 23 articulated units/specialists so every facade, portal, sail-hub, face, and weapon faces Blender `-Y` → Babylon `+Z` (camera/forward); added expressive *Settlers*-style eyes, brows, rosy cheeks, mustaches, raised helmet brows, and GPU-tier-friendly painterly steel shine (`ASSET_VERSION = 'overhaul-v17'`); added pure grazing Woodland Deer & Meadow Sheep simulation to `WildlifeSim.ts` + articulated FoW-aware meshes in `WildlifeRenderer.ts` + `WildlifeSim.test.ts`; verified live Babylon.js WebGL2 renders (`0` errors / `0` 404s) and updated front-facing Cycles QA grids (80 suites / 788 tests). |
 | P126 | **15 Sculpted Art-Bible Faction Monuments (*Zierobjekte*), Asset Explorer Wuselfaktor Rig Fix & Auto-Framing (PR #180):** Created `scripts/art_pipeline/build_monuments_v2.py` (Stage 12 in `rebuild_all.sh`) sculpting 15 unique faction monuments under `assets/models/monuments/*.glb` (`ASSET_VERSION = 'overhaul-v18'`, `181/181` validated assets); upgraded `DecorationRenderer.ts` to instantiate sculpted monument GLBs with `FogOfWarPlugin` + shadow casting and preloading in `GlbAssetCache.ts`; added pure `ExplorerMath.ts` (`matchArticulatedJointKey` + `computeExplorerCameraFraming`) + `ExplorerMath.test.ts` fixing canonical `J_Hip`/`J_Shoulder`/`J_Torso`/`J_Head` animations across `AssetExplorerApp.tsx` and `ProductionDemoRig.ts`, adding bounding-box camera auto-framing, and adding a localized **Monuments** tab to `/?explorer=1` (81 suites / 790 tests). |
 | P127 | **5 Sculpted Faction War Machines, Donkey Trade Cart, Dark Shaman & Squad Leader Visuals (PR #181):** Created `scripts/art_pipeline/build_siege_special_units_v2.py` (Stage 13 in `rebuild_all.sh`) sculpting `romans_catapult`, `vikings_ram`, `mayans_cannon`, `trojans_ballista`, `dark_engine` (`assets/models/war_machines/`), `donkey_cart`, and `shaman` (`assets/models/specialists/`, `ASSET_VERSION = 'overhaul-v19'`, `188/188` validated assets) with mechanical `J_WheelL/R` + `J_Arm` pivots and canonical Wuselfaktor rigs; added pure `UnitVisualMath.ts` + `UnitVisualMath.test.ts`; wired dedicated GLBs in `GlbAssetCache.ts`, rolling-wheel/siege-firing animations and Squad Leader golden battle-standard + command-aura ring in `UnitRenderer.ts`, and all 7 models + EN/DE/FR/ES translations in `/?explorer=1` (82 suites / 792 tests). |
+| P128 | **S4WN v3 Pivot — Mobile Isometric *Settlers IV* (Couch Edition):** Replaced Babylon.js 3D (`src/rendering/`, 188 `.glb`s, 112 KB `GameController.ts`) and desktop-only bloat with a lean **PixiJS 8 2D Isometric Engine** (`src/iso/`: `IsoProjection`, `IsoSpriteBank`, `IsoCamera`, `IsoInputController`, `IsoWorldRenderer`) + `IsoGameSession`; built `scripts/iso_sprites/build_atlases.py` generating 4 `@2x` Retina WebP/JSON atlases (210 frames, ~335 KB total) with animated water, swaying trees/wheat/wildlife, 3-faction animated buildings (windmill sails, chimney smoke, hearth glow, waving banners), animated decorations, settlers carrying wares & S4 Build-Help spots; rebuilt `src/ui/` as a portrait-first one-handed mobile PWA with 5-tab S4 Bottom Dock, compact context sheets, right-edge zoom rail & inline scannable QR Couch Lobby; upgraded `Economy`, `EnemyAI`, `Diplomacy`, `GameLoop`, `CouchMatchSetup`, `MultiplayerNetcode`, `scripts/mp-relay.mjs`, `web/Caddyfile`, and `Dockerfile` for **2–4 player + AI couch multiplayer** with teams, shared allied vision, map pings, and mobile reconnect snapshots (58 Jest suites / 693 tests + Portrait Playwright E2E green). |
+| P129 | **Visual & Isometric Art Polish v3.1 & CI Placement Fix (PR #182):** Upgraded `scripts/iso_sprites/build_atlases.py` (`ASSET_VERSION = 'iso-v4'`, 302 frames across 4 WebP atlases) for zero-grid seamless terrain with macro meadow shading, 6-frame sparkling water on a gap-free flat water plane, feathered golden sand beaches, 3-frame scalloped surf foam, shallow-to-deep ocean & forest/scree biome edge blends (with exact `n/e/s/w` isometric orientation + continuous territory borders), layered 4-frame swaying oak/pine/palm trees & ambient meadow/shore scatter (wildflowers, ferns, cattail reeds, berry bushes, mossy rocks, fallen logs), richer 3-faction textured buildings + 8-frame windmill sails + 4-frame sawmill saw + 4-frame waterwheel + cozy cottage smoke + upgraded animated decorations (4-frame fountain, 3-frame lantern & flower garden), and expressive 4-direction role-colored settlers with untouched warm skin tones, player ground rings, workshop *Wuselfaktor* sparks, and subtle drifting cloud shadows (`IsoWorldRenderer`, `IsoSpriteBank`); separated `hoverTile` from `previewTile` in `IsoGameSession` so desktop pointer hover never auto-confirms single-click placement in CI Playwright (`npm run check:full` green: 58/58 suites, 693 tests, portrait E2E). |
 
 
 

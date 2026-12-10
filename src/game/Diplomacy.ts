@@ -62,16 +62,43 @@ export class DiplomacyManager {
     }
   }
 
+  private teams = new Map<number, number>();
+
+  /** Assign a player (1..4) to a team for 2–4P couch co-op or team skirmishes. */
+  setTeam(ownerId: number, teamId: number): void {
+    this.teams.set(ownerId, teamId);
+  }
+
+  getTeam(ownerId: number): number | undefined {
+    return this.teams.get(ownerId);
+  }
+
+  /** True when two players share the same team (or are allied). */
+  areAllies(ownerA: number, ownerB: number): boolean {
+    if (ownerA === ownerB) return true;
+    const tA = this.teams.get(ownerA);
+    const tB = this.teams.get(ownerB);
+    if (tA !== undefined && tB !== undefined) {
+      return tA === tB;
+    }
+    return this.stance === 'allied';
+  }
+
   /** True when two distinct factions are actively at war. */
   isHostile(ownerA: number, ownerB: number): boolean {
     if (ownerA === ownerB) return false;
+    const tA = this.teams.get(ownerA);
+    const tB = this.teams.get(ownerB);
+    if (tA !== undefined && tB !== undefined) {
+      return tA !== tB;
+    }
     if (ownerA === 0 || ownerB === 0) return this.stance === 'war';
     return this.stance === 'war';
   }
 
   /** True when allied factions share Fog-of-War vision. */
   hasSharedVision(): boolean {
-    return this.stance === 'allied';
+    return this.stance === 'allied' || this.teams.size > 0;
   }
 
   sendTribute(economy: Economy, resource: ResourceType): DiplomacyResult {

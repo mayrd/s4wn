@@ -10,13 +10,6 @@ import { GameLoop } from './GameLoop';
 import { Economy, BuildingData } from './Economy';
 import { BuildingType, ResourceType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
-import { carveScenicRiver } from './ScenicFeatures';
-import {
-  ScenarioId,
-  CustomMapPayload,
-  applyScenarioGeography,
-  applyCustomMapToGameMap,
-} from './ScenarioPresets';
 import { DifficultyLevel } from './EnemyAI';
 import {
   VictoryConditionId,
@@ -34,8 +27,6 @@ export interface SkirmishConfig {
   width: number;
   height: number;
   nation?: SkirmishNation;
-  scenario?: ScenarioId;
-  customMap?: CustomMapPayload;
   difficulty?: DifficultyLevel;
   seed?: number;
   victoryMode?: VictoryConditionId;
@@ -86,19 +77,12 @@ function addCompletedBuilding(
  */
 export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): GameLoop {
   const nation = config.nation ?? 'romans';
-  const w = config.customMap?.width ?? config.width;
-  const h = config.customMap?.height ?? config.height;
+  const w = config.width;
+  const h = config.height;
   const map = new GameMap(w, h, 'demo');
-  if (config.customMap) {
-    applyCustomMapToGameMap(map, config.customMap);
-  } else {
-    carveSkirmishGeography(map);
-    if (config.scenario) {
-      applyScenarioGeography(map, config.scenario);
-    }
-    if (typeof config.seed === 'number' && Number.isFinite(config.seed)) {
-      applySeededMapVariation(map, config.seed);
-    }
+  carveSkirmishGeography(map);
+  if (typeof config.seed === 'number' && Number.isFinite(config.seed)) {
+    applySeededMapVariation(map, config.seed);
   }
 
   const loop = new GameLoop(map);
@@ -237,13 +221,23 @@ function carveSkirmishGeography(map: GameMap): void {
   // Second forest near enemy
   paintCircle(map, ex + 7, ey - 6, 4, Terrain.Forest, 0);
 
-  // Ensure a walkable corridor across the center
+  // Ensure walkable crossings and a gentle scenic stream across the center
   const cx = Math.floor(map.width / 2);
   const cy = Math.floor(map.height / 2);
-  paintCircle(map, cx, cy, 4, Terrain.Water, -1);
+  for (let i = 4; i < map.width - 4; i++) {
+    const rx = i;
+    const ry = Math.round(map.height - 1 - i + Math.sin(i * 0.16) * 3);
+    // Leave wide walkable grass fords near the center crossings
+    if (Math.abs(rx - cx) <= 6 || Math.abs(rx - cx) >= map.width * 0.34) continue;
+    const tile = map.get(rx, ry);
+    if (tile && tile.terrain !== Terrain.Mountain) {
+      tile.terrain = Terrain.Water;
+      tile.elevation = -1;
+    }
+  }
+  paintCircle(map, cx, cy, 3, Terrain.Water, -1);
   paintCircle(map, cx - 7, cy + 5, 5, Terrain.Grass, 0);
   paintCircle(map, cx + 7, cy - 5, 5, Terrain.Grass, 0);
-  carveScenicRiver(map);
 }
 
 function paintCircle(
