@@ -46,25 +46,25 @@ export class IsoSpriteBank {
 
   /** Map terrain type + tile coordinate hash + water animation frame to atlas key. */
   terrainKey(terrain: Terrain, tx: number, ty: number, waterFrame: number): string {
-    const v = Math.abs((tx * 37 + ty * 17) % 3);
-    const wf = waterFrame & 3;
+    const hash = Math.abs(tx * 73 + ty * 37 + ((tx * ty) & 15));
+    const wf = waterFrame % 6;
     switch (terrain) {
       case Terrain.Water:
         return `water_${wf}`;
       case Terrain.DeepWater:
         return `deep_water_${wf}`;
       case Terrain.Forest:
-        return `forest_${v}`;
+        return `forest_${hash % 4}`;
       case Terrain.Mountain:
-        return `mountain_${v}`;
+        return `mountain_${hash % 4}`;
       case Terrain.Desert:
-        return `desert_${v}`;
+        return `desert_${hash % 3}`;
       case Terrain.Snow:
-        return `snow_${v}`;
+        return `snow_${hash % 3}`;
       case Terrain.Swamp:
-        return `swamp_${v}`;
+        return `swamp_${hash % 3}`;
       default:
-        return `grass_${v}`;
+        return `grass_${hash % 6}`;
     }
   }
 
@@ -172,40 +172,47 @@ export class IsoSpriteBank {
     }
   }
 
-  /** Choose animated settler/soldier texture key based on unit kind, state, and frame. */
+  /** Choose 4-direction animated settler/soldier texture based on role, state, facing & frame. */
   unitTexture(
     kind: UnitKind,
     state: UnitState,
     carrying: boolean,
     workTool: string | null | undefined,
+    isBackFacing: boolean,
     animStep: number,
   ): Texture {
     const wf = animStep & 3;
     const af = animStep & 1;
+    const dir = isBackFacing ? 'back' : 'front';
 
     if (kind === UnitKind.Swordsman || kind === UnitKind.SquadLeader) {
       if (state === UnitState.Fighting) return this.get(`swordsman_work_${af}`);
-      return this.get(`swordsman_walk_${state === UnitState.Moving ? wf : 1}`);
+      return this.get(`swordsman_${dir}_${state === UnitState.Moving ? wf : 1}`);
     }
     if (kind === UnitKind.Bowman) {
       if (state === UnitState.Fighting) return this.get(`archer_work_${af}`);
-      return this.get(`archer_walk_${state === UnitState.Moving ? wf : 1}`);
+      return this.get(`archer_${dir}_${state === UnitState.Moving ? wf : 1}`);
     }
     if (kind === UnitKind.Pioneer) {
-      return this.get(state === UnitState.Working ? `pioneer_work_${af}` : `pioneer_work_${wf & 1}`);
+      return this.get(isBackFacing ? `pioneer_back_${af}` : `pioneer_work_${af}`);
     }
     if (kind === UnitKind.Geologist) {
-      return this.get(`geologist_work_${af}`);
+      return this.get(isBackFacing ? `geologist_back_${af}` : `geologist_work_${af}`);
     }
     if (kind === UnitKind.Worker) {
-      if (workTool === 'axe') return this.get(`woodcutter_work_${af}`);
-      if (workTool === 'pickaxe') return this.get(`miner_work_${af}`);
-      if (workTool === 'scythe') return this.get(`farmer_work_${af}`);
-      return this.get(`builder_work_${af}`);
+      const role =
+        workTool === 'axe'
+          ? 'woodcutter'
+          : workTool === 'pickaxe'
+            ? 'miner'
+            : workTool === 'scythe'
+              ? 'farmer'
+              : 'builder';
+      return this.get(isBackFacing && state === UnitState.Moving ? `${role}_back_${af}` : `${role}_work_${af}`);
     }
     if (carrying) {
-      return this.get(`settler_carry_${state === UnitState.Moving ? wf : 1}`);
+      return this.get(`settler_carry_${dir}_${state === UnitState.Moving ? wf : 1}`);
     }
-    return this.get(`settler_walk_${state === UnitState.Moving ? wf : 1}`);
+    return this.get(`settler_${dir}_${state === UnitState.Moving ? wf : 1}`);
   }
 }

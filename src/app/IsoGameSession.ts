@@ -66,6 +66,7 @@ export class IsoGameSession {
   private selectedBuildingIndex: number | null = null;
   private selectedUnitIds = new Set<number>();
   private previewTile: { x: number; y: number } | null = null;
+  private hoverTile: { x: number; y: number } | null = null;
   private roadStartTile: { x: number; y: number } | null = null;
   private roadPreviewTiles: Array<{ x: number; y: number }> = [];
 
@@ -219,7 +220,7 @@ export class IsoGameSession {
       placingBuilding: this.store.state.placingBuilding,
       placingDecoration: this.store.state.placingDecoration,
       pavingRoadMode: this.store.state.pavingRoadMode,
-      previewTile: this.previewTile,
+      previewTile: this.previewTile ?? this.hoverTile,
       roadPreviewTiles: this.roadPreviewTiles,
       selectedBuildingIndex: this.selectedBuildingIndex,
       selectedUnitIds: this.selectedUnitIds,
@@ -500,7 +501,7 @@ export class IsoGameSession {
 
   private handleHoverTile(tx: number, ty: number): void {
     if (this.store.state.placingBuilding !== null || this.store.state.placingDecoration !== null) {
-      this.previewTile = { x: tx, y: ty };
+      this.hoverTile = { x: tx, y: ty };
     }
   }
 
@@ -643,6 +644,7 @@ export class IsoGameSession {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.previewTile = null;
+    this.hoverTile = null;
     this.roadPreviewTiles = [];
     this.store.update({
       activeTab: 'none',
@@ -660,6 +662,7 @@ export class IsoGameSession {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.previewTile = null;
+    this.hoverTile = null;
     this.store.update({
       activeTab: 'none',
       placingBuilding: null,
@@ -675,6 +678,7 @@ export class IsoGameSession {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.previewTile = null;
+    this.hoverTile = null;
     this.roadPreviewTiles = [];
     this.store.update({
       activeTab: 'none',
@@ -700,18 +704,19 @@ export class IsoGameSession {
       this.store.update({ pavingRoadMode: false, pendingRoadCount: 0 });
       return;
     }
-    if (st.placingBuilding !== null && this.previewTile) {
+    const targetTile = this.previewTile ?? this.hoverTile;
+    if (st.placingBuilding !== null && targetTile) {
       this.dispatchCommand({
         type: 'place_building',
-        payload: { kind: st.placingBuilding, x: this.previewTile.x, y: this.previewTile.y },
+        payload: { kind: st.placingBuilding, x: targetTile.x, y: targetTile.y },
       });
       this.cancelModes();
       return;
     }
-    if (st.placingDecoration !== null && this.previewTile) {
+    if (st.placingDecoration !== null && targetTile) {
       this.dispatchCommand({
         type: 'place_decoration',
-        payload: { tier: st.placingDecoration, x: this.previewTile.x, y: this.previewTile.y },
+        payload: { tier: st.placingDecoration, x: targetTile.x, y: targetTile.y },
       });
       this.cancelModes();
     }
@@ -719,6 +724,7 @@ export class IsoGameSession {
 
   cancelModes(): void {
     this.previewTile = null;
+    this.hoverTile = null;
     this.roadStartTile = null;
     this.roadPreviewTiles = [];
     this.store.update({
