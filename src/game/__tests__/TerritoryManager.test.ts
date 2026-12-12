@@ -20,20 +20,18 @@ function makeOpenMap(w: number, h: number): GameMap {
 }
 
 describe('TerritoryManager', () => {
-  test('updateTerritory grants territory around a Pioneer unit', () => {
+  test('units (settlers, legacy pioneers) never grant territory on their own', () => {
     const map = makeOpenMap(40, 40);
     const um = new UnitManager();
     const economy = new Economy();
-    um.spawnUnit(UnitKind.Pioneer, 20, 20);
+    um.spawnUnit(UnitKind.Settler, 20, 20);
+    um.spawnUnit(UnitKind.Pioneer, 22, 20);
 
     const tm = new TerritoryManager(map, um, economy);
     tm.updateTerritory();
 
-    // Pioneer radius = 5, so tile directly adjacent should be claimed (nationId=1)
-    expect(map.get(20, 20)!.territory).toBe(1);
-    expect(map.get(22, 20)!.territory).toBe(1);
-    // Tile far away should remain neutral
-    expect(map.get(0, 0)!.territory).toBe(0);
+    expect(map.get(20, 20)!.territory).toBe(0);
+    expect(map.get(22, 20)!.territory).toBe(0);
   });
 
   test('updateTerritory grants larger territory around a completed Castle', () => {

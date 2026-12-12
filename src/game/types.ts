@@ -42,6 +42,7 @@ export enum UnitKind {
   Swordsman,
   Bowman,
   Worker,
+  /** @deprecated Pioneers were removed in v3.2 — kept only so old saves keep numeric enum order (loaded as Settlers). */
   Pioneer,
   Geologist,
   Thief,

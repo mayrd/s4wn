@@ -132,7 +132,7 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
     expect(castleDemands.length).toBe(0);
   });
 
-  test('Geologist recruitment requires 1 Tool and Pioneer expands border slowly & steadily', () => {
+  test('Geologist recruitment requires 1 Tool and no Pioneers exist', () => {
     const { createRomanSkirmish, recruitPlayerUnit } = require('../SkirmishSetup');
     const { UnitKind } = require('../types');
     const loop = createRomanSkirmish({ width: 48, height: 48, nation: 'romans' });
@@ -145,45 +145,7 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
     expect(res.ok).toBe(true);
     expect(loop.economy.resources[ResourceType.Tools]).toBe(1);
 
-    // Pioneer slow autonomous expansion: find a border tile owned by player 1 adjacent to neutral tile
-    let borderX = 0;
-    let borderY = 0;
-    let neutralX = 0;
-    let neutralY = 0;
-    outer: for (let y = 2; y < 46; y++) {
-      for (let x = 2; x < 46; x++) {
-        const t = loop.map.get(x, y);
-        const nt = loop.map.get(x + 1, y);
-        if (
-          t &&
-          nt &&
-          t.territory === 1 &&
-          nt.territory === 0 &&
-          nt.terrain !== Terrain.Water &&
-          nt.terrain !== Terrain.DeepWater
-        ) {
-          borderX = x;
-          borderY = y;
-          neutralX = x + 1;
-          neutralY = y;
-          break outer;
-        }
-      }
-    }
-    expect(borderX).toBeGreaterThan(0);
-
-    const pioneer = loop.unitManager.spawnUnit(UnitKind.Pioneer, borderX, borderY, 1);
-    pioneer.ownerId = 1;
-    pioneer.isExpandingBorder = true;
-    pioneer.expandTimer = 0;
-
-    // After 10 ticks: still digging slowly, not claimed yet
-    for (let i = 0; i < 10; i++) loop.tick();
-    expect(loop.map.get(neutralX, neutralY)?.territory).toBe(0);
-
-    // After 40 more ticks (total 50 >= 45): claimed!
-    for (let i = 0; i < 40; i++) loop.tick();
-    expect(loop.map.get(neutralX, neutralY)?.territory).toBe(1);
+    // Pioneers were removed from the game: none are spawned at match start.
+    expect(loop.unitManager.units.some((u: any) => u.kind === UnitKind.Pioneer)).toBe(false);
   });
 });
-

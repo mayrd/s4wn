@@ -193,9 +193,6 @@ export class IsoSpriteBank {
       if (state === UnitState.Fighting) return this.get(`archer_work_${af}`);
       return this.get(`archer_${dir}_${state === UnitState.Moving ? wf : 1}`);
     }
-    if (kind === UnitKind.Pioneer) {
-      return this.get(isBackFacing ? `pioneer_back_${af}` : `pioneer_work_${af}`);
-    }
     if (kind === UnitKind.Geologist) {
       return this.get(isBackFacing ? `geologist_back_${af}` : `geologist_work_${af}`);
     }

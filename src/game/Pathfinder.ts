@@ -55,9 +55,7 @@ type CameFromMap = Map<number, PathPoint>;
  * Unit kinds that can traverse Mountain terrain (geologists, miners).
  * Other units treat mountains as impassable.
  */
-const MOUNTAIN_TRAVERSABLE_UNITS = new Set<UnitKind>([
-  UnitKind.Pioneer, // Pioneers can dig through terrain
-]);
+const MOUNTAIN_TRAVERSABLE_UNITS = new Set<UnitKind>([]);
 
 export class Pathfinder {
   /**

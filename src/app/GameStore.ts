@@ -43,7 +43,6 @@ export interface SelectedUnitsSnapshot {
   ids: number[];
   swordsmen: number;
   archers: number;
-  pioneers: number;
   geologists: number;
   civilians: number;
 }
@@ -52,7 +51,6 @@ export interface ArmySummary {
   totalSoldiers: number;
   swordsmen: number;
   archers: number;
-  pioneers: number;
   geologists: number;
   freeSettlers: number;
   housingUsed: number;
@@ -131,14 +129,14 @@ export interface GameCommands {
   // Building Context actions
   toggleSelectedBuildingPause: () => void;
   startSetWorkArea: () => void;
-  recruitFromSelected: (kind: 'swordsman' | 'archer' | 'pioneer' | 'geologist') => void;
+  recruitFromSelected: (kind: 'swordsman' | 'archer' | 'geologist') => void;
   garrisonSelectedTower: () => void;
   demolishSelectedBuilding: () => void;
 
   // Settlers & Army actions
-  selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'pioneers' | 'geologists') => void;
+  selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'geologists') => void;
   issueUnitStanceOrStop: (action: 'stop' | 'attack_move_nearest') => void;
-  recruitQuickUnit: (kind: 'swordsman' | 'archer' | 'pioneer' | 'geologist') => void;
+  recruitQuickUnit: (kind: 'swordsman' | 'archer' | 'geologist') => void;
 
   // Economy Distribution
   setDistributionPriority: (resource: number, building: number, weight: number) => void;
@@ -205,7 +203,6 @@ export class GameStore {
         totalSoldiers: 0,
         swordsmen: 0,
         archers: 0,
-        pioneers: 0,
         geologists: 0,
         freeSettlers: 0,
         housingUsed: 0,

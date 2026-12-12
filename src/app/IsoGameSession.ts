@@ -265,7 +265,7 @@ export class IsoGameSession {
           state: u.state, stance: u.stance, attackTargetId: u.attackTargetId,
           assignedBuilding: u.assignedBuilding, rank: u.rank, experience: u.experience,
           dyingTimer: u.dyingTimer, garrisonBuildingIndex: u.garrisonBuildingIndex,
-          carrying: u.carrying, isExpandingBorder: u.isExpandingBorder,
+          carrying: u.carrying,
         })),
       },
       roads: this.loop.roadNetwork.serialize(),
@@ -368,9 +368,6 @@ export class IsoGameSession {
           const destY = Math.max(1, Math.min(this.loop.map.height - 2, ty + oy));
           this.loop.unitManager.moveUnitTo(u.id, destX, destY, this.loop.map);
           u.attackMoveTarget = isAttack ? { x: destX, y: destY } : null;
-          if (u.kind === UnitKind.Pioneer) {
-            u.isExpandingBorder = true;
-          }
         }
         if (ownerId === this.loop.localPlayerId) {
           this.groundMarkers.push({ x: tx, y: ty, color: isAttack ? 0xff5a5a : 0xffe066, age: 0, kind: isAttack ? 'attack' : 'move' });
@@ -481,7 +478,7 @@ export class IsoGameSession {
       return;
     }
 
-    // Specialist conversion (Pioneer or Geologist)
+    // Specialist conversion (Geologist)
     if (!freeSettler) {
       if (ownerId === this.loop.localPlayerId) this.store.showToast('Need a free Settler');
       return;
@@ -489,11 +486,10 @@ export class IsoGameSession {
     if (role === 'geologist' && this.loop.economy.getResource(ResourceType.Tools, ownerId) >= 1) {
       this.loop.economy.removeResource(ResourceType.Tools, 1, ownerId);
     }
-    freeSettler.kind = role === 'geologist' ? UnitKind.Geologist : UnitKind.Pioneer;
-    if (role === 'pioneer') freeSettler.isExpandingBorder = true;
+    freeSettler.kind = UnitKind.Geologist;
     if (ownerId === this.loop.localPlayerId) {
       this.sound.play('click', 0.6);
-      this.store.showToast(role === 'geologist' ? 'Geologist ready — tap a mountain!' : 'Pioneer ready — expanding border!');
+      this.store.showToast('Geologist ready — tap a mountain!');
     }
   }
 
@@ -749,7 +745,7 @@ export class IsoGameSession {
     this.store.showToast('Tap anywhere on the map to move the work flag');
   }
 
-  recruitUnit(role: 'swordsman' | 'archer' | 'pioneer' | 'geologist', buildingIndex?: number): void {
+  recruitUnit(role: 'swordsman' | 'archer' | 'geologist', buildingIndex?: number): void {
     this.dispatchCommand({
       type: 'recruit_unit',
       payload: { role, buildingIndex: buildingIndex ?? this.selectedBuildingIndex ?? -1 },
@@ -766,14 +762,13 @@ export class IsoGameSession {
     this.dispatchCommand({ type: 'demolish_building', payload: { buildingIndex: this.selectedBuildingIndex } });
   }
 
-  selectUnitGroup(group: 'all_army' | 'swordsmen' | 'archers' | 'pioneers' | 'geologists'): void {
+  selectUnitGroup(group: 'all_army' | 'swordsmen' | 'archers' | 'geologists'): void {
     const localId = this.loop.localPlayerId;
     const alive = this.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === localId && !u.isGarrisoned());
     const matched = alive.filter((u) => {
       if (group === 'all_army') return u.canFight();
       if (group === 'swordsmen') return u.kind === UnitKind.Swordsman || u.kind === UnitKind.SquadLeader;
       if (group === 'archers') return u.kind === UnitKind.Bowman;
-      if (group === 'pioneers') return u.kind === UnitKind.Pioneer;
       return u.kind === UnitKind.Geologist;
     });
     this.selectedBuildingIndex = null;
@@ -850,7 +845,6 @@ export class IsoGameSession {
     const alive = this.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === localId);
     const swordsmen = alive.filter((u) => u.kind === UnitKind.Swordsman || u.kind === UnitKind.SquadLeader).length;
     const archers = alive.filter((u) => u.kind === UnitKind.Bowman).length;
-    const pioneers = alive.filter((u) => u.kind === UnitKind.Pioneer).length;
     const geologists = alive.filter((u) => u.kind === UnitKind.Geologist).length;
 
     let selectedBuilding: SelectedBuildingSnapshot | null = null;
@@ -896,9 +890,8 @@ export class IsoGameSession {
           ids: sel.map((u) => u.id),
           swordsmen: sel.filter((u) => u.kind === UnitKind.Swordsman || u.kind === UnitKind.SquadLeader).length,
           archers: sel.filter((u) => u.kind === UnitKind.Bowman).length,
-          pioneers: sel.filter((u) => u.kind === UnitKind.Pioneer).length,
           geologists: sel.filter((u) => u.kind === UnitKind.Geologist).length,
-          civilians: sel.filter((u) => !u.canFight() && u.kind !== UnitKind.Pioneer && u.kind !== UnitKind.Geologist).length,
+          civilians: sel.filter((u) => !u.canFight() && u.kind !== UnitKind.Geologist).length,
         };
       } else {
         this.selectedUnitIds.clear();
@@ -923,7 +916,6 @@ export class IsoGameSession {
         totalSoldiers: swordsmen + archers,
         swordsmen,
         archers,
-        pioneers,
         geologists,
         freeSettlers: this.loop.getFreeSettlerCount(localId),
         housingUsed: alive.length,

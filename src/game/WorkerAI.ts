@@ -210,6 +210,11 @@ export class WorkerAI {
           const key = `${d.buildingIndex}:${d.type as number}`;
           const alreadyEnRoute = inFlightCounts.get(key) ?? 0;
           return alreadyEnRoute < d.amount;
+        }, (item) => {
+          // Carriers only fetch crates lying on their own nation's land — never walk
+          // across the map to haul wares out of a rival's castle stockpile.
+          const tile = this.map.get(Math.floor(item.x), Math.floor(item.y));
+          return !tile || tile.territory === ownerId;
         });
         if (!match) break;
 

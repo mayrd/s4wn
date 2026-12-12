@@ -151,8 +151,6 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     [UnitKind.Worker, px - 2, py + 2],
     [UnitKind.Worker, px - 3, py + 1],
     [UnitKind.Worker, px - 3, py + 2],
-    [UnitKind.Pioneer, px + 4, py - 1],
-    [UnitKind.Pioneer, px + 4, py + 0],
     [UnitKind.Swordsman, px + 3, py + 4],
     [UnitKind.Swordsman, px + 4, py + 4],
     [UnitKind.Bowman, px + 2, py + 4],
@@ -263,7 +261,7 @@ function paintCircle(
 
 /**
  * Recruit a unit for Player 1 from a completed Castle or Barracks.
- * Swordsman requires 1 Sword; Bowman requires 1 Bow; Pioneer & Worker are free.
+ * Swordsman requires 1 Sword; Bowman requires 1 Bow; Worker is free.
  */
 export function recruitPlayerUnit(
   loop: GameLoop,

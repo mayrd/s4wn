@@ -127,6 +127,8 @@ export class GameLoop {
     this.distribution = new EconomyDistribution();
     this.geologist = new GeologistSystem(map);
     this.alertInbox = new AlertInbox();
+    this.economy.itemOwnerResolver = (x, y) =>
+      this.map.get(Math.floor(x), Math.floor(y))?.territory ?? 0;
   }
 
   update(dt: number): void {
@@ -288,7 +290,7 @@ export class GameLoop {
 
     this.tickPlayerDefenseAndHealing();
 
-    // Autonomous Pioneer border expansion & Geologist surveying
+    // Autonomous Geologist surveying
     this.tickAutonomousSpecialists();
     this.tickResidences();
     this.tickSettlementAlerts();
@@ -380,8 +382,6 @@ export class GameLoop {
 
   /**
    * Autonomous Settlers-IV specialists:
-   * - Expanding Pioneers slowly & steadily claim 1 neutral adjacent border tile every 45 ticks (~4.5s)
-   *   and walk to the next adjacent border tile.
    * - Geologists standing on or adjacent to Mountains tap every 35 ticks (~3.5s) to discover mineral veins
    *   and wander to the next nearby mountain tile.
    */
@@ -390,58 +390,7 @@ export class GameLoop {
     const units = this.unitManager.getAliveUnits();
 
     for (const u of units) {
-      // 1. Slow & steady autonomous Pioneer border expansion (works both automatically & via button)
-      if (u.kind === UnitKind.Pioneer) {
-        if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
-          continue;
-        }
-        const ownerId = u.ownerId || 1;
-        const cx = Math.round(u.x);
-        const cy = Math.round(u.y);
-        // Check within r=6 (just outside Pioneer's own r=5 aura) for a neutral border tile to permanently claim
-        const immediateClaim = this.findNextBorderTile(cx, cy, ownerId, 6, false);
-
-        if (immediateClaim) {
-          u.isExpandingBorder = true;
-          u.state = UnitState.Working;
-          u.workTool = 'hammer';
-          u.expandTimer++;
-          if (u.expandTimer < 35) continue; // ~3.5 seconds per expansion step — slow and steady
-          u.expandTimer = 0;
-
-          if (typeof this.territoryManager?.claimTerritoryAt === 'function') {
-            this.territoryManager.claimTerritoryAt(immediateClaim.x, immediateClaim.y, ownerId, 2);
-          } else {
-            const targetTile = this.map.get(immediateClaim.x, immediateClaim.y);
-            if (targetTile) targetTile.territory = ownerId;
-          }
-          // Walk to the next passable neutral border tile to keep expanding smoothly
-          const nextTarget = this.findNextBorderTile(immediateClaim.x, immediateClaim.y, ownerId, 18, true);
-          if (nextTarget && typeof this.unitManager.moveUnitTo === 'function') {
-            this.unitManager.moveUnitTo(u.id, nextTarget.x, nextTarget.y, this.map);
-          } else {
-            u.isExpandingBorder = false;
-            u.workTool = null;
-            u.state = UnitState.Idle;
-          }
-        } else {
-          // Not yet near the frontier (e.g. just recruited at Castle): march to nearest border!
-          u.expandTimer++;
-          if (u.expandTimer < 15) continue;
-          u.expandTimer = 0;
-          const nextTarget = this.findNextBorderTile(cx, cy, ownerId, 28, true);
-          if (nextTarget && typeof this.unitManager.moveUnitTo === 'function') {
-            u.isExpandingBorder = true;
-            this.unitManager.moveUnitTo(u.id, nextTarget.x, nextTarget.y, this.map);
-          } else {
-            u.isExpandingBorder = false;
-            u.workTool = null;
-            u.state = UnitState.Idle;
-          }
-        }
-      }
-
-      // 2. Geologist mountain ore surveying
+      // Geologist mountain ore surveying
       if (u.kind === UnitKind.Geologist) {
         if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
           u.workTool = 'hammer';
@@ -716,41 +665,6 @@ export class GameLoop {
     const home = residences[Math.floor(this.state.ticks / 140) % residences.length];
     const spawned = this.unitManager.spawnUnit(UnitKind.Settler, home.x, Math.min(this.map.height - 2, home.y + 1));
     spawned.ownerId = 1;
-  }
-
-  private findNextBorderTile(
-    cx: number,
-    cy: number,
-    ownerId: number,
-    maxRadius: number,
-    requirePassable = false,
-  ): { x: number; y: number } | null {
-    let best: { x: number; y: number } | null = null;
-    let bestDist = Infinity;
-    for (let dy = -maxRadius; dy <= maxRadius; dy++) {
-      for (let dx = -maxRadius; dx <= maxRadius; dx++) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x < 1 || y < 1 || x >= this.map.width - 1 || y >= this.map.height - 1) continue;
-        const tile = this.map.get(x, y);
-        if (!tile || tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater) continue;
-        if (requirePassable && !this.map.isPassable(x, y)) continue;
-        if (tile.territory !== 0) continue; // Only claim neutral tiles
-        // Must border existing owned territory
-        const bordersOwned =
-          this.map.get(x + 1, y)?.territory === ownerId ||
-          this.map.get(x - 1, y)?.territory === ownerId ||
-          this.map.get(x, y + 1)?.territory === ownerId ||
-          this.map.get(x, y - 1)?.territory === ownerId;
-        if (!bordersOwned) continue;
-        const d = dx * dx + dy * dy;
-        if (d < bestDist) {
-          bestDist = d;
-          best = { x, y };
-        }
-      }
-    }
-    return best;
   }
 
   private isNearMountain(cx: number, cy: number, radius: number): boolean {

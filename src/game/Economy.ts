@@ -139,6 +139,13 @@ export class Economy {
     }
   }
 
+  /**
+   * Optional resolver mapping a loose crate's tile to the owning nation's territory id.
+   * Wired by GameLoop so each player's stockpile dispatch only counts crates on its own land
+   * (a rival's idle crates must never block your construction deliveries).
+   */
+  itemOwnerResolver: ((x: number, y: number) => number) | null = null;
+
   // ── Resource Management ──────────────────────────────────────────
 
   private playerStockpiles: Map<number, number[]> = new Map();
@@ -407,9 +414,12 @@ export class Economy {
     allowVirtualStockpile = true,
     forcePaidDispatch = false,
   ): boolean {
+    const resolver = this.itemOwnerResolver;
     const existingUnreserved = this.logistics
       .getItems()
-      .filter(i => i.type === resource && !i.isReserved).length;
+      .filter(
+        i => i.type === resource && !i.isReserved && (!resolver || resolver(i.x, i.y) === ownerId),
+      ).length;
     if (existingUnreserved > 0) return false;
 
     const hubs = this.buildings
