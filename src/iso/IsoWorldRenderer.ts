@@ -30,8 +30,15 @@ export interface ActiveMapPing {
   y: number;
   ownerId: number;
   label?: string;
+  intent?: 'look' | 'attack' | 'defend' | 'goods';
   age: number;
 }
+
+const PING_INTENT_COLORS: Record<string, number> = {
+  attack: 0xff5a5a,
+  defend: 0x4da6ff,
+  goods: 0xf4c44e,
+};
 
 export interface GroundMarkerFx {
   x: number;
@@ -869,12 +876,22 @@ export class IsoWorldRenderer {
       const elev = map.get(Math.round(ping.x), Math.round(ping.y))?.elevation ?? 0;
       const pos = tileToIso(ping.x, ping.y, elev);
       const pulse = (ping.age * 2.2) % 1;
-      const col = getPlayerColor(ping.ownerId).num;
+      const col = (ping.intent && PING_INTENT_COLORS[ping.intent]) ?? getPlayerColor(ping.ownerId).num;
+      // Steady halo + expanding pulse ring
+      this.fxGfx.ellipse(pos.x, pos.y, 14, 7).fill({ color: col, alpha: 0.18 });
       this.fxGfx.ellipse(pos.x, pos.y, 12 + pulse * 30, 6 + pulse * 15).stroke({
         color: col,
         width: 3,
         alpha: 1 - pulse,
       });
+      if (ping.intent === 'attack' || ping.intent === 'defend') {
+        const p2 = (pulse + 0.5) % 1;
+        this.fxGfx.ellipse(pos.x, pos.y, 12 + p2 * 30, 6 + p2 * 15).stroke({
+          color: col,
+          width: 2,
+          alpha: (1 - p2) * 0.8,
+        });
+      }
       const bSp = this.helpPool.acquire(this.sprites.get('ping_beacon'));
       bSp.anchor.set(0.5, 0.5);
       bSp.position.set(pos.x, pos.y - 16 - Math.sin(ping.age * 7) * 4);

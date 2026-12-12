@@ -4,14 +4,25 @@
  * Bridges the pure simulation & PixiJS IsoGameSession with lightweight Preact drawers.
  */
 
-import { BuildingType, RESOURCE_COUNT } from '../economy/types';
+import { BuildingType, RESOURCE_COUNT, ResourceType } from '../economy/types';
 import { GameAlert } from '../game/AlertInbox';
 import { DecorationTier } from '../game/Decorations';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { Terrain } from '../game/types';
 import { CouchNation, CouchSeatConfig, SeatPlayerId } from '../game/CouchMatchSetup';
 import { MatchStatsData } from '../game/MatchStats';
-import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
+import { PingIntent, PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
+import { PlayerStanding, ReconnectSessionInfo } from '../game/CouchCoopActions';
+
+export interface LatestPingInfo {
+  id: number;
+  from: PlayerSlotId;
+  x: number;
+  y: number;
+  intent: PingIntent;
+  label: string;
+  expiresAt: number;
+}
 
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
 export type BuildSubTab = 'raw' | 'food' | 'settlement' | 'decor';
@@ -84,6 +95,7 @@ export interface GameStoreState {
   pavingRoadMode: boolean;
   settingWorkArea: boolean;
   pingMode: boolean;
+  pingIntent: PingIntent;
   pendingPlacementTile: { x: number; y: number; valid: boolean } | null;
   pendingRoadCount: number;
 
@@ -106,6 +118,14 @@ export interface GameStoreState {
   mpRoom: RoomStatePayload | null;
   mpChatLog: Array<{ from: PlayerSlotId; text: string }>;
   matchStats: MatchStatsData | null;
+
+  // v3.2 Couch Co-op polish
+  latestPing: LatestPingInfo | null;
+  mpError: string | null;
+  mpUnreadChat: number;
+  matchStandings: PlayerStanding[] | null;
+  reconnectOffer: ReconnectSessionInfo | null;
+  allyIds: number[];
 }
 
 export interface GameCommands {
@@ -152,6 +172,14 @@ export interface GameCommands {
   updateCouchSeats: (seats: RoomSeatInfo[]) => void;
   launchCouchRoomMatch: () => void;
   leaveCouchRoom: () => void;
+  setPingIntent: (intent: PingIntent) => void;
+  giftResourceToAlly: (toPlayerId: number, resource: ResourceType, amount: number) => void;
+  updateMyCouchSeat: (patch: { nation?: CouchNation; ready?: boolean }) => void;
+  requestCouchRematch: () => void;
+  returnToCouchLobby: () => void;
+  reconnectCouchRoom: () => Promise<void>;
+  dismissReconnectOffer: () => void;
+  clearUnreadChat: () => void;
 
   // Save & Audio
   saveGame: (slot?: number) => void;
@@ -164,6 +192,7 @@ export interface GameCommands {
     tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean }>;
     buildings: Array<{ x: number; y: number; ownerId: number; isCastle: boolean }>;
     units: Array<{ x: number; y: number; ownerId: number }>;
+    pings: Array<{ x: number; y: number; color: string; age: number }>;
     cameraTile: { x: number; y: number };
   } | null;
 }
@@ -197,6 +226,7 @@ export class GameStore {
       pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
+      pingIntent: 'look',
       pendingPlacementTile: null,
       pendingRoadCount: 0,
       selectedBuilding: null,
@@ -223,6 +253,12 @@ export class GameStore {
       mpRoom: null,
       mpChatLog: [],
       matchStats: null,
+      latestPing: null,
+      mpError: null,
+      mpUnreadChat: 0,
+      matchStandings: null,
+      reconnectOffer: null,
+      allyIds: [],
     };
   }
 

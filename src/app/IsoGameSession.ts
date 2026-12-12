@@ -28,11 +28,17 @@ import { SaveManager } from '../core/SaveManager';
 import {
   LockstepCoordinator,
   MultiplayerClient,
+  PingIntent,
   PlayerSlotId,
   ReplayCommand,
   RoomStatePayload,
   computeStateChecksum,
 } from '../core/MultiplayerNetcode';
+import {
+  PING_INTENT_META,
+  buildMatchStandings,
+  executeAllyResourceGift,
+} from '../game/CouchCoopActions';
 import { IsoCamera } from '../iso/IsoCamera';
 import { IsoInputController } from '../iso/IsoInputController';
 import {
@@ -80,6 +86,11 @@ export class IsoGameSession {
   private lockstep: LockstepCoordinator | null = null;
   private lastFlushedTick = -1;
 
+  // Seat roster (for team standings, ally gifting & couch HUD)
+  private seatIds: number[] = [];
+  private humanIds: number[] = [];
+  private latestPingKey = 0;
+
   constructor(
     private canvas: HTMLCanvasElement,
     private store: GameStore,
@@ -88,6 +99,8 @@ export class IsoGameSession {
     mpContext?: ActiveMpContext,
   ) {
     this.loop = createCouchMatch(config);
+    this.seatIds = config.seats.map((s) => s.playerId);
+    this.humanIds = config.seats.filter((s) => s.kind === 'human').map((s) => s.playerId);
     if (loadSaved) {
       this.loop.load(0);
       this.loop.state.isPaused = false;
@@ -97,6 +110,7 @@ export class IsoGameSession {
     if (mpContext) {
       this.mp = mpContext;
       const humanIds = mpContext.room.peers.map((p) => p.playerId);
+      this.humanIds = humanIds;
       this.lockstep = new LockstepCoordinator(mpContext.playerId, 2, humanIds);
       this.loop.localPlayerId = mpContext.playerId;
       this.loop.territoryManager.currentNationId = mpContext.playerId;
@@ -245,10 +259,28 @@ export class IsoGameSession {
     this.lockstep?.receiveRemoteTurn(tick, commands, checksum, playerId);
   }
 
-  receiveMapPing(from: PlayerSlotId, x: number, y: number, label?: string): void {
-    this.pings.push({ x, y, ownerId: from, label, age: 0 });
-    this.sound.play('click', 0.5);
-    this.store.showToast(label ? `P${from}: ${label}` : `Player ${from} pinged (${x}, ${y})`);
+  receiveMapPing(from: PlayerSlotId, x: number, y: number, label?: string, intent: PingIntent = 'look'): void {
+    const meta = PING_INTENT_META[intent] ?? PING_INTENT_META.look;
+    const text = label || meta.label;
+    this.pings.push({ x, y, ownerId: from, label: text, intent, age: 0 });
+    this.sound.play(intent === 'attack' ? 'alert' : 'click', 0.55);
+    this.latestPingKey++;
+    this.store.update({
+      latestPing: { id: this.latestPingKey, from, x, y, intent, label: text, expiresAt: Date.now() + 8000 },
+    });
+    this.store.showToast(`${meta.icon} P${from}: ${text}`);
+  }
+
+  /** A remote couch player dropped mid-match: unblock lockstep so the table keeps playing. */
+  handlePeerDisconnected(playerId: PlayerSlotId): void {
+    this.lockstep?.removeRemotePeer(playerId);
+    this.store.showToast(`P${playerId} disconnected — game continues. They can rejoin with the room code.`);
+  }
+
+  /** A reconnecting couch player is back: wait for their turns again. */
+  handlePeerReconnected(playerId: PlayerSlotId): void {
+    if (playerId === this.mp?.playerId) return;
+    this.lockstep?.addRemotePeer(playerId);
   }
 
   exportSnapshotJson(): string {
@@ -280,6 +312,9 @@ export class IsoGameSession {
       const data = JSON.parse(raw);
       this.loop.applySaveData(data);
       this.loop.state.isPaused = false;
+      // Re-align lockstep turn flushing with the host's tick so we don't re-send stale turns.
+      this.lastFlushedTick = this.loop.state.ticks - 1;
+      this.lockstep?.resyncFromTick(this.loop.state.ticks);
       this.store.showToast('Reconnected & synced with host!');
       this.syncStore();
     } catch {
@@ -288,9 +323,13 @@ export class IsoGameSession {
   }
 
   private computeChecksum(): string {
+    // Fold every seat's stockpile into the hash so gifts / per-player economies stay in sync.
+    const resources: number[] = [];
+    const pids = this.seatIds.length > 0 ? this.seatIds : [1, 2, 3, 4];
+    for (const pid of pids) resources.push(...this.loop.economy.getResourceCounts(pid));
     return computeStateChecksum({
       ticks: this.loop.state.ticks,
-      resources: this.loop.economy.resources,
+      resources,
       buildings: this.loop.economy.buildings,
       units: this.loop.unitManager.units,
     });
@@ -416,6 +455,30 @@ export class IsoGameSession {
         }
         break;
       }
+      case 'gift_resource': {
+        const to = Number(p.to);
+        const resource = Number(p.resource) as ResourceType;
+        const amount = Number(p.amount);
+        const res = executeAllyResourceGift(this.loop.economy, this.loop.diplomacy, ownerId, to, resource, amount);
+        const localId = this.loop.localPlayerId;
+        if (res.ok) {
+          const castle = this.loop.economy.buildings.find(
+            (b) => b.ownerId === to && b.kind === BuildingType.Castle && b.hp > 0,
+          );
+          if (castle) this.groundMarkers.push({ x: castle.x, y: castle.y, color: 0xf4c44e, age: 0, kind: 'heal' });
+          const name = ResourceType[resource] ?? 'supplies';
+          if (ownerId === localId) {
+            this.sound.play('build', 0.5);
+            this.store.showToast(`🤝 Sent ${res.transferred} ${name} to P${to}`);
+          } else if (to === localId) {
+            this.sound.play('click', 0.7);
+            this.store.showToast(`🎁 P${ownerId} gifted you ${res.transferred} ${name}!`);
+          }
+        } else if (ownerId === localId && res.reason) {
+          this.store.showToast(res.reason);
+        }
+        break;
+      }
       case 'demolish_building': {
         const res = this.loop.economy.demolishBuilding(Number(p.buildingIndex));
         if (res.ok && ownerId === this.loop.localPlayerId) {
@@ -511,8 +574,10 @@ export class IsoGameSession {
 
     // 1. Ally Map Ping Mode
     if (st.pingMode) {
-      this.pings.push({ x: tx, y: ty, ownerId: localId, label: 'Look here!', age: 0 });
-      this.mp?.client.sendMapPing(tx, ty, 'Look here!');
+      const intent = st.pingIntent ?? 'look';
+      const label = PING_INTENT_META[intent].label;
+      this.pings.push({ x: tx, y: ty, ownerId: localId, label, intent, age: 0 });
+      this.mp?.client.sendMapPing(tx, ty, label, intent);
       this.store.update({ pingMode: false });
       this.sound.play('click', 0.6);
       return;
@@ -766,6 +831,20 @@ export class IsoGameSession {
     this.dispatchCommand({ type: 'demolish_building', payload: { buildingIndex: this.selectedBuildingIndex } });
   }
 
+  /** Send a tax-free resource bundle to an allied couch teammate (lockstep-deterministic). */
+  giftResourceToAlly(toPlayerId: number, resource: ResourceType, amount: number): void {
+    const localId = this.loop.localPlayerId;
+    if (!this.loop.diplomacy.areAllies(localId, toPlayerId) || toPlayerId === localId) {
+      this.store.showToast('Can only gift resources to allied teammates');
+      return;
+    }
+    if (this.loop.economy.getResource(resource, localId) < amount) {
+      this.store.showToast(`Not enough supplies (need ${amount})`);
+      return;
+    }
+    this.dispatchCommand({ type: 'gift_resource', payload: { to: toPlayerId, resource, amount } });
+  }
+
   selectUnitGroup(group: 'all_army' | 'swordsmen' | 'archers' | 'pioneers' | 'geologists'): void {
     const localId = this.loop.localPlayerId;
     const alive = this.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === localId && !u.isGarrisoned());
@@ -840,7 +919,13 @@ export class IsoGameSession {
       )
       .map((u) => ({ x: u.x, y: u.y, ownerId: u.ownerId }));
     const centerTile = this.camera.screenToTile(this.camera.viewportW * 0.5, this.camera.viewportH * 0.5);
-    return { width: map.width, height: map.height, tiles, buildings, units, cameraTile: centerTile };
+    const pings = this.pings.map((p) => ({
+      x: p.x,
+      y: p.y,
+      color: PING_INTENT_META[p.intent ?? 'look'].colorHex,
+      age: p.age,
+    }));
+    return { width: map.width, height: map.height, tiles, buildings, units, pings, cameraTile: centerTile };
   }
 
   // ── Reactive Store Snapshot ────────────────────────────────────────
@@ -932,6 +1017,11 @@ export class IsoGameSession {
       },
       alerts: this.loop.alertInbox.getAlerts().slice(0, 6),
       matchStats: outcome !== 'playing' ? this.loop.matchStats.serialize() : null,
+      allyIds: this.seatIds.filter((pid) => pid !== localId && this.loop.diplomacy.areAllies(localId, pid)),
+      matchStandings:
+        outcome !== 'playing'
+          ? buildMatchStandings(this.loop, this.seatIds, this.humanIds, outcome)
+          : null,
     });
   }
 
