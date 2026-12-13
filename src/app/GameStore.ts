@@ -98,6 +98,7 @@ export interface GameStoreState {
   ambienceVolume: number;
   musicVolume: number;
   muted: boolean;
+  musicTrackLabel: string;
 
   // Multiplayer room status
   mpConnected: boolean;
@@ -154,6 +155,7 @@ export interface GameCommands {
   // Save & Audio
   saveGame: (slot?: number) => void;
   setAudioVolumes: (sfx: number, ambience: number, music: number, muted: boolean) => void;
+  nextMusicTrack: () => void;
 
   // Minimap data accessor
   getMinimapData: () => {
@@ -216,6 +218,7 @@ export class GameStore {
       ambienceVolume: 0.45,
       musicVolume: 0.35,
       muted: false,
+      musicTrackLabel: 'Founding March (Overture)',
       mpConnected: false,
       mpRoom: null,
       mpChatLog: [],

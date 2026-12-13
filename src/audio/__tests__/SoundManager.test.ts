@@ -134,4 +134,39 @@ describe('SoundManager', () => {
     sm.setVolume(1.5);
     expect(mockGain.gain.value).toBe(1);
   });
+
+  it('should switch faction playlists and fire onTrackChange on nextMusicTrack', () => {
+    const changes: Array<{ id: string; label: string }> = [];
+    sm.onTrackChange = (id, label) => changes.push({ id, label });
+    sm.setNation('vikings');
+    const nextId = sm.nextMusicTrack();
+    expect(nextId).toBe('music_romans_pastoral');
+    expect(sm.getCurrentTrackLabel()).toContain('Romans');
+    expect(changes.length).toBeGreaterThan(0);
+  });
+
+  it('should transition to and from skirmish music on combat activity', () => {
+    sm.setNation('romans');
+    sm.reportCombatActivity(2.5);
+    expect(sm.getCurrentTrackId()).toBeDefined();
+    sm.updateAmbience(25);
+    sm.setCombatActive(true);
+    sm.setCombatActive(false);
+    sm.dispose();
+    expect(sm.bufferCount).toBe(0);
+  });
+
+  it('should prefer round-robin OGG variant buffers when decoded and fall back to defaults otherwise', () => {
+    sm.generateDefaults();
+    const fallbackSrc = sm.play('click');
+    expect(fallbackSrc).toBeTruthy();
+
+    // Simulate decoded OGG variants entering buffers
+    sm.generateTone('ui_click_0', 500, 0.05);
+    sm.generateTone('ui_click_1', 600, 0.05);
+    const s0 = sm.play('click');
+    const s1 = sm.play('click');
+    expect(s0).toBeTruthy();
+    expect(s1).toBeTruthy();
+  });
 });

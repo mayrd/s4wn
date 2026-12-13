@@ -65,6 +65,28 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
           </label>
         </div>
 
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '10px',
+            fontSize: '0.85rem',
+            opacity: 0.92,
+          }}
+        >
+          <span>🎵 {state.musicTrackLabel}</span>
+          <button
+            type="button"
+            class="m-secondary-btn"
+            style={{ width: 'auto', padding: '6px 12px', minHeight: '36px' }}
+            onClick={() => store.commands.nextMusicTrack()}
+          >
+            ⏭ Next Track
+          </button>
+        </div>
+
         <div class="m-modal-actions">
           <button
             type="button"
