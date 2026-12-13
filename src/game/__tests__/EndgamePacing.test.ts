@@ -1,9 +1,9 @@
 import { createRomanSkirmish, PLAYER_ID } from '../SkirmishSetup';
-import { traceRoadLine } from '../RoadNetwork';
+import { FOOTPATH_WEAR_THRESHOLD, PACKED_ROAD_WEAR_THRESHOLD } from '../RoadNetwork';
 import { BuildingType, ResourceType } from '../../economy/types';
-import { Terrain } from '../types';
+import { Terrain, UnitKind } from '../types';
 
-describe('Economy Depth, Road Paving & Pacing', () => {
+describe('Economy Depth, Auto-Roads & Pacing', () => {
   test('finite mountain ore veins track remaining reserves, extract ore, and drop to 0.25x on depletion', () => {
     const loop = createRomanSkirmish();
     const veins = loop.geologist.getAllVeins();
@@ -34,29 +34,51 @@ describe('Economy Depth, Road Paving & Pacing', () => {
     expect(loop.geologist.getMineBonusMultiplier(mineKind, targetVein.x, targetVein.y)).toBe(0.25);
   });
 
-  test('traceRoadLine & buildStoneRoadLine pave continuous cobblestone paths inside owned territory', () => {
-    const line = traceRoadLine(10, 10, 15, 13);
-    expect(line[0]).toEqual({ x: 10, y: 10 });
-    expect(line[line.length - 1]).toEqual({ x: 15, y: 13 });
-    expect(line.length).toBe(6);
-
+  test('moving settlers carve automatic footpaths and main roads along repeated routes in GameLoop', () => {
     const loop = createRomanSkirmish();
+    loop.state.showFullMap = true;
     const castle = loop.economy.buildings.find((b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle)!;
-    for (let x = castle.x - 4; x <= castle.x + 4; x++) {
-      const t = loop.map.get(x, castle.y + 3)!;
+    const trailY = castle.y + 5;
+    for (let x = castle.x - 5; x <= castle.x + 5; x++) {
+      const t = loop.map.get(x, trailY)!;
       t.terrain = Terrain.Grass;
       t.territory = PLAYER_ID;
     }
-    const paved = loop.roadNetwork.buildStoneRoadLine(
-      castle.x - 3,
-      castle.y + 3,
-      castle.x + 3,
-      castle.y + 3,
-      loop.map,
-      PLAYER_ID,
+
+    // March settlers back and forth across (castle.x - 2 .. castle.x + 2, trailY)
+    const walkers = [];
+    for (let i = 0; i < 6; i++) {
+      const u = loop.unitManager.spawnUnit(UnitKind.Settler, castle.x - 2, trailY);
+      u.ownerId = PLAYER_ID;
+      u.carrying = { resource: ResourceType.Wood, amount: 1 };
+      walkers.push(u);
+    }
+
+    let headingRight = true;
+    for (let cycle = 0; cycle < 8; cycle++) {
+      const targetX = headingRight ? castle.x + 2 : castle.x - 2;
+      for (const u of walkers) {
+        loop.unitManager.moveUnitTo(u.id, targetX, trailY, loop.map);
+      }
+      headingRight = !headingRight;
+      for (let t = 0; t < 45; t++) {
+        loop.update(0.2);
+      }
+    }
+
+    const sampleWear = loop.roadNetwork.getWear(castle.x, trailY);
+    expect(sampleWear).toBeGreaterThanOrEqual(FOOTPATH_WEAR_THRESHOLD);
+    expect(loop.roadNetwork.getSpeedMultiplier(castle.x, trailY)).toBeGreaterThanOrEqual(1.1);
+    expect(loop.roadNetwork.getAllWornRoads().length).toBeGreaterThanOrEqual(3);
+
+    // Heavy persistent wear reaches PACKED_ROAD_WEAR_THRESHOLD (+25%)
+    for (let k = 0; k < 25; k++) {
+      loop.roadNetwork.recordFootstep(castle.x + 1, trailY, 0.045, loop.map);
+    }
+    expect(loop.roadNetwork.getWear(castle.x + 1, trailY)).toBeGreaterThanOrEqual(
+      PACKED_ROAD_WEAR_THRESHOLD,
     );
-    expect(paved).toBe(7);
-    expect(loop.roadNetwork.getSpeedMultiplier(castle.x, castle.y + 3)).toBe(1.25);
+    expect(loop.roadNetwork.getSpeedMultiplier(castle.x + 1, trailY)).toBe(1.25);
   });
 
   test('headless multi-tick pacing runs cleanly across Easy and Hard difficulties without stalling', () => {

@@ -1,12 +1,17 @@
 import { Map as GameMap } from '../Map';
 import { Terrain } from '../types';
 import { BuildingType, ResourceType } from '../../economy/types';
-import { RoadNetwork } from '../RoadNetwork';
+import {
+  FOOTPATH_WEAR_THRESHOLD,
+  PACKED_ROAD_WEAR_THRESHOLD,
+  RoadNetwork,
+} from '../RoadNetwork';
+import { Pathfinder } from '../Pathfinder';
 import { EconomyDistribution } from '../EconomyDistribution';
 import { GeologistSystem } from '../GeologistSystem';
 
 describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
-  test('RoadNetwork wears dirt footpaths and builds stone roads with speed bonuses', () => {
+  test('RoadNetwork wears dirt footpaths, upgrades heavy traffic to packed roads, ignores water, decays & guides Pathfinder', () => {
     const map = new GameMap(16, 16);
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
@@ -17,19 +22,47 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
         }
       }
     }
+    map.setTerrain(0, 0, Terrain.Water);
 
     const roads = new RoadNetwork(16, 16);
     expect(roads.getSpeedMultiplier(5, 5)).toBe(1.0);
 
-    for (let i = 0; i < 12; i++) {
-      roads.recordFootstep(5, 5);
+    // Water & building-blocked tiles never accrue footpath wear
+    roads.recordFootstep(0, 0, 0.5, map);
+    expect(roads.getWear(0, 0)).toBe(0);
+
+    for (let i = 0; i < 11; i++) {
+      roads.recordFootstep(5, 5, 0.045, map);
     }
-    expect(roads.getWear(5, 5)).toBeGreaterThanOrEqual(0.45);
+    expect(roads.getWear(5, 5)).toBeGreaterThanOrEqual(FOOTPATH_WEAR_THRESHOLD);
+    expect(roads.hasWornRoad(5, 5)).toBe(true);
+    expect(roads.isMainRoad(5, 5)).toBe(false);
     expect(roads.getSpeedMultiplier(5, 5)).toBe(1.1);
 
-    expect(roads.buildStoneRoad(6, 5, map, 1)).toBe(true);
-    expect(roads.hasStoneRoad(6, 5)).toBe(true);
-    expect(roads.getSpeedMultiplier(6, 5)).toBe(1.25);
+    // Heavy repeated traffic packs the path into a main thoroughfare (+25% speed)
+    for (let i = 0; i < 12; i++) {
+      roads.recordFootstep(5, 5, 0.045, map);
+    }
+    expect(roads.getWear(5, 5)).toBeGreaterThanOrEqual(PACKED_ROAD_WEAR_THRESHOLD);
+    expect(roads.isMainRoad(5, 5)).toBe(true);
+    expect(roads.getSpeedMultiplier(5, 5)).toBe(1.25);
+
+    // Build a worn lane along y=7 so Pathfinder detours onto it instead of direct untrampled grass along y=6
+    map.roadSpeedResolver = (x, y) => roads.getPathPreferenceMultiplier(x, y);
+    for (let x = 3; x <= 11; x++) {
+      roads.recordFootstep(x, 7, 1.0, map);
+    }
+    const guidedPath = Pathfinder.findPath(map, { x: 2, y: 6 }, { x: 12, y: 6 });
+    expect(guidedPath).toBeDefined();
+    const tilesOnRoad = guidedPath!.getTiles().filter((pt) => pt.y === 7).length;
+    expect(tilesOnRoad).toBeGreaterThanOrEqual(5);
+
+    // Unused trail decays back to grass over time
+    for (let t = 0; t < 350; t++) {
+      roads.decayUnused(0.004);
+    }
+    expect(roads.getWear(5, 5)).toBeLessThan(FOOTPATH_WEAR_THRESHOLD);
+    expect(roads.getSpeedMultiplier(5, 5)).toBe(1.0);
   });
 
   test('EconomyDistribution clamps and stores per-building priority weights', () => {
@@ -66,7 +99,7 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
     expect(geo.getMineBonusMultiplier(BuildingType.Mine, first.x, first.y)).toBe(1.5);
   });
 
-  test('UnitManager moves units faster on Stone Roads than on plain grass', () => {
+  test('UnitManager moves units faster on Worn Main Roads than on plain grass', () => {
     const { UnitManager } = require('../UnitManager');
     const { UnitKind } = require('../types');
     const map = new GameMap(16, 16);
@@ -80,7 +113,7 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
       }
     }
     const roads = new RoadNetwork(16, 16);
-    for (let x = 2; x <= 10; x++) roads.buildStoneRoad(x, 4, map, 1);
+    for (let x = 2; x <= 10; x++) roads.recordFootstep(x, 4, 1.0, map);
 
     const um = new UnitManager();
     const uRoad = um.spawnUnit(UnitKind.Settler, 2, 4, 1);

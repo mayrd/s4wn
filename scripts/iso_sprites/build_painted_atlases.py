@@ -700,6 +700,60 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
         d.polygon([(11, 8), (33, 13 + wave), (28, 20 + wave), (11, 23)], fill=(255, 255, 255, 245), outline=(52, 38, 28, 170))
         frames[f"anim_banner_{f}"] = bn
 
+    # Warm lit cottage / workshop window halo (40x40)
+    win = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    wd = ImageDraw.Draw(win)
+    wd.ellipse([4, 6, 36, 34], fill=(255, 198, 72, 125))
+    wd.ellipse([11, 12, 29, 28], fill=(255, 240, 175, 215))
+    frames["anim_window_glow"] = win.filter(ImageFilter.GaussianBlur(radius=3.5))
+
+    # Warm doorway threshold lantern spill when worker enters/exits (48x48)
+    door = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    dd = ImageDraw.Draw(door)
+    dd.ellipse([8, 14, 40, 42], fill=(255, 206, 108, 135))
+    dd.polygon([(18, 16), (30, 16), (38, 40), (10, 40)], fill=(255, 232, 160, 165))
+    frames["anim_door_glow"] = door.filter(ImageFilter.GaussianBlur(radius=3.2))
+
+    # Rising translucent warm steam / flour mist wisps (48x56)
+    for f in range(3):
+        st = Image.new("RGBA", (48, 56), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(st)
+        dy = f * 8
+        rx = 7 + f * 3
+        al = 135 - f * 28
+        sd.ellipse([24 - rx - f, 36 - dy - rx, 24 + rx - f, 36 - dy + rx], fill=(248, 250, 255, al))
+        sd.ellipse([27 - rx // 2, 42 - dy - rx // 2, 27 + rx // 2, 42 - dy + rx // 2], fill=(255, 252, 246, max(25, al - 30)))
+        frames[f"anim_steam_{f}"] = st.filter(ImageFilter.GaussianBlur(radius=3.0))
+
+    # Rotating circular saw glint disk overlay for active Sawmills (44x44)
+    for f in range(3):
+        sg = Image.new("RGBA", (44, 44), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sg)
+        ang0 = f * 40
+        sd.arc([8, 8, 36, 36], ang0, ang0 + 65, fill=(245, 252, 255, 220), width=3)
+        sd.arc([8, 8, 36, 36], ang0 + 180, ang0 + 245, fill=(224, 238, 250, 195), width=3)
+        sd.ellipse([16, 16, 28, 28], fill=(240, 248, 255, 90))
+        frames[f"anim_saw_glint_{f}"] = sg.filter(ImageFilter.GaussianBlur(radius=0.9))
+
+    # Rotating sunlit wind-sail sweep overlay for active Windmills (96x96)
+    for f in range(4):
+        ms = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+        md = ImageDraw.Draw(ms)
+        a_off = f * 22.5
+        for arm in range(4):
+            a_deg = arm * 90 + a_off
+            rad1 = math.radians(a_deg - 10)
+            rad2 = math.radians(a_deg + 10)
+            pts = [
+                (48 + math.cos(rad1) * 14, 48 + math.sin(rad1) * 14),
+                (48 + math.cos(rad1) * 42, 48 + math.sin(rad1) * 42),
+                (48 + math.cos(rad2) * 42, 48 + math.sin(rad2) * 42),
+                (48 + math.cos(rad2) * 14, 48 + math.sin(rad2) * 14),
+            ]
+            md.polygon(pts, fill=(255, 248, 224, 98))
+            md.arc([6, 6, 90, 90], int(a_deg - 16), int(a_deg + 6), fill=(255, 252, 236, 145), width=2)
+        frames[f"anim_mill_sweep_{f}"] = ms.filter(ImageFilter.GaussianBlur(radius=1.2))
+
     return frames
 
 
@@ -707,26 +761,141 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
 # 4. PAINTERLY UNITS, COMMODITY WARES & BUILD-HELP BADGES
 # ───────────────────────────────────────────────────────────────────────────
 
-def make_unit_frame(cut: Image.Image, angle_deg: float, dy: int, dx: int = 0) -> Image.Image:
+def make_articulated_unit_frame(
+    cut: Image.Image,
+    mode: str,
+    frame_idx: int,
+    carry_mode: bool = False,
+) -> Image.Image:
+    """
+    Generate crisp Settlers IV animations preserving all painterly facial/armor detail:
+    - Upper body (head/torso/arms) pivots cleanly around the hip joint without rubber-smearing
+    - Boots below the waist hem (ny >= 0.68) alternate horizontal stride & foot lift
+    - Walk (6 frames): alternating boot steps, torso forward lean, bounce & stride shadow
+    - Idle (2 frames): gentle chest breathing swell & relaxed settle
+    - Work/Combat (4 frames): coiled wind-up -> forward lunge -> impact squash -> recovery
+    """
     fw, fh = 76, 92
     foot_cx, foot_cy = fw // 2, 81  # matches anchor (0.5, 0.88) -> 92 * 0.88 = 81
     canvas = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
 
-    # Soft ground contact shadow under boots
+    cw, ch = cut.size
+    side_pad, top_pad, bot_pad = 12, 8, 8
+    pw = cw + side_pad * 2
+    ph = ch + top_pad + bot_pad
+    pad_im = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    pad_im.paste(cut, (side_pad, top_pad))
+    arr = np.asarray(pad_im, dtype=np.float32)
+
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    cx = pw * 0.5
+    hip_y = top_pad + ch * 0.63
+    ny = (yy - top_pad) / max(1.0, float(ch))
+    nx = (xx - cx) / max(1.0, float(cw) * 0.5)
+
+    # Below-hem boot zone (strictly keeps belt/tunic/faces distortion-free)
+    w_boot = np.clip((ny - 0.69) / 0.08, 0.0, 1.0)
+    w_upper = 1.0 - np.clip((ny - 0.64) / 0.10, 0.0, 1.0)
+    left_side = np.clip(0.5 - nx * 4.5, 0.0, 1.0)
+    right_side = 1.0 - left_side
+
+    theta_deg = 0.0
+    bob_y = 0.0
+    breath_sx = 1.0
+    breath_sy = 1.0
+    boot_dx = np.zeros_like(xx)
+    boot_dy = np.zeros_like(yy)
+    shadow_rx = 13.5
+
+    if mode == "walk":
+        phase = (frame_idx % 6) * (2.0 * math.pi / 6.0)
+        stride = math.sin(phase)
+        lift_l = max(0.0, math.cos(phase))
+        lift_r = max(0.0, -math.cos(phase))
+        bounce = abs(math.cos(phase))
+        shadow_rx = 13.0 + abs(stride) * 2.6
+
+        lean_base = 1.5 if carry_mode else 2.2
+        theta_deg = lean_base + stride * (1.8 if carry_mode else 3.4)
+        bob_y = -2.2 * bounce
+
+        boot_dx = w_boot * (stride * 3.4 * left_side - stride * 3.4 * right_side)
+        boot_dy = -w_boot * (lift_l * 2.8 * left_side + lift_r * 2.8 * right_side)
+    elif mode == "idle":
+        idx = frame_idx % 4
+        if idx == 0:
+            theta_deg = -0.6
+            bob_y = 0.0
+            breath_sx = 1.0
+            breath_sy = 1.0
+            shadow_rx = 13.5
+        elif idx == 1:
+            theta_deg = 0.8
+            bob_y = -1.1
+            breath_sx = 1.018
+            breath_sy = 1.024
+            shadow_rx = 13.5
+        elif idx == 2:
+            theta_deg = -4.6
+            bob_y = -2.4
+            breath_sx = 0.96
+            breath_sy = 1.065
+            shadow_rx = 12.2
+            boot_dx = w_boot * (-1.0 * left_side + 1.0 * right_side)
+        else:
+            theta_deg = 5.4
+            bob_y = 1.2
+            breath_sx = 1.032
+            breath_sy = 0.955
+            shadow_rx = 14.4
+            boot_dx = w_boot * (2.2 * left_side - 1.2 * right_side)
+            boot_dy = -w_boot * (1.2 * left_side)
+    elif mode == "work":
+        idx = frame_idx % 4
+        theta_deg = (-7.5, 6.5, 8.2, 1.4)[idx]
+        bob_y = (-2.0, -0.5, 1.8, 0.4)[idx]
+        breath_sy = (1.02, 1.0, 0.96, 1.0)[idx]
+        breath_sx = (0.99, 1.0, 1.03, 1.0)[idx]
+        shadow_rx = 14.0 + (1.8 if idx in (1, 2) else 0.0)
+        if idx in (1, 2):
+            boot_dx = w_boot * (1.2 * left_side - 1.2 * right_side)
+
+    # Inverse transform around hip pivot for upper body, smoothly blended with boot stride
+    rad = math.radians(theta_deg)
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+
+    ux = (xx - cx) / max(0.5, breath_sx)
+    uy = (yy - bob_y - hip_y) / max(0.5, breath_sy)
+    rot_x = cx + ux * cos_a + uy * sin_a
+    rot_y = hip_y - ux * sin_a + uy * cos_a
+
+    # Boots translate cleanly on ground plane without sharing torso rotation
+    bx = xx - boot_dx
+    by = yy - boot_dy
+
+    src_x = w_upper * rot_x + (1.0 - w_upper) * bx
+    src_y = w_upper * rot_y + (1.0 - w_upper) * by
+
+    out_arr = np.empty_like(arr)
+    for c in range(4):
+        out_arr[:, :, c] = ndimage.map_coordinates(
+            arr[:, :, c], [src_y, src_x], order=1, mode="constant", cval=0.0
+        )
+    warped = Image.fromarray(np.clip(out_arr, 0, 255).astype(np.uint8), "RGBA")
+
+    # Soft ground contact shadow expanding slightly on mid-stride
     shad = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
-    ImageDraw.Draw(shad).ellipse([foot_cx - 14, foot_cy - 5, foot_cx + 14, foot_cy + 5], fill=(16, 24, 14, 92))
+    ImageDraw.Draw(shad).ellipse(
+        [foot_cx - shadow_rx, foot_cy - 5, foot_cx + shadow_rx, foot_cy + 5],
+        fill=(16, 24, 14, 92),
+    )
     shad = shad.filter(ImageFilter.GaussianBlur(radius=2.2))
     canvas.alpha_composite(shad)
 
-    # Rotate around boot anchor by placing cut inside larger temp canvas centered at foot
-    if abs(angle_deg) > 0.1:
-        rot = cut.rotate(angle_deg, resample=Image.BICUBIC, expand=True)
-    else:
-        rot = cut
-
-    px = (fw - rot.width) // 2 + dx
-    py = max(1, foot_cy - rot.height + 3 + dy)
-    canvas.alpha_composite(rot, (px, py))
+    px = (fw - pw) // 2
+    py = max(0, foot_cy - (ch + top_pad) + 3)
+    canvas.alpha_composite(warped, (px, py))
     return canvas
 
 
@@ -776,23 +945,40 @@ def build_units_atlas() -> Dict[str, Image.Image]:
     frames: Dict[str, Image.Image] = {}
     u_dir = ART_DIR / "units"
 
-    walk_angles = (-3.0, 0.0, 3.0, 0.0)
-    walk_bobs = (0, -3, 0, -2)
-    for role in ("settler", "settler_carry", "swordsman", "archer"):
-        for dir_key in ("front", "back"):
-            cut = _fit_cutout(u_dir / f"{role}_{dir_key}.webp", 68, 74)
-            for f in range(4):
-                frames[f"{role}_{dir_key}_{f}"] = make_unit_frame(cut, walk_angles[f], walk_bobs[f])
+    all_roles = (
+        "settler",
+        "settler_carry",
+        "builder",
+        "woodcutter",
+        "miner",
+        "farmer",
+        "geologist",
+        "swordsman",
+        "archer",
+    )
+    action_roles = {
+        "builder",
+        "woodcutter",
+        "miner",
+        "farmer",
+        "geologist",
+        "swordsman",
+        "archer",
+    }
 
-    work_angles = (-5.0, 6.0)
-    work_dxs = (-2, 2)
-    work_bobs = (-1, 0)
-    for role in ("builder", "woodcutter", "miner", "farmer", "geologist", "swordsman", "archer"):
-        cut_front = _fit_cutout(u_dir / f"{role}_front.webp", 68, 74)
-        cut_back = _fit_cutout(u_dir / f"{role}_back.webp", 68, 74)
-        for f in range(2):
-            frames[f"{role}_work_{f}"] = make_unit_frame(cut_front, work_angles[f], work_bobs[f], work_dxs[f])
-            frames[f"{role}_back_{f}"] = make_unit_frame(cut_back, work_angles[f], work_bobs[f], work_dxs[f])
+    for role in all_roles:
+        carry = role == "settler_carry"
+        for dir_key in ("front", "back"):
+            cut = _fit_cutout(u_dir / f"{role}_{dir_key}.webp", 60, 68)
+            for f in range(6):
+                frames[f"{role}_{dir_key}_{f}"] = make_articulated_unit_frame(cut, "walk", f, carry_mode=carry)
+            for f in range(4):
+                frames[f"{role}_idle_{dir_key}_{f}"] = make_articulated_unit_frame(cut, "idle", f, carry_mode=carry)
+
+        if role in action_roles:
+            cut_front = _fit_cutout(u_dir / f"{role}_front.webp", 60, 68)
+            for f in range(4):
+                frames[f"{role}_work_{f}"] = make_articulated_unit_frame(cut_front, "work", f)
 
     for wkey in (
         "wood", "planks", "stone", "coal", "ironore", "iron", "gold",

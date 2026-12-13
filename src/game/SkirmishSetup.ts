@@ -193,7 +193,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
 
   // Compute initial territory & fog of war immediately
   loop.territoryManager.updateTerritory();
-  loop.update(0.11); // Advance 1 tick so visibility & territory are populated
+  loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01); // Advance 1 tick so visibility & territory are populated
 
   return loop;
 }

@@ -62,7 +62,7 @@ describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
       ],
     });
     for (let i = 0; i < 30; i++) {
-      loop.update(0.1);
+      loop.update(0.2);
     }
     expect(loop.state.ticks).toBeGreaterThanOrEqual(30);
     expect(evaluateCouchMatchOutcome(loop, 1)).toBe('playing');

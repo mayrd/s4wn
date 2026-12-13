@@ -172,7 +172,7 @@ describe('Military Tactics & Siege Polish', () => {
     // Advance 405 ticks to trigger the hard-mode raid interval (400 ticks)
     let sawRaidVisual = false;
     for (let t = 0; t < 405; t++) {
-      loop.update(0.1);
+      loop.update(0.2);
       const visuals = loop.drainCombatVisualEvents();
       if (visuals.some((v) => v.type === 'raid_warning')) {
         sawRaidVisual = true;

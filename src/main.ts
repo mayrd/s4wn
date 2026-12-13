@@ -18,6 +18,7 @@ import {
 import { CouchMatchConfig, CouchNation, CouchSeatConfig, SeatPlayerId } from './game/CouchMatchSetup';
 import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
+import { i18n } from './i18n/store';
 import { App } from './ui/App';
 import './ui/styles.css';
 
@@ -118,7 +119,7 @@ function ensureMpClient(): MultiplayerClient {
       store.update({
         mpChatLog: [...store.state.mpChatLog.slice(-15), { from, text }],
       });
-      store.showToast(`P${from}: ${text}`);
+      store.showToast(i18n.t('m.toast.playerChat', { player: from, text }));
     },
     onError: (msg) => {
       store.showToast(msg, 3200);
@@ -191,9 +192,10 @@ store.commands = {
   },
   cycleGameSpeed: () => {
     if (!session) return;
-    const speeds = [1, 2, 0.5];
+    const speeds = [1, 2, 4];
     const cur = session.loop.state.gameSpeed;
-    const next = speeds[(speeds.indexOf(cur) + 1) % speeds.length];
+    const idx = speeds.indexOf(cur);
+    const next = speeds[(idx === -1 ? 0 : idx + 1) % speeds.length];
     session.loop.state.isPaused = false;
     session.loop.setGameSpeed(next);
     session.syncStore();
@@ -201,7 +203,6 @@ store.commands = {
 
   startPlaceBuilding: (kind) => session?.startPlaceBuilding(kind),
   startPlaceDecoration: (tier) => session?.startPlaceDecoration(tier),
-  startPaveRoad: () => session?.startPaveRoad(),
   confirmPlacement: () => session?.confirmPlacement(),
   cancelModes: () => session?.cancelModes(),
 
@@ -233,7 +234,7 @@ store.commands = {
   },
   sendCouchChat: (text) => {
     mpClient?.sendChat(text);
-    store.showToast(`You: ${text}`);
+    store.showToast(i18n.t('m.toast.youChat', { text }));
   },
   hostCouchRoom: async (nation, mode, mapSize, seats) => {
     const client = ensureMpClient();

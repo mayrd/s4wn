@@ -1,7 +1,9 @@
 import { BuildingType, ResourceType, buildingName, resourceName } from '../economy/types';
+import type { BuildingHealthStatus } from '../game/BuildCapabilities';
 import { UnitKind, UnitState } from '../game/types';
 import { Locale } from './types';
 import { i18n } from './store';
+import { TRANSLATIONS, type TranslationKey } from './translations';
 
 const RESOURCE_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<ResourceType, string>>> = {
   de: {
@@ -112,6 +114,13 @@ const BUILDING_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<BuildingType,
     [BuildingType.TrojanFarm]: 'Trojanische Farm',
     [BuildingType.OilPress]: 'Ölpresse',
     [BuildingType.PowderMill]: 'Pulvermühle',
+    [BuildingType.Waterworks]: 'Wasserwerk',
+    [BuildingType.Butcher]: 'Metzgerei',
+    [BuildingType.Slaughterhouse]: 'Schlachthof',
+    [BuildingType.WeaponFoundry]: 'Waffengießerei',
+    [BuildingType.Storehouse]: 'Lagerhaus',
+    [BuildingType.Marketplace]: 'Marktplatz',
+    [BuildingType.SulfurMine]: 'Schwefelmine',
   },
   fr: {
     [BuildingType.Castle]: 'Château',
@@ -155,6 +164,13 @@ const BUILDING_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<BuildingType,
     [BuildingType.TrojanFarm]: 'Ferme troyenne',
     [BuildingType.OilPress]: 'Pressoir à huile',
     [BuildingType.PowderMill]: 'Poudrerie',
+    [BuildingType.Waterworks]: 'Station de pompage',
+    [BuildingType.Butcher]: 'Boucherie',
+    [BuildingType.Slaughterhouse]: 'Abattoir',
+    [BuildingType.WeaponFoundry]: "Fonderie d'armes",
+    [BuildingType.Storehouse]: 'Entrepôt',
+    [BuildingType.Marketplace]: 'Marché',
+    [BuildingType.SulfurMine]: 'Mine de soufre',
   },
   es: {
     [BuildingType.Castle]: 'Castillo',
@@ -198,6 +214,13 @@ const BUILDING_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<BuildingType,
     [BuildingType.TrojanFarm]: 'Granja troyana',
     [BuildingType.OilPress]: 'Prensa de aceite',
     [BuildingType.PowderMill]: 'Molino de pólvora',
+    [BuildingType.Waterworks]: 'Acueducto',
+    [BuildingType.Butcher]: 'Carnicería',
+    [BuildingType.Slaughterhouse]: 'Matadero',
+    [BuildingType.WeaponFoundry]: 'Fundición de armas',
+    [BuildingType.Storehouse]: 'Almacén',
+    [BuildingType.Marketplace]: 'Mercado',
+    [BuildingType.SulfurMine]: 'Mina de azufre',
   },
 };
 
@@ -209,6 +232,26 @@ export function tResourceName(res: ResourceType, locale: Locale = i18n.getLocale
 export function tBuildingName(kind: BuildingType, locale: Locale = i18n.getLocale()): string {
   if (locale === 'en') return buildingName(kind);
   return BUILDING_NAMES[locale][kind] ?? buildingName(kind);
+}
+
+const BUILDING_STATUS_KEYS: Record<BuildingHealthStatus, TranslationKey> = {
+  building: 'eco.status.building',
+  paused: 'eco.status.paused',
+  target_met: 'eco.status.targetMet',
+  no_tool: 'eco.status.noTool',
+  no_worker: 'eco.status.noWorker',
+  no_garrison: 'eco.status.noGarrison',
+  full: 'eco.status.full',
+  no_inputs: 'eco.status.noInputs',
+  working: 'eco.status.working',
+};
+
+export function tBuildingStatus(
+  status: BuildingHealthStatus,
+  locale: Locale = i18n.getLocale(),
+): string {
+  const key = BUILDING_STATUS_KEYS[status];
+  return TRANSLATIONS[locale]?.[key] ?? TRANSLATIONS.en[key];
 }
 
 const UNIT_NAMES: Record<Locale, Record<UnitKind, string>> = {

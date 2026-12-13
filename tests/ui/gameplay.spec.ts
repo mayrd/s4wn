@@ -45,14 +45,18 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('dock-army')).toBeVisible();
     await expect(page.getByTestId('dock-map')).toBeVisible();
 
-    // 5. Open Build Drawer, choose Woodcutter -> placement confirm bar appears
+    // 5. Open Build Drawer, verify manual road paving button is gone, choose Woodcutter -> placement confirm bar appears
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-drawer')).toBeVisible();
+    await page.getByTestId('build-subtab-decor').click();
+    await expect(page.getByTestId('build-btn-road')).toHaveCount(0);
+    await page.getByTestId('build-subtab-raw').click();
     await page.getByTestId('build-btn-12').click(); // BuildingType.Woodcutter = 12
     await expect(page.getByTestId('placement-bar')).toBeVisible();
 
-    // Tap near center of map to preview placement, then cancel cleanly
-    await page.mouse.click(195, 360);
+    // Tap near the Castle (center of viewport) -> blocked/too close so Confirm remains disabled, then cancel cleanly
+    await page.mouse.click(195, 422);
+    await expect(page.getByTestId('btn-confirm-place')).toBeDisabled();
     await page.getByTestId('btn-cancel-mode').click();
     await expect(page.getByTestId('placement-bar')).not.toBeVisible();
 
@@ -74,6 +78,57 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('pause-modal')).toBeVisible();
 
     // 8. Verify zero HTTP 4xx/5xx, page errors, or console errors
+    expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+    expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+  });
+
+  test('switching language to German translates Main Menu, Dock, Build Drawer & Pause Modal live', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    await page.goto('/');
+    await expect(page.getByTestId('main-menu')).toBeVisible();
+
+    await page.getByTestId('lang-de').click();
+    await expect(page.getByTestId('tab-solo')).toContainText('Solo gegen KI');
+    await expect(page.getByTestId('btn-start-solo')).toContainText('Siedlung starten');
+
+    await page.getByTestId('btn-start-solo').click();
+    await expect(page.locator('#renderCanvas')).toBeVisible();
+    await expect(page.getByTestId('dock-build')).toBeVisible({ timeout: 15000 });
+
+    await expect(page.getByTestId('dock-build')).toContainText('Bauen');
+    await expect(page.getByTestId('dock-settlers')).toContainText('Siedler');
+    await expect(page.getByTestId('dock-economy')).toContainText('Waren');
+    await expect(page.getByTestId('dock-army')).toContainText('Armee');
+    await expect(page.getByTestId('dock-map')).toContainText('Karte');
+
+    await page.getByTestId('dock-build').click();
+    await expect(page.getByTestId('build-subtab-raw')).toContainText('Rohstoffe');
+    await expect(page.getByTestId('build-btn-12')).toContainText('Holzfällerhütte');
+
+    await page.getByTestId('btn-menu').click();
+    await expect(page.getByTestId('pause-modal')).toContainText('Spielmenü');
+    await expect(page.getByTestId('pause-modal')).toContainText('Fortsetzen');
+
+    await page.getByTestId('pause-lang-en').click();
+    await expect(page.getByTestId('pause-modal')).toContainText('Game Menu');
+    await expect(page.getByTestId('pause-modal')).toContainText('Resume');
+
     expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
     expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);

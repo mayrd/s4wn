@@ -11,6 +11,7 @@ import { ResourceType } from '../economy/types';
 import { Locale } from '../i18n/types';
 import { Economy } from './Economy';
 import { Map as GameMap } from './Map';
+import { hasDecorationBuildingClearance } from './BuildCapabilities';
 
 export type DecorationTier = 'small' | 'medium' | 'grand';
 
@@ -137,10 +138,10 @@ export class DecorationManager {
     if (!map.isBuildable(tx, ty) || !map.isPassable(tx, ty)) {
       return { ok: false, reason: 'Tile is blocked or unbuildable' };
     }
-    if (this.items.some((d) => Math.hypot(d.x - tx, d.y - ty) < 1.5)) {
+    if (this.items.some((d) => Math.hypot(d.x - tx, d.y - ty) < 2.0)) {
       return { ok: false, reason: 'Another monument is too close' };
     }
-    if (economy.buildings.some((b) => b.hp > 0 && Math.hypot(b.x - tx, b.y - ty) < 2.2)) {
+    if (!hasDecorationBuildingClearance(tx, ty, economy.buildings)) {
       return { ok: false, reason: 'Too close to an existing building' };
     }
 

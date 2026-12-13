@@ -41,3 +41,41 @@ describe('Internationalization (EN / DE / FR / ES)', () => {
     expect(detectLocale(undefined, undefined)).toBe('en');
   });
 });
+
+import { BuildingType } from '../../economy/types';
+import type { BuildingHealthStatus } from '../../game/BuildCapabilities';
+import { tBuildingName, tBuildingStatus } from '../gameNames';
+
+describe('Settlers IV building names and status localization', () => {
+  it('translates the 7 newly mapped buildings in DE, FR, and ES', () => {
+    expect(tBuildingName(BuildingType.Waterworks, 'de')).toBe('Wasserwerk');
+    expect(tBuildingName(BuildingType.Butcher, 'de')).toBe('Metzgerei');
+    expect(tBuildingName(BuildingType.Marketplace, 'de')).toBe('Marktplatz');
+    expect(tBuildingName(BuildingType.Slaughterhouse, 'fr')).toBe('Abattoir');
+    expect(tBuildingName(BuildingType.WeaponFoundry, 'fr')).toBe("Fonderie d'armes");
+    expect(tBuildingName(BuildingType.Storehouse, 'es')).toBe('Almacén');
+    expect(tBuildingName(BuildingType.SulfurMine, 'es')).toBe('Mina de azufre');
+  });
+
+  it('localizes all 9 BuildingHealthStatus values across EN, DE, FR, and ES', () => {
+    const statuses: BuildingHealthStatus[] = [
+      'building',
+      'paused',
+      'target_met',
+      'no_tool',
+      'no_worker',
+      'no_garrison',
+      'full',
+      'no_inputs',
+      'working',
+    ];
+    for (const locale of ['en', 'de', 'fr', 'es'] as const) {
+      for (const s of statuses) {
+        const label = tBuildingStatus(s, locale);
+        expect(typeof label).toBe('string');
+        expect(label.length).toBeGreaterThan(0);
+      }
+    }
+    expect(tBuildingStatus('working', 'de')).not.toBe(tBuildingStatus('working', 'en'));
+  });
+});

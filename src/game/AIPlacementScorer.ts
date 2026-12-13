@@ -10,7 +10,7 @@
 import { BuildingType } from '../economy/types';
 import { Map as GameMap } from './Map';
 import { Terrain } from './types';
-import { isMineBuilding } from './BuildCapabilities';
+import { isMineBuilding, hasBuildingCorridorClearance } from './BuildCapabilities';
 
 export interface AIBuildingSummary {
   kind: BuildingType;
@@ -69,15 +69,11 @@ export function scorePlacementTile(
     if (tile.terrain === Terrain.Mountain || !map.isBuildable(x, y)) return -Infinity;
   }
 
-  // Keep clean spacing from all existing buildings
-  for (const b of buildings) {
-    if (b.hp <= 0) continue;
-    const d = Math.hypot(b.x - x, b.y - y);
-    if (d < 3.2) return -Infinity;
-  }
+  // Keep clean walkable corridors around all existing buildings
+  if (!hasBuildingCorridorClearance(x, y, buildings, kind)) return -Infinity;
 
   const distHub = Math.hypot(x - hub.x, y - hub.y);
-  let score = 100 - Math.abs(distHub - 6.5) * 4.0;
+  let score = 100 - Math.abs(distHub - 7.5) * 4.0;
 
   // Prefer tiles already inside own territory, small penalty for neutral frontier
   if (tile.territory === ownerId) {
@@ -120,7 +116,7 @@ export function scorePlacementTile(
   } else {
     // Production workshops / barracks / residences prefer flat central ground near the hub
     score += tile.terrain === Terrain.Grass ? 12 : 4;
-    score -= Math.max(0, distHub - 8) * 3.5;
+    score -= Math.max(0, distHub - 9) * 3.5;
   }
 
   return score;

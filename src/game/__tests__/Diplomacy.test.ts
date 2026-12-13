@@ -110,7 +110,7 @@ describe('Diplomacy & Tribute System', () => {
     loop.diplomacy.proposePeace();
     loop.diplomacy.proposeAlliance();
 
-    loop.update(0.1);
+    loop.update(0.2);
     expect(map.get(15, 15)!.visibility).toBeGreaterThan(0);
 
     const restored = new DiplomacyManager();

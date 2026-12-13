@@ -25,6 +25,7 @@ import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
 import { DiplomacyManager } from './Diplomacy';
 import { Terrain, UnitKind, UnitState } from './types';
+import { getBuildingFootprintRadius } from './BuildCapabilities';
 
 export interface GameState {
   gameTime: number;
@@ -103,12 +104,19 @@ export class GameLoop {
   /** Per-tick callbacks for external subscribers (e.g. UI panels, debug tools). */
   private tickSubscribers: Array<(gameLoop: GameLoop) => void> = [];
 
+  static readonly BASE_TICK_INTERVAL: number = 1.0 / 5; // 5 Hz normal pace (half of legacy 10 Hz)
+
   private tickAccumulator: number = 0;
-  private readonly TICK_INTERVAL: number = 1.0 / 10;
+  private readonly TICK_INTERVAL: number = GameLoop.BASE_TICK_INTERVAL;
 
   /** Register a callback that fires once per simulation tick. */
   onTick(fn: (gameLoop: GameLoop) => void): void {
     this.tickSubscribers.push(fn);
+  }
+
+  /** Normalized [0..1) interpolation progress between the previous and next simulation tick. */
+  getTickAlpha(): number {
+    return Math.max(0, Math.min(1, this.tickAccumulator / this.TICK_INTERVAL));
   }
 
   constructor(map: GameMap) {
@@ -124,6 +132,7 @@ export class GameLoop {
     this.aiControllers = [this.enemyAI];
     this.constructionManager = new ConstructionManager();
     this.roadNetwork = new RoadNetwork(map.width, map.height);
+    this.map.roadSpeedResolver = (x, y) => this.roadNetwork.getPathPreferenceMultiplier(x, y);
     this.distribution = new EconomyDistribution();
     this.geologist = new GeologistSystem(map);
     this.alertInbox = new AlertInbox();
@@ -167,12 +176,7 @@ export class GameLoop {
           x: b.x,
           y: b.y,
           hp: b.hp,
-          radius:
-            b.kind === BuildingType.Castle ||
-            b.kind === BuildingType.Fortress ||
-            b.kind === BuildingType.DarkFortress
-              ? 1
-              : 0, // Castle/Fortress 3x3, others 1x1
+          radius: getBuildingFootprintRadius(b.kind),
         })),
       );
     }
@@ -226,14 +230,15 @@ export class GameLoop {
       this.unitManager.tickGarrisons(this.economy);
     }
 
-    // Record organic dirt footpath wear under moving settlers
+    // Record organic Settlers IV footpath/road wear under moving settlers
     for (const u of this.unitManager.getAliveUnits()) {
       if (u.state === UnitState.Moving && !u.isInsideBuilding) {
-        this.roadNetwork.recordFootstep(u.x, u.y, 0.035);
+        const wearStep = u.carrying ? 0.018 : 0.013;
+        this.roadNetwork.recordFootstep(u.x, u.y, wearStep, this.map);
       }
     }
     if (isFullTick) {
-      this.roadNetwork.decayUnused(0.0004);
+      this.roadNetwork.decayUnused(0.004);
     }
 
     // Worker AI
@@ -838,7 +843,7 @@ export class GameLoop {
     }
 
     this.matchStats.veinsDiscovered = this.geologist.getDiscoveredVeins().length;
-    this.matchStats.stoneRoadsBuilt = this.roadNetwork.getAllStoneRoads().length;
+    this.matchStats.stoneRoadsBuilt = this.roadNetwork.getAllWornRoads().length;
 
     if (this.state.ticks === 1 || this.state.ticks % 50 === 0) {
       let territoryTiles = 0;
@@ -916,6 +921,7 @@ export class GameLoop {
     if (data.roads) {
       this.roadNetwork.deserialize(data.roads);
     }
+    this.map.roadSpeedResolver = (x, y) => this.roadNetwork.getPathPreferenceMultiplier(x, y);
 
     this.matchStats = new MatchStatsTracker();
     if (data.matchStats) {

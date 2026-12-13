@@ -3,6 +3,7 @@ import { BuildingType, ResourceType, buildCost } from '../economy/types';
 import { getDecorationsForNation } from '../game/Decorations';
 import { ResourceIcon } from './ResourceIcon';
 import { useTranslation } from '../i18n/i18n';
+import type { TranslationKey } from '../i18n/translations';
 import { tBuildingName } from '../i18n/gameNames';
 
 interface BuildingOption {
@@ -43,15 +44,15 @@ const TOWN_WAR_BUILDINGS: BuildingOption[] = [
   { kind: BuildingType.Healer, icon: '💚' },
 ];
 
-const SUBTABS: Array<{ id: BuildSubTab; label: string }> = [
-  { id: 'raw', label: 'Raw' },
-  { id: 'food', label: 'Food & Craft' },
-  { id: 'settlement', label: 'Town & War' },
-  { id: 'decor', label: 'Decor & Road' },
+const SUBTABS: Array<{ id: BuildSubTab; labelKey: TranslationKey }> = [
+  { id: 'raw', labelKey: 'm.build.tab.raw' },
+  { id: 'food', labelKey: 'm.build.tab.food' },
+  { id: 'settlement', labelKey: 'm.build.tab.settlement' },
+  { id: 'decor', labelKey: 'm.build.tab.decor' },
 ];
 
 export function BuildPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
-  const { locale } = useTranslation();
+  const { locale, t } = useTranslation();
   const sub = state.buildSubTab;
 
   const canAfford = (kind: BuildingType) =>
@@ -65,14 +66,15 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
   return (
     <section class="m-drawer" data-testid="build-drawer">
       <div class="m-subtabs">
-        {SUBTABS.map((t) => (
+        {SUBTABS.map((tab) => (
           <button
             type="button"
-            key={t.id}
-            class={`m-pill-tab ${sub === t.id ? 'active' : ''}`}
-            onClick={() => store.update({ buildSubTab: t.id })}
+            key={tab.id}
+            class={`m-pill-tab ${sub === tab.id ? 'active' : ''}`}
+            data-testid={`build-subtab-${tab.id}`}
+            onClick={() => store.update({ buildSubTab: tab.id })}
           >
-            {t.label}
+            {t(tab.labelKey)}
           </button>
         ))}
       </div>
@@ -108,21 +110,6 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
         </div>
       ) : (
         <div class="m-build-grid">
-          <button
-            type="button"
-            class="m-build-card"
-            data-testid="build-btn-road"
-            onClick={() => store.commands.startPaveRoad()}
-          >
-            <div class="m-build-head">
-              <span class="m-build-emoji">🛣️</span>
-              <span class="m-build-name">Stone Road</span>
-            </div>
-            <div class="m-cost-row">
-              <span class="m-cost-chip">+25% speed · Drag</span>
-            </div>
-          </button>
-
           {decorList.map((d) => {
             const ok =
               (state.resources[ResourceType.Planks] ?? 0) >= d.cost.planks &&

@@ -160,8 +160,8 @@ describe('SaveManager', () => {
       }
 
       const roads = new RoadNetwork(12, 12);
-      roads.buildStoneRoad(2, 2, map, 1);
-      roads.recordFootstep(3, 2, 0.5);
+      roads.recordFootstep(2, 2, 1.0, map);
+      roads.recordFootstep(3, 2, 0.5, map);
 
       const cg = new ControlGroupManager();
       cg.assign(1, [u.id]);
@@ -212,8 +212,12 @@ describe('SaveManager', () => {
 
       const restoredRoads = new RoadNetwork(12, 12);
       restoredRoads.deserialize(loaded.roads);
-      expect(restoredRoads.hasStoneRoad(2, 2)).toBe(true);
+      expect(restoredRoads.isMainRoad(2, 2)).toBe(true);
       expect(restoredRoads.getWear(3, 2)).toBeCloseTo(0.5, 2);
+
+      // Legacy stoneRoads save entries migrate smoothly into packed main-road wear
+      restoredRoads.deserialize({ width: 12, height: 12, wear: [], stoneRoads: [[4, 4]] });
+      expect(restoredRoads.isMainRoad(4, 4)).toBe(true);
 
       const restoredCg = new ControlGroupManager();
       restoredCg.deserialize(loaded.controlGroups);

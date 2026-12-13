@@ -21,12 +21,16 @@ import {
 import { BuildingType, ResourceType, garrisonCapacity } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { DecorationTier } from '../game/Decorations';
-import { traceRoadLine } from '../game/RoadNetwork';
-import { evaluateBuildingStatus } from '../game/BuildCapabilities';
+import {
+  evaluateBuildingStatus,
+  hasDecorationBuildingClearance,
+  isBuildingCompatibleWithTile,
+} from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { SaveManager } from '../core/SaveManager';
+import { i18n } from '../i18n/store';
 import {
   LockstepCoordinator,
   MultiplayerClient,
@@ -40,8 +44,11 @@ import { IsoInputController } from '../iso/IsoInputController';
 import {
   ActiveMapPing,
   ArrowFx,
+  FallingTreeFx,
   GroundMarkerFx,
   IsoWorldRenderer,
+  PlantedSaplingFx,
+  WorkBurstFx,
 } from '../iso/IsoWorldRenderer';
 import { GameStore, SelectedBuildingSnapshot, SelectedUnitsSnapshot } from './GameStore';
 
@@ -73,13 +80,15 @@ export class IsoGameSession {
   private selectedUnitIds = new Set<number>();
   private previewTile: { x: number; y: number } | null = null;
   private hoverTile: { x: number; y: number } | null = null;
-  private roadStartTile: { x: number; y: number } | null = null;
-  private roadPreviewTiles: Array<{ x: number; y: number }> = [];
 
   // Visual FX queues
   private pings: ActiveMapPing[] = [];
   private groundMarkers: GroundMarkerFx[] = [];
   private arrows: ArrowFx[] = [];
+  private fallingTrees: FallingTreeFx[] = [];
+  private plantedSaplings: PlantedSaplingFx[] = [];
+  private workBursts: WorkBurstFx[] = [];
+  private prevBuildingProdCounter = new Map<number, number>();
 
   // Optional 2–4P couch lockstep context
   private mp: ActiveMpContext | null = null;
@@ -133,24 +142,8 @@ export class IsoGameSession {
 
     this.input = new IsoInputController(this.canvas, this.camera, {
       getElevation: (tx, ty) => this.loop.map.get(Math.round(tx), Math.round(ty))?.elevation ?? 0,
-      isRoadDragActive: () => this.store.state.pavingRoadMode,
       onTapTile: (tx, ty) => this.handleTapTile(tx, ty),
       onHoverTile: (tx, ty) => this.handleHoverTile(tx, ty),
-      onRoadDragStart: (tx, ty) => {
-        this.roadStartTile = { x: tx, y: ty };
-        this.roadPreviewTiles = [{ x: tx, y: ty }];
-        this.store.update({ pendingRoadCount: 1 });
-      },
-      onRoadDragMove: (tx, ty) => {
-        if (!this.roadStartTile) return;
-        this.roadPreviewTiles = traceRoadLine(this.roadStartTile.x, this.roadStartTile.y, tx, ty);
-        this.store.update({ pendingRoadCount: this.roadPreviewTiles.length });
-      },
-      onRoadDragEnd: (tx, ty) => {
-        if (!this.roadStartTile) return;
-        this.roadPreviewTiles = traceRoadLine(this.roadStartTile.x, this.roadStartTile.y, tx, ty);
-        this.store.update({ pendingRoadCount: this.roadPreviewTiles.length });
-      },
       onFirstInteraction: () => {
         this.sound.unlock();
       },
@@ -190,7 +183,8 @@ export class IsoGameSession {
     const camRadius = Math.max(12, 26 / Math.max(0.5, this.camera.zoom));
 
     if (!this.loop.state.isPaused) {
-      this.wildlife.update(dt);
+      const speedScale = Math.max(0.5, this.loop.state.gameSpeed);
+      this.wildlife.update(dt * 0.6 * speedScale);
       this.sound.updateAmbience(dt);
 
       this.ecologyTimer += dt;
@@ -203,13 +197,44 @@ export class IsoGameSession {
       for (const wev of this.loop.workerAI.drainVisualEvents()) {
         if (wev.type === 'tree_fall') {
           this.sound.playSpatial('tree_fall', wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.72);
+          this.fallingTrees.push({
+            x: wev.x,
+            y: wev.y,
+            age: 0,
+            duration: 1.4,
+            dir: (Math.round(wev.x + wev.y) & 1) === 0 ? 1 : -1,
+          });
         } else if (wev.type === 'tree_plant') {
           this.sound.playSpatial('sapling_plant', wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.48);
+          this.plantedSaplings.push({ x: wev.x, y: wev.y, age: 0, duration: 0.9 });
         } else if (wev.type === 'work_chips') {
           const foleyId: FoleySoundId =
             wev.kind === 'stone' ? 'pickaxe_clink' : wev.kind === 'grain' ? 'scythe_swish' : 'axe_chop';
           this.sound.playSpatial(foleyId, wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.58);
+          this.workBursts.push({
+            x: wev.x,
+            y: wev.y,
+            age: 0,
+            duration: 0.65,
+            kind: wev.kind ?? 'wood',
+          });
         }
+      }
+
+      // Emit celebratory workshop ware-drop burst whenever an active building completes a production cycle
+      for (const b of this.loop.economy.buildings) {
+        if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
+        const prev = this.prevBuildingProdCounter.get(b.index) ?? 0;
+        if (prev > 1 && b.productionCounter < prev && b.productionCounter <= 1) {
+          this.workBursts.push({
+            x: b.x,
+            y: b.y + 0.55,
+            age: 0,
+            duration: 0.75,
+            kind: 'produce',
+          });
+        }
+        this.prevBuildingProdCounter.set(b.index, b.productionCounter);
       }
 
       this.worldFoleyTimer += dt;
@@ -256,32 +281,46 @@ export class IsoGameSession {
       }
     }
 
-    // Age FX arrays
+    // Age FX arrays smoothly with speed
+    const fxDt = this.loop.state.isPaused ? 0 : dt * Math.min(2.5, Math.max(0.5, this.loop.state.gameSpeed));
     this.pings = this.pings.filter((p) => {
       p.age += dt;
       return p.age < 5.0;
     });
     this.groundMarkers = this.groundMarkers.filter((g) => {
-      g.age += dt;
+      g.age += fxDt;
       return g.age < 0.7;
     });
     this.arrows = this.arrows.filter((a) => {
-      a.age += dt;
+      a.age += fxDt;
       return a.age < a.duration;
+    });
+    this.fallingTrees = this.fallingTrees.filter((t) => {
+      t.age += fxDt;
+      return t.age < t.duration;
+    });
+    this.plantedSaplings = this.plantedSaplings.filter((s) => {
+      s.age += fxDt;
+      return s.age < s.duration;
+    });
+    this.workBursts = this.workBursts.filter((w) => {
+      w.age += fxDt;
+      return w.age < w.duration;
     });
 
     this.renderer.render(dt, this.loop, this.wildlife, this.camera, {
       placingBuilding: this.store.state.placingBuilding,
       placingDecoration: this.store.state.placingDecoration,
-      pavingRoadMode: this.store.state.pavingRoadMode,
       previewTile: this.previewTile ?? this.hoverTile,
-      roadPreviewTiles: this.roadPreviewTiles,
       selectedBuildingIndex: this.selectedBuildingIndex,
       selectedUnitIds: this.selectedUnitIds,
       settingWorkArea: this.store.state.settingWorkArea,
       pings: this.pings,
       groundMarkers: this.groundMarkers,
       arrows: this.arrows,
+      fallingTrees: this.fallingTrees,
+      plantedSaplings: this.plantedSaplings,
+      workBursts: this.workBursts,
     });
 
     this.uiSyncTimer += dt;
@@ -302,7 +341,11 @@ export class IsoGameSession {
   receiveMapPing(from: PlayerSlotId, x: number, y: number, label?: string): void {
     this.pings.push({ x, y, ownerId: from, label, age: 0 });
     this.sound.play('ping', 0.6);
-    this.store.showToast(label ? `P${from}: ${label}` : `Player ${from} pinged (${x}, ${y})`);
+    this.store.showToast(
+      label
+        ? i18n.t('m.toast.playerChat', { player: from, text: label })
+        : i18n.t('m.toast.playerPinged', { player: from, x, y }),
+    );
   }
 
   exportSnapshotJson(): string {
@@ -334,7 +377,7 @@ export class IsoGameSession {
       const data = JSON.parse(raw);
       this.loop.applySaveData(data);
       this.loop.state.isPaused = false;
-      this.store.showToast('Reconnected & synced with host!');
+      this.store.showToast(i18n.t('m.toast.reconnected'));
       this.syncStore();
     } catch {
       // ignore invalid snapshot
@@ -378,7 +421,7 @@ export class IsoGameSession {
           }
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('Cannot build here (check territory & planks/stone)');
+          this.store.showToast(i18n.t('m.toast.cannotBuild'));
         }
         break;
       }
@@ -394,18 +437,6 @@ export class IsoGameSession {
         } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
           this.store.showToast(res.reason);
-        }
-        break;
-      }
-      case 'pave_road': {
-        const tiles = (p.tiles as Array<{ x: number; y: number }>) ?? [];
-        let paved = 0;
-        for (const t of tiles) {
-          if (this.loop.roadNetwork.buildStoneRoad(t.x, t.y, this.loop.map, ownerId)) paved++;
-        }
-        if (paved > 0 && ownerId === this.loop.localPlayerId) {
-          this.sound.play('build', 0.55);
-          this.store.showToast(`Paved ${paved} cobblestone tiles (+25% speed)`);
         }
         break;
       }
@@ -456,7 +487,7 @@ export class IsoGameSession {
           b.workCenterX = Number(p.x);
           b.workCenterY = Number(p.y);
           if (ownerId === this.loop.localPlayerId) {
-            this.store.showToast('Work area flag moved');
+            this.store.showToast(i18n.t('m.toast.workFlagMoved'));
             this.sound.play('click', 0.5);
           }
         }
@@ -474,7 +505,7 @@ export class IsoGameSession {
         if (res.ok && ownerId === this.loop.localPlayerId) {
           this.selectedBuildingIndex = null;
           this.sound.play('destroy', 0.68);
-          this.store.showToast('Building demolished (50% materials refunded)');
+          this.store.showToast(i18n.t('m.toast.demolished'));
         } else if (!res.ok && ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
           this.store.showToast(res.reason);
@@ -494,11 +525,11 @@ export class IsoGameSession {
           b.garrisonUnitIds = [...(b.garrisonUnitIds ?? []), soldier.id];
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('select', 0.5);
-            this.store.showToast('Soldier garrisoned in tower');
+            this.store.showToast(i18n.t('m.toast.garrisoned'));
           }
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('No free soldier available to garrison');
+          this.store.showToast(i18n.t('m.toast.noFreeSoldier'));
         }
         break;
       }
@@ -522,14 +553,14 @@ export class IsoGameSession {
       if (this.loop.economy.getResource(ResourceType.Weapons, ownerId) < 1) {
         if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('Need 1 Weapon to train soldier');
+          this.store.showToast(i18n.t('m.toast.needWeapon'));
         }
         return;
       }
       if (!freeSettler) {
         if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('Need a free Settler (build Residences)');
+          this.store.showToast(i18n.t('m.toast.needSettlerResidences'));
         }
         return;
       }
@@ -540,7 +571,9 @@ export class IsoGameSession {
       freeSettler.hp = freeSettler.getMaxHp();
       if (ownerId === this.loop.localPlayerId) {
         this.sound.play('recruit', 0.65);
-        this.store.showToast(role === 'archer' ? 'Archer recruited!' : 'Swordsman recruited!');
+        this.store.showToast(
+          i18n.t(role === 'archer' ? 'm.toast.archerRecruited' : 'm.toast.swordsmanRecruited'),
+        );
       }
       return;
     }
@@ -549,7 +582,7 @@ export class IsoGameSession {
     if (!freeSettler) {
       if (ownerId === this.loop.localPlayerId) {
         this.sound.play('error', 0.55);
-        this.store.showToast('Need a free Settler');
+        this.store.showToast(i18n.t('m.toast.needSettler'));
       }
       return;
     }
@@ -559,7 +592,7 @@ export class IsoGameSession {
     freeSettler.kind = UnitKind.Geologist;
     if (ownerId === this.loop.localPlayerId) {
       this.sound.play('recruit', 0.65);
-      this.store.showToast('Geologist ready — tap a mountain!');
+      this.store.showToast(i18n.t('m.toast.geologistReady'));
     }
   }
 
@@ -569,6 +602,33 @@ export class IsoGameSession {
     if (this.store.state.placingBuilding !== null || this.store.state.placingDecoration !== null) {
       this.hoverTile = { x: tx, y: ty };
     }
+  }
+
+  private isPlacementTileValid(tx: number, ty: number): boolean {
+    const st = this.store.state;
+    const localId = this.loop.localPlayerId;
+    if (st.placingBuilding !== null) {
+      return isBuildingCompatibleWithTile(
+        st.placingBuilding,
+        this.loop.map,
+        this.loop.economy.buildings,
+        tx,
+        ty,
+        localId,
+      );
+    }
+    if (st.placingDecoration !== null) {
+      const tile = this.loop.map.get(tx, ty);
+      return Boolean(
+        tile &&
+          tile.territory === localId &&
+          this.loop.map.isBuildable(tx, ty) &&
+          this.loop.map.isPassable(tx, ty) &&
+          !this.loop.decorations.getDecorations().some((d) => Math.hypot(d.x - tx, d.y - ty) < 2.0) &&
+          hasDecorationBuildingClearance(tx, ty, this.loop.economy.buildings),
+      );
+    }
+    return false;
   }
 
   private handleTapTile(tx: number, ty: number): void {
@@ -596,13 +656,7 @@ export class IsoGameSession {
 
     // 3. Building or Decoration Placement (tap to position preview; tap same tile or Confirm button to build!)
     if (st.placingBuilding !== null || st.placingDecoration !== null) {
-      const tile = this.loop.map.get(tx, ty);
-      const valid = Boolean(
-        tile &&
-          tile.territory === localId &&
-          this.loop.map.isBuildable(tx, ty) &&
-          !this.loop.map.isBlockedByBuilding(tx, ty),
-      );
+      const valid = this.isPlacementTileValid(tx, ty);
       if (this.previewTile && this.previewTile.x === tx && this.previewTile.y === ty && valid) {
         this.confirmPlacement();
       } else {
@@ -711,16 +765,13 @@ export class IsoGameSession {
     this.selectedUnitIds.clear();
     this.previewTile = null;
     this.hoverTile = null;
-    this.roadPreviewTiles = [];
     this.store.update({
       activeTab: 'none',
       placingBuilding: kind,
       placingDecoration: null,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
-      pendingRoadCount: 0,
     });
   }
 
@@ -733,43 +784,14 @@ export class IsoGameSession {
       activeTab: 'none',
       placingBuilding: null,
       placingDecoration: tier,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
     });
   }
 
-  startPaveRoad(): void {
-    this.selectedBuildingIndex = null;
-    this.selectedUnitIds.clear();
-    this.previewTile = null;
-    this.hoverTile = null;
-    this.roadPreviewTiles = [];
-    this.store.update({
-      activeTab: 'none',
-      placingBuilding: null,
-      placingDecoration: null,
-      pavingRoadMode: true,
-      settingWorkArea: false,
-      pingMode: false,
-      pendingRoadCount: 0,
-    });
-    this.store.showToast('Drag across your land to preview road, then tap Confirm');
-  }
-
   confirmPlacement(): void {
     const st = this.store.state;
-    if (st.pavingRoadMode && this.roadPreviewTiles.length > 0) {
-      this.dispatchCommand({
-        type: 'pave_road',
-        payload: { tiles: [...this.roadPreviewTiles] },
-      });
-      this.roadPreviewTiles = [];
-      this.roadStartTile = null;
-      this.store.update({ pavingRoadMode: false, pendingRoadCount: 0 });
-      return;
-    }
     const targetTile = this.previewTile ?? this.hoverTile;
     if (st.placingBuilding !== null && targetTile) {
       this.dispatchCommand({
@@ -791,16 +813,12 @@ export class IsoGameSession {
   cancelModes(): void {
     this.previewTile = null;
     this.hoverTile = null;
-    this.roadStartTile = null;
-    this.roadPreviewTiles = [];
     this.store.update({
       placingBuilding: null,
       placingDecoration: null,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
-      pendingRoadCount: 0,
     });
   }
 
@@ -812,7 +830,7 @@ export class IsoGameSession {
   startSetWorkArea(): void {
     if (this.selectedBuildingIndex === null) return;
     this.store.update({ settingWorkArea: true });
-    this.store.showToast('Tap anywhere on the map to move the work flag');
+    this.store.showToast(i18n.t('m.toast.tapWorkFlag'));
   }
 
   recruitUnit(role: 'swordsman' | 'archer' | 'geologist', buildingIndex?: number): void {
@@ -846,9 +864,9 @@ export class IsoGameSession {
     if (matched.length > 0) {
       this.focusTile(matched[0].x, matched[0].y);
       this.store.update({ activeTab: 'none' });
-      this.store.showToast(`Selected ${matched.length} unit(s) — tap map to command`);
+      this.store.showToast(i18n.t('m.toast.selectedUnits', { count: matched.length }));
     } else {
-      this.store.showToast('No units of that type yet');
+      this.store.showToast(i18n.t('m.toast.noUnitsOfType'));
     }
     this.syncStore();
   }
@@ -874,7 +892,7 @@ export class IsoGameSession {
     const nat = this.loop.seatNations[this.loop.localPlayerId] ?? 'romans';
     const ok = this.loop.save(slot, nat);
     this.store.update({ hasSave: SaveManager.hasSave() });
-    this.store.showToast(ok ? 'Game saved!' : 'Save failed');
+    this.store.showToast(i18n.t(ok ? 'm.toast.saved' : 'm.toast.saveFailed'));
   }
 
   getMinimapData() {
@@ -942,6 +960,7 @@ export class IsoGameSession {
             b.workCenterX !== undefined && b.workCenterY !== undefined
               ? { x: b.workCenterX, y: b.workCenterY }
               : null,
+          status,
           statusLabel: status.replace(/_/g, ' '),
           veinRemaining: vein ? vein.remaining : null,
           veinMax: vein ? vein.maxAmount : null,

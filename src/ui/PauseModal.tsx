@@ -1,16 +1,51 @@
 import { GameStore, GameStoreState } from '../app/GameStore';
+import { useTranslation } from '../i18n/i18n';
+import { Locale } from '../i18n/types';
+
+const LOCALES: Array<{ id: Locale; label: string }> = [
+  { id: 'en', label: 'EN' },
+  { id: 'de', label: 'DE' },
+  { id: 'fr', label: 'FR' },
+  { id: 'es', label: 'ES' },
+];
 
 export function PauseModal({ state, store }: { state: GameStoreState; store: GameStore }) {
+  const { locale, setLocale, t } = useTranslation();
   if (!state.pauseMenuOpen) return null;
 
   return (
     <div class="m-modal-backdrop" onClick={() => store.update({ pauseMenuOpen: false })}>
       <div class="m-modal-card" onClick={(e) => e.stopPropagation()} data-testid="pause-modal">
-        <h2>Game Menu</h2>
+        <h2>{t('m.pause.title')}</h2>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '12px',
+          }}
+        >
+          <span style={{ fontSize: '0.85rem', opacity: 0.85 }}>{t('pause.language')}</span>
+          <div class="m-lang-row">
+            {LOCALES.map((l) => (
+              <button
+                type="button"
+                key={l.id}
+                class={`m-lang-btn ${locale === l.id ? 'active' : ''}`}
+                data-testid={`pause-lang-${l.id}`}
+                onClick={() => setLocale(l.id)}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div class="m-slider-group">
           <label>
-            <span>SFX</span>
+            <span>{t('m.pause.sfx')}</span>
             <input
               type="range"
               min="0"
@@ -28,7 +63,7 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
             />
           </label>
           <label>
-            <span>Nature</span>
+            <span>{t('m.pause.ambience')}</span>
             <input
               type="range"
               min="0"
@@ -46,7 +81,7 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
             />
           </label>
           <label>
-            <span>Music</span>
+            <span>{t('m.pause.music')}</span>
             <input
               type="range"
               min="0"
@@ -83,7 +118,7 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
             style={{ width: 'auto', padding: '6px 12px', minHeight: '36px' }}
             onClick={() => store.commands.nextMusicTrack()}
           >
-            ⏭ Next Track
+            ⏭ {t('m.pause.nextTrack')}
           </button>
         </div>
 
@@ -93,7 +128,7 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
             class="m-cta-btn"
             onClick={() => store.update({ pauseMenuOpen: false })}
           >
-            ▶ Resume
+            ▶ {t('m.pause.resume')}
           </button>
           <button
             type="button"
@@ -103,7 +138,7 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
               store.update({ pauseMenuOpen: false });
             }}
           >
-            💾 Save Settlement
+            💾 {t('m.pause.save')}
           </button>
           <button
             type="button"
@@ -117,14 +152,14 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
               );
             }}
           >
-            {state.muted ? '🔊 Unmute Audio' : '🔇 Mute Audio'}
+            {state.muted ? `🔊 ${t('m.pause.unmute')}` : `🔇 ${t('m.pause.mute')}`}
           </button>
           <button
             type="button"
             class="m-action-btn danger"
             onClick={() => store.commands.returnToMenu()}
           >
-            Exit to Menu
+            {t('m.pause.quit')}
           </button>
         </div>
       </div>

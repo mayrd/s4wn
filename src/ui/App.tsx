@@ -8,8 +8,10 @@ import { SelectionPanel } from './SelectionPanel';
 import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDrawers';
 import { PauseModal } from './PauseModal';
 import { OutcomeModal } from './OutcomeModal';
+import { useTranslation } from '../i18n/i18n';
 
 export function App({ store }: { store: GameStore }) {
+  const { t } = useTranslation();
   const [state, setState] = useState<GameStoreState>(store.state);
 
   useEffect(() => store.subscribe(setState), [store]);
@@ -26,24 +28,21 @@ export function App({ store }: { store: GameStore }) {
   const isPlacing =
     state.placingBuilding !== null ||
     state.placingDecoration !== null ||
-    state.pavingRoadMode ||
     state.settingWorkArea ||
     state.pingMode;
 
-  const canConfirm =
-    (state.pavingRoadMode && state.pendingRoadCount > 0) ||
-    Boolean(state.pendingPlacementTile?.valid);
+  const canConfirm = Boolean(state.pendingPlacementTile?.valid);
 
   return (
     <div class="m-root m-playing">
       <TopBar state={state} store={store} />
 
       {/* Right-Edge One-Handed Zoom & Castle Focus Rail */}
-      <div class="m-zoom-rail" aria-label="Camera Zoom Controls">
+      <div class="m-zoom-rail" aria-label={t('m.zoom.controls')}>
         <button
           type="button"
           class="m-rail-btn"
-          aria-label="Zoom In"
+          aria-label={t('m.zoom.in')}
           onClick={() => store.commands.setZoom(state.zoom * 1.2)}
         >
           +
@@ -51,7 +50,7 @@ export function App({ store }: { store: GameStore }) {
         <button
           type="button"
           class="m-rail-btn"
-          aria-label="Zoom Out"
+          aria-label={t('m.zoom.out')}
           onClick={() => store.commands.setZoom(state.zoom / 1.2)}
         >
           −
@@ -59,7 +58,7 @@ export function App({ store }: { store: GameStore }) {
         <button
           type="button"
           class="m-rail-btn"
-          aria-label="Center on Castle"
+          aria-label={t('m.zoom.centerCastle')}
           onClick={() => store.commands.focusCastle()}
         >
           🏰
@@ -80,26 +79,22 @@ export function App({ store }: { store: GameStore }) {
       {/* Floating Toast Notification */}
       {state.toast && <div class="m-toast">{state.toast}</div>}
 
-      {/* Floating Confirm / Cancel Bar for Placement & Road Paving */}
+      {/* Floating Confirm / Cancel Bar for Placement */}
       {isPlacing && (
         <div class="m-confirm-bar" data-testid="placement-bar">
           <span class="m-confirm-hint">
-            {state.pavingRoadMode
-              ? state.pendingRoadCount > 0
-                ? `Road: ${state.pendingRoadCount} tiles`
-                : 'Drag across land to pave'
-              : state.settingWorkArea
-                ? 'Tap map to set Work Flag'
-                : state.pingMode
-                  ? 'Tap map to Ping Allies'
-                  : state.pendingPlacementTile
-                    ? state.pendingPlacementTile.valid
-                      ? 'Spot ready — tap ✓ to build'
-                      : 'Invalid spot — tap a green badge'
-                    : 'Tap a green spot to place'}
+            {state.settingWorkArea
+              ? t('m.build.setWorkFlag')
+              : state.pingMode
+                ? t('m.build.pingHint')
+                : state.pendingPlacementTile
+                  ? state.pendingPlacementTile.valid
+                    ? t('m.build.spotReady')
+                    : t('m.build.spotInvalid')
+                  : t('m.build.tapGreenSpot')}
           </span>
           <div class="m-confirm-btns">
-            {(state.placingBuilding !== null || state.placingDecoration !== null || state.pavingRoadMode) && (
+            {(state.placingBuilding !== null || state.placingDecoration !== null) && (
               <button
                 type="button"
                 class="m-action-btn primary"
@@ -107,7 +102,7 @@ export function App({ store }: { store: GameStore }) {
                 data-testid="btn-confirm-place"
                 onClick={() => store.commands.confirmPlacement()}
               >
-                ✓ Build
+                {t('m.build.confirm')}
               </button>
             )}
             <button

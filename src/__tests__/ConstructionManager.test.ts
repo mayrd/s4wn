@@ -321,7 +321,7 @@ describe('ConstructionManager', () => {
       // The map center is at (10,10), and dist-based generation means
       // tiles near center are more likely to be Grass
       const b1 = economy.tryPlaceBuilding(BuildingType.Woodcutter, 10, 10, map, 0);
-      const b2 = economy.tryPlaceBuilding(BuildingType.Woodcutter, 12, 10, map, 0);
+      const b2 = economy.tryPlaceBuilding(BuildingType.Woodcutter, 14, 10, map, 0);
       if (!b1 || !b2) {
         // If demo map doesn't have buildable tiles at these positions, skip
         return;
@@ -329,7 +329,7 @@ describe('ConstructionManager', () => {
       cm.registerSite(b1.index, b1.kind, b1.x, b1.y, b1.ownerId, map);
       cm.registerSite(b2.index, b2.kind, b2.x, b2.y, b2.ownerId, map);
       addSettler(unitManager, 10, 12);
-      addSettler(unitManager, 12, 12);
+      addSettler(unitManager, 14, 12);
       cm.tick(unitManager, economy, map);
       expect(cm.sites.size).toBe(2);
     });

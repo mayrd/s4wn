@@ -98,10 +98,12 @@ export class Map {
   }
 
   private buildingBlockers = new Set<string>();
+  private buildingEaves = new Set<string>();
 
-  /** Sync impassable building footprints into the map obstacle set. */
+  /** Sync impassable building footprints and soft 1-tile perimeter eaves into the map obstacle sets. */
   syncBuildingBlockers(buildings: ReadonlyArray<{ x: number; y: number; hp: number; radius?: number }>): void {
     this.buildingBlockers.clear();
+    this.buildingEaves.clear();
     for (const b of buildings) {
       if (b.hp <= 0) continue;
       const r = b.radius ?? 0;
@@ -115,10 +117,29 @@ export class Map {
         }
       }
     }
+    for (const b of buildings) {
+      if (b.hp <= 0) continue;
+      const er = (b.radius ?? 0) + 1;
+      for (let dy = -er; dy <= er; dy++) {
+        for (let dx = -er; dx <= er; dx++) {
+          const tx = Math.round(b.x) + dx;
+          const ty = Math.round(b.y) + dy;
+          if (tx < 0 || tx >= this.width || ty < 0 || ty >= this.height) continue;
+          const key = `${tx},${ty}`;
+          if (!this.buildingBlockers.has(key)) {
+            this.buildingEaves.add(key);
+          }
+        }
+      }
+    }
   }
 
   isBlockedByBuilding(x: number, y: number): boolean {
     return this.buildingBlockers.has(`${Math.round(x)},${Math.round(y)}`);
+  }
+
+  isNearBuildingEaves(x: number, y: number): boolean {
+    return this.buildingEaves.has(`${Math.round(x)},${Math.round(y)}`);
   }
 
   isBuildable(x: number, y: number): boolean {
@@ -173,6 +194,13 @@ export class Map {
         }
       }
     }
+  }
+
+  /** Optional road/footpath preference resolver attached by GameLoop for path convergence. */
+  public roadSpeedResolver: ((x: number, y: number) => number) | null = null;
+
+  getRoadSpeedMultiplier(x: number, y: number): number {
+    return this.roadSpeedResolver ? this.roadSpeedResolver(x, y) : 1.0;
   }
 
   speedMultiplier(x: number, y: number): number {

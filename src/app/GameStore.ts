@@ -6,6 +6,7 @@
 
 import { BuildingType, RESOURCE_COUNT } from '../economy/types';
 import { GameAlert } from '../game/AlertInbox';
+import type { BuildingHealthStatus } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { Terrain } from '../game/types';
@@ -33,6 +34,7 @@ export interface SelectedBuildingSnapshot {
   garrisonCount: number;
   garrisonCap: number;
   workArea: { x: number; y: number } | null;
+  status: BuildingHealthStatus;
   statusLabel: string;
   veinRemaining: number | null;
   veinMax: number | null;
@@ -79,11 +81,9 @@ export interface GameStoreState {
   buildSubTab: BuildSubTab;
   placingBuilding: BuildingType | null;
   placingDecoration: DecorationTier | null;
-  pavingRoadMode: boolean;
   settingWorkArea: boolean;
   pingMode: boolean;
   pendingPlacementTile: { x: number; y: number; valid: boolean } | null;
-  pendingRoadCount: number;
 
   // Selection
   selectedBuilding: SelectedBuildingSnapshot | null;
@@ -120,10 +120,9 @@ export interface GameCommands {
   togglePause: () => void;
   cycleGameSpeed: () => void;
 
-  // Build, Decor & Roads
+  // Build & Decor
   startPlaceBuilding: (kind: BuildingType) => void;
   startPlaceDecoration: (tier: DecorationTier) => void;
-  startPaveRoad: () => void;
   confirmPlacement: () => void;
   cancelModes: () => void;
 
@@ -194,11 +193,9 @@ export class GameStore {
       buildSubTab: 'raw',
       placingBuilding: null,
       placingDecoration: null,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
-      pendingRoadCount: 0,
       selectedBuilding: null,
       selectedUnits: null,
       army: {
