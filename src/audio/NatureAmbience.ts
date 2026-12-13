@@ -1,249 +1,220 @@
 /**
- * S4WN v2 — Dynamic Living Nature Soundscape (Web Audio API)
+ * Living Biome Ecology & Syrinx Birdsong Engine for S4WN v3.
  *
- * Continuously cross-fades procedural pink-noise nature beds (forest pine breeze,
- * meadow wind, shoreline waves, waterfall rush, mountain gusts) and schedules
- * stereo-panned wildlife calls (songbirds, woodpeckers, meadow crickets) based on
- * the biomes beneath the camera and the active Visual Theme.
+ * Continuously mixes 4 seamless 18-second stereo Ogg Vorbis biome beds
+ * (`amb_meadow`, `amb_forest`, `amb_water`, `amb_mountain`) based on the
+ * camera's live tile composition and active visual theme, accented by periodic
+ * stereo-panned woodland birdsong phrases (`amb_bird_0..3.ogg`).
+ *
+ * Safely no-ops under test mocks lacking `fetch` / `decodeAudioData`.
  */
 
-import { BiomeWeights } from '../game/AudioEcology';
-import { ThemeId } from '../game/VisualThemes';
+import { AUDIO_AMBIENCE, versionedAssetUrl } from '../app/AssetManifest';
+import type { BiomeWeights } from '../game/AudioEcology';
+import type { ThemeId } from '../game/VisualThemes';
+import {
+  AMBIENCE_BIRD_KEYS,
+  type AmbienceLoopId,
+  type BirdCallId,
+} from './AudioCatalog';
 
-interface AmbientStem {
-  source: AudioBufferSourceNode;
-  filter: BiquadFilterNode;
+interface LoopStem {
+  src: AudioBufferSourceNode;
   gain: GainNode;
 }
 
+const BIOME_STEM_IDS: readonly AmbienceLoopId[] = [
+  'amb_meadow',
+  'amb_forest',
+  'amb_water',
+  'amb_mountain',
+];
+
 export class NatureAmbience {
-  private started = false;
   private ctx: AudioContext | null = null;
   private dest: AudioNode | null = null;
-  private stems: {
-    forest?: AmbientStem;
-    meadow?: AmbientStem;
-    water?: AmbientStem;
-    waterfall?: AmbientStem;
-    mountain?: AmbientStem;
-  } = {};
-  private lfo: OscillatorNode | null = null;
-  private weights: BiomeWeights = { forest: 0.3, meadow: 0.5, water: 0, mountain: 0, waterfall: 0 };
-  private theme: ThemeId = 'spring';
-  private nextWildlifeSec = 2.5;
-  private elapsedSec = 0;
+  private stems: Partial<Record<AmbienceLoopId, LoopStem>> = {};
+  private birdBuffers: Partial<Record<BirdCallId, AudioBuffer>> = {};
 
-  /** Lazily boot continuous ambient stems once AudioContext is unlocked by a user gesture. */
+  private weights: BiomeWeights = {
+    meadow: 0.7,
+    forest: 0.25,
+    water: 0.05,
+    mountain: 0,
+    waterfall: 0,
+  };
+  private theme: ThemeId = 'spring';
+  private birdCooldownSec = 3.2;
+  private disposed = false;
+
+  private readonly decodedLoops = new Map<AmbienceLoopId, AudioBuffer>();
+
   start(ctx: AudioContext, dest: AudioNode): void {
-    if (this.started) return;
-    this.started = true;
+    if (this.ctx === ctx) return;
     this.ctx = ctx;
     this.dest = dest;
+    this.disposed = false;
 
-    // 3-second seamless pink-noise loop buffer
-    const len = Math.floor(ctx.sampleRate * 3.0);
-    const pinkBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const ch = pinkBuf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.99886 * b0 + white * 0.0555179;
-      b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
-      ch[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
-      b6 = white * 0.115926;
+    if (typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+      return;
     }
 
-    const makeStem = (type: BiquadFilterType, freq: number, q: number): AmbientStem => {
-      const source = ctx.createBufferSource();
-      source.buffer = pinkBuf;
-      source.loop = true;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = type;
-      filter.frequency.value = freq;
-      filter.Q.value = q;
-
-      const gain = ctx.createGain();
-      gain.gain.value = 0.0001;
-
-      source.connect(filter);
-      filter.connect(gain);
-      gain.connect(dest);
-      source.start(ctx.currentTime, Math.random() * 2.5);
-      return { source, filter, gain };
-    };
-
-    this.stems.forest = makeStem('bandpass', 520, 1.1);
-    this.stems.meadow = makeStem('lowpass', 290, 0.7);
-    this.stems.water = makeStem('bandpass', 720, 0.9);
-    this.stems.waterfall = makeStem('lowpass', 1400, 0.5);
-    this.stems.mountain = makeStem('bandpass', 950, 2.2);
-
-    // Slow wind-swell LFO gently breathing through forest & water filters
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 0.14;
-    const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = 160;
-    lfo.connect(lfoDepth);
-    lfoDepth.connect(this.stems.forest.filter.frequency);
-    lfoDepth.connect(this.stems.water.filter.frequency);
-    lfo.start();
-    this.lfo = lfo;
+    for (const id of BIOME_STEM_IDS) {
+      void this.loadAndStartStem(ctx, dest, id);
+    }
+    void this.preloadBirds(ctx);
   }
 
-  /** Update target biome weights & visual theme (smoothly cross-faded). */
   setEcology(weights: BiomeWeights, theme: ThemeId): void {
     this.weights = weights;
     this.theme = theme;
-    if (!this.started || !this.ctx) return;
-
-    const now = this.ctx.currentTime;
-    const tau = 0.35;
-    const windMult = theme === 'winter' ? 1.35 : theme === 'autumn' ? 1.2 : 1.0;
-
-    this.stems.forest?.gain.gain.setTargetAtTime(weights.forest * 0.22 * windMult, now, tau);
-    this.stems.meadow?.gain.gain.setTargetAtTime(weights.meadow * 0.14 * windMult, now, tau);
-    this.stems.water?.gain.gain.setTargetAtTime(weights.water * 0.20, now, tau);
-    this.stems.waterfall?.gain.gain.setTargetAtTime(weights.waterfall * 0.32, now, tau);
-    this.stems.mountain?.gain.gain.setTargetAtTime(weights.mountain * 0.18 * windMult, now, tau);
+    this.applyEcologyMix();
   }
 
-  /** Schedule organic stereo-panned wildlife calls (birds, woodpeckers, crickets). */
   update(dt: number): void {
-    if (!this.started || !this.ctx || !this.dest) return;
-    this.elapsedSec += dt;
-    if (this.elapsedSec < this.nextWildlifeSec) return;
+    if (!this.ctx || !this.dest || this.disposed || dt <= 0) return;
 
-    const isWinter = this.theme === 'winter';
-    const isWarm = this.theme === 'dark' || this.theme === 'autumn';
-    this.nextWildlifeSec = this.elapsedSec + (isWinter ? 6.5 : 3.2) + Math.random() * 4.5;
-
-    const r = Math.random();
-    if (!isWinter && this.weights.forest > 0.18 && r < 0.55) {
-      if (this.weights.forest > 0.38 && Math.random() < 0.25) {
-        this.playWoodpecker();
+    this.birdCooldownSec -= dt;
+    if (this.birdCooldownSec <= 0) {
+      const greenCoverage = this.weights.meadow + this.weights.forest;
+      const quietTheme = this.theme === 'dark' || this.theme === 'winter';
+      if (!quietTheme && greenCoverage > 0.22) {
+        this.triggerBirdPhrase(this.ctx, this.dest);
+        const lushness = Math.min(1, greenCoverage);
+        this.birdCooldownSec = (9.5 - lushness * 4.5) + Math.random() * 4.2;
       } else {
-        this.playSongbird();
+        this.birdCooldownSec = 6.0;
       }
-    } else if (!isWinter && this.weights.meadow > 0.2 && (isWarm || r >= 0.55)) {
-      this.playCricket();
-    } else if (!isWinter && this.weights.forest + this.weights.meadow > 0.25) {
-      this.playSongbird();
     }
   }
 
-  private createPannedGain(volume: number): GainNode {
-    const ctx = this.ctx!;
+  private applyEcologyMix(): void {
+    if (!this.ctx || this.disposed) return;
+    const now = this.ctx.currentTime;
+    const tau = 0.65;
+
+    const winterOrDark = this.theme === 'winter' || this.theme === 'dark';
+    const meadowMult = winterOrDark ? 0.28 : 1.0;
+    const mountainBonus = this.theme === 'winter' ? 0.34 : this.theme === 'dark' ? 0.22 : 0;
+
+    const targets: Record<AmbienceLoopId, number> = {
+      amb_meadow: Math.min(1, this.weights.meadow) * 0.48 * meadowMult,
+      amb_forest: Math.min(1, this.weights.forest) * 0.56 * (winterOrDark ? 0.45 : 1.0),
+      amb_water: Math.min(1, this.weights.water + this.weights.waterfall * 0.75) * 0.60,
+      amb_mountain: Math.min(1, this.weights.mountain + mountainBonus) * 0.52,
+    };
+
+    for (const id of BIOME_STEM_IDS) {
+      const stem = this.stems[id];
+      if (!stem) continue;
+      this.smoothGain(stem.gain.gain, targets[id], now, tau);
+    }
+  }
+
+  private async loadAndStartStem(ctx: AudioContext, dest: AudioNode, id: AmbienceLoopId): Promise<void> {
+    let buf = this.decodedLoops.get(id);
+    if (!buf) {
+      try {
+        const res = await fetch(versionedAssetUrl(AUDIO_AMBIENCE[id]));
+        if (!res.ok) return;
+        const arr = await res.arrayBuffer();
+        if (this.disposed || this.ctx !== ctx) return;
+        buf = await ctx.decodeAudioData(arr);
+        this.decodedLoops.set(id, buf);
+      } catch {
+        return;
+      }
+    }
+
+    if (this.disposed || this.ctx !== ctx || this.stems[id]) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.001;
+
+    src.connect(gain);
+    gain.connect(dest);
+    // Offset slightly per stem so loop cycles stay organic and decorrelated
+    const offset = (BIOME_STEM_IDS.indexOf(id) * 3.7) % Math.max(1, buf.duration);
+    src.start(ctx.currentTime, offset);
+
+    this.stems[id] = { src, gain };
+    this.applyEcologyMix();
+  }
+
+  private async preloadBirds(ctx: AudioContext): Promise<void> {
+    for (const birdId of AMBIENCE_BIRD_KEYS) {
+      if (this.disposed || this.ctx !== ctx) return;
+      if (this.birdBuffers[birdId]) continue;
+      try {
+        const res = await fetch(versionedAssetUrl(AUDIO_AMBIENCE[birdId]));
+        if (!res.ok) continue;
+        const arr = await res.arrayBuffer();
+        if (this.disposed || this.ctx !== ctx) return;
+        this.birdBuffers[birdId] = await ctx.decodeAudioData(arr);
+      } catch {
+        /* ignore network/decode abort cleanly */
+      }
+    }
+  }
+
+  private triggerBirdPhrase(ctx: AudioContext, dest: AudioNode): void {
+    const loadedIds = AMBIENCE_BIRD_KEYS.filter((k) => Boolean(this.birdBuffers[k]));
+    if (loadedIds.length === 0) return;
+
+    const pick = loadedIds[Math.floor(Math.random() * loadedIds.length)];
+    const buf = this.birdBuffers[pick];
+    if (!buf) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.94 + Math.random() * 0.12;
+
     const g = ctx.createGain();
-    g.gain.value = volume;
+    g.gain.value = 0.18 + Math.random() * 0.14;
+
     if (typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
-      panner.pan.value = (Math.random() * 2 - 1) * 0.8;
+      panner.pan.value = Math.random() * 1.4 - 0.7;
+      src.connect(g);
       g.connect(panner);
-      panner.connect(this.dest!);
+      panner.connect(dest);
     } else {
-      g.connect(this.dest!);
+      src.connect(g);
+      g.connect(dest);
     }
-    return g;
+
+    src.start(ctx.currentTime);
   }
 
-  private playSongbird(): void {
-    const ctx = this.ctx!;
-    const out = this.createPannedGain(0.065 + Math.random() * 0.04);
-    const notes = 2 + Math.floor(Math.random() * 3);
-    const baseFreq = 2200 + Math.random() * 1100;
-    let t = ctx.currentTime;
-
-    for (let i = 0; i < notes; i++) {
-      const dur = 0.07 + Math.random() * 0.06;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const f0 = baseFreq * (0.9 + Math.random() * 0.35);
-      const f1 = f0 * (Math.random() > 0.5 ? 1.24 : 0.82);
-      osc.frequency.setValueAtTime(f0, t);
-      osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
-
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(1.0, t + dur * 0.25);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-
-      osc.connect(env);
-      env.connect(out);
-      osc.start(t);
-      osc.stop(t + dur + 0.01);
-      t += dur + 0.05 + Math.random() * 0.05;
-    }
-  }
-
-  private playWoodpecker(): void {
-    const ctx = this.ctx!;
-    const out = this.createPannedGain(0.055);
-    let t = ctx.currentTime;
-    for (let i = 0; i < 5; i++) {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(620 + Math.random() * 80, t);
-      osc.frequency.exponentialRampToValueAtTime(240, t + 0.025);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(1.0, t + 0.004);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
-      osc.connect(env);
-      env.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.035);
-      t += 0.055;
-    }
-  }
-
-  private playCricket(): void {
-    const ctx = this.ctx!;
-    const out = this.createPannedGain(0.032);
-    let t = ctx.currentTime;
-    for (let i = 0; i < 3; i++) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(4150 + Math.random() * 250, t);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(1.0, t + 0.012);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-      osc.connect(env);
-      env.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.05);
-      t += 0.065;
+  private smoothGain(param: AudioParam, value: number, now: number, tau: number): void {
+    const p = param as unknown as {
+      setTargetAtTime?: (v: number, t: number, tc: number) => void;
+    };
+    if (typeof p.setTargetAtTime === 'function') {
+      p.setTargetAtTime(value, now, tau);
+    } else {
+      param.value = value;
     }
   }
 
   dispose(): void {
-    if (!this.started) return;
-    try {
-      this.lfo?.stop();
-      this.lfo?.disconnect();
-    } catch {
-      // ignore if already stopped
-    }
-    for (const stem of Object.values(this.stems)) {
+    this.disposed = true;
+    for (const id of BIOME_STEM_IDS) {
+      const stem = this.stems[id];
       if (!stem) continue;
       try {
-        stem.source.stop();
-        stem.source.disconnect();
-        stem.filter.disconnect();
+        stem.src.stop();
+        stem.src.disconnect();
         stem.gain.disconnect();
       } catch {
-        // ignore
+        /* noop */
       }
     }
     this.stems = {};
-    this.lfo = null;
-    this.started = false;
     this.ctx = null;
     this.dest = null;
   }

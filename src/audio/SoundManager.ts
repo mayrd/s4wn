@@ -1,253 +1,426 @@
 /**
- * S4WN Audio System — Web Audio API Sound Manager
+ * Master Web Audio Orchestrator for S4WN v3.
  *
- * Manages audio playback: loading, caching, and playing sound effects.
- * All sounds are procedurally generated; no original S4 assets.
+ * Manages separate gain buses (`master` -> optional protective compressor,
+ * `ui`, `sfx`, `ambience`, `music`), async Ogg Vorbis SFX decoding + cached
+ * buffer playback with round-robin variation and micro-pitch humanization,
+ * seamless FluidSynth soundtrack streaming (`MedievalMusic`), living biome
+ * acoustics (`NatureAmbience`), and spatial world Foley (`AudioEcology`).
  */
 
-import { computeSpatialMix, SoundThrottle, BiomeWeights } from '../game/AudioEcology';
-import { ThemeId } from '../game/VisualThemes';
-import { FoleySoundId, FOLEY_COOLDOWN_MS, triggerFoleySound } from './FoleySynth';
-import { NatureAmbience } from './NatureAmbience';
+import { AUDIO_SFX, versionedAssetUrl } from '../app/AssetManifest';
+import {
+  type BiomeWeights,
+  SoundThrottle,
+  computeSpatialMix,
+} from '../game/AudioEcology';
+import type { ThemeId } from '../game/VisualThemes';
+import {
+  CombatMusicTracker,
+  FOLEY_AUDIO_VARIANTS,
+  type MusicTrackId,
+  UI_AUDIO_VARIANTS,
+  computeHumanPitchRate,
+  pickRoundRobinVariant,
+} from './AudioCatalog';
+import { FOLEY_COOLDOWN_MS, type FoleySoundId, triggerFoleySound } from './FoleySynth';
 import { MedievalMusic } from './MedievalMusic';
+import { NatureAmbience } from './NatureAmbience';
 
 export class SoundManager {
-  private context: AudioContext | null = null;
-  private buffers: Map<string, AudioBuffer> = new Map();
+  private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
-  private uiGain: GainNode | null = null;
-  private _muted: boolean = false;
-  private _sfxVolume: number = 0.85;
-  private _ambienceVolume: number = 0.65;
-  private _musicVolume: number = 0.35;
-  private throttle = new SoundThrottle(8);
-  private ambience = new NatureAmbience();
-  private music = new MedievalMusic();
 
-  /** Lazily initialize AudioContext (must be called from user gesture). */
-  private ensureContext(): AudioContext | null {
-    if (typeof AudioContext === 'undefined') return null;
-    if (!this.context) {
-      this.context = new AudioContext();
-      this.masterGain = this.context.createGain();
-      this.masterGain.gain.value = this._muted ? 0 : 1;
-      this.masterGain.connect(this.context.destination);
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly variantCursor = new Map<string, number>();
+  private readonly pendingLoads = new Map<string, Promise<void>>();
+  private pitchCounter = 0;
+  private preloadStarted = false;
 
-      this.sfxGain = this.context.createGain();
-      this.sfxGain.gain.value = this._sfxVolume;
-      this.sfxGain.connect(this.masterGain);
+  private readonly throttle = new SoundThrottle(8);
+  private readonly ambience = new NatureAmbience();
+  private readonly music = new MedievalMusic();
+  private readonly combatTracker = new CombatMusicTracker(2.0, 18.0);
 
-      this.ambienceGain = this.context.createGain();
-      this.ambienceGain.gain.value = this._ambienceVolume;
-      this.ambienceGain.connect(this.masterGain);
+  private _muted = false;
+  private volume = 1;
+  private sfxVolume = 1;
+  private ambienceVolume = 0.65;
+  private musicVolume = 0.35;
+  private uiVolume = 0.85;
 
-      this.musicGain = this.context.createGain();
-      this.musicGain.gain.value = this._musicVolume;
-      this.musicGain.connect(this.masterGain);
+  onTrackChange?: (trackId: MusicTrackId, label: string) => void;
 
-      this.uiGain = this.context.createGain();
-      this.uiGain.gain.value = this._sfxVolume;
-      this.uiGain.connect(this.masterGain);
-    }
-    if (this.context.state === 'suspended') {
-      void this.context.resume();
-    }
-    return this.context;
+  constructor() {
+    this.music.onTrackChange = (trackId, label) => {
+      this.onTrackChange?.(trackId, label);
+    };
   }
 
-  /** Unlock audio & boot continuous nature soundscape + medieval music on the first user gesture. */
-  unlock(): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.ambienceGain || !this.musicGain) return;
-    this.ambience.start(ctx, this.ambienceGain);
-    this.music.start(ctx, this.musicGain);
-  }
-
-  /* ── Mute & Channel Volumes ──────────────────────────────── */
-
-  get muted(): boolean { return this._muted; }
-  get sfxVolume(): number { return this._sfxVolume; }
-  get ambienceVolume(): number { return this._ambienceVolume; }
-  get musicVolume(): number { return this._musicVolume; }
-
-  toggleMute(): boolean {
-    this._muted = !this._muted;
-    if (this.masterGain) {
-      this.masterGain.gain.value = this._muted ? 0 : 1;
-    }
+  get muted(): boolean {
     return this._muted;
   }
 
-  setVolume(volume: number): void {
-    if (this.masterGain) {
-      this.masterGain.gain.value = Math.max(0, Math.min(1, volume));
+  get bufferCount(): number {
+    return this.buffers.size;
+  }
+
+  has(name: string): boolean {
+    return this.buffers.has(name);
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    const AudioCtx =
+      typeof AudioContext !== 'undefined'
+        ? AudioContext
+        : (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    const ctx = new AudioCtx();
+    const master = ctx.createGain();
+    master.gain.value = this._muted ? 0 : this.volume;
+
+    // Protective soft limiter/compressor in real browsers; gracefully skipped in minimal Jest mocks
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -4;
+      comp.knee.value = 6;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
+      master.connect(comp);
+      comp.connect(ctx.destination);
+    } else {
+      master.connect(ctx.destination);
     }
+
+    const ui = ctx.createGain();
+    ui.gain.value = this.uiVolume;
+    ui.connect(master);
+
+    const sfx = ctx.createGain();
+    sfx.gain.value = this.sfxVolume;
+    sfx.connect(master);
+
+    const ambience = ctx.createGain();
+    ambience.gain.value = this.ambienceVolume;
+    ambience.connect(master);
+
+    const music = ctx.createGain();
+    music.gain.value = this.musicVolume;
+    music.connect(master);
+
+    this.ctx = ctx;
+    this.masterGain = master;
+    this.uiGain = ui;
+    this.sfxGain = sfx;
+    this.ambienceGain = ambience;
+    this.musicGain = music;
+
+    return ctx;
   }
 
-  setSfxVolume(volume: number): void {
-    this._sfxVolume = Math.max(0, Math.min(1, volume));
-    if (this.sfxGain) this.sfxGain.gain.value = this._sfxVolume;
-    if (this.uiGain) this.uiGain.gain.value = this._sfxVolume;
+  unlock(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    if (this.ambienceGain) {
+      this.ambience.start(ctx, this.ambienceGain);
+    }
+    if (this.musicGain) {
+      this.music.start(ctx, this.musicGain);
+    }
+    void this.preloadCoreAudio();
   }
 
-  setAmbienceVolume(volume: number): void {
-    this._ambienceVolume = Math.max(0, Math.min(1, volume));
-    if (this.ambienceGain) this.ambienceGain.gain.value = this._ambienceVolume;
+  async preloadCoreAudio(): Promise<void> {
+    if (this.preloadStarted) return;
+    const ctx = this.ctx;
+    if (!ctx || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+      return;
+    }
+    this.preloadStarted = true;
+
+    const entries = Object.entries(AUDIO_SFX);
+    // Load crisp UI feedback sounds first, then world Foley batches
+    const uiEntries = entries.filter(([k]) => k.startsWith('ui_'));
+    const foleyEntries = entries.filter(([k]) => !k.startsWith('ui_'));
+
+    await Promise.all(uiEntries.map(([key, url]) => this.load(key, versionedAssetUrl(url))));
+    await Promise.all(foleyEntries.map(([key, url]) => this.load(key, versionedAssetUrl(url))));
   }
 
-  setMusicVolume(volume: number): void {
-    this._musicVolume = Math.max(0, Math.min(1, volume));
-    if (this.musicGain) this.musicGain.gain.value = this._musicVolume;
+  async load(name: string, url: string): Promise<void> {
+    if (this.buffers.has(name)) return;
+    const existing = this.pendingLoads.get(name);
+    if (existing) return existing;
+
+    const ctx = this.ensureContext();
+    if (!ctx || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+      return;
+    }
+
+    const p = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const arr = await res.arrayBuffer();
+        if (!this.ctx || this.ctx !== ctx) return;
+        const buf = await ctx.decodeAudioData(arr);
+        this.buffers.set(name, buf);
+      } catch {
+        /* Safe fallback to procedural SFX / generated defaults */
+      } finally {
+        this.pendingLoads.delete(name);
+      }
+    })();
+
+    this.pendingLoads.set(name, p);
+    return p;
   }
 
-  /* ── Nature Soundscape & Music ───────────────────────────── */
+  generateTone(
+    name: string,
+    freq = 440,
+    dur = 0.12,
+    type: OscillatorType = 'sine',
+    volume = 0.3,
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const sr = ctx.sampleRate || 44100;
+    const len = Math.max(64, Math.floor(sr * dur));
+    const buf = ctx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
 
-  updateNatureEcology(weights: BiomeWeights, theme: ThemeId): void {
-    this.ambience.setEcology(weights, theme);
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.sin(Math.PI * (i / len)) * Math.exp(-t * 14);
+      let s = 0;
+      const phase = 2 * Math.PI * freq * t;
+      if (type === 'sine') s = Math.sin(phase);
+      else if (type === 'triangle') s = (2 / Math.PI) * Math.asin(Math.sin(phase));
+      else if (type === 'square') s = Math.sin(phase) >= 0 ? 1 : -1;
+      else if (type === 'sawtooth') s = 2 * ((freq * t) % 1) - 1;
+      data[i] = s * env * volume;
+    }
+
+    this.buffers.set(name, buf);
   }
-
-  updateAmbience(dt: number): void {
-    if (this._muted) return;
-    this.ambience.update(dt);
-    this.music.update(dt);
-  }
-
-  /* ── Spatial Medieval Foley ──────────────────────────────── */
 
   /**
-   * Play a spatialized animation/production Foley sound attenuated and panned
-   * relative to the camera target. Safe no-op if audio isn't unlocked yet.
+   * Populates immediate synchronous fallback buffers for the 6 core UI events
+   * (used before async OGG decoding completes and in unit tests).
    */
+  generateDefaults(): void {
+    this.generateTone('click', 640, 0.055, 'triangle', 0.24);
+    this.generateTone('build', 210, 0.14, 'triangle', 0.30);
+    this.generateTone('destroy', 135, 0.22, 'triangle', 0.30);
+    this.generateTone('select', 784, 0.08, 'sine', 0.22);
+    this.generateTone('error', 196, 0.16, 'triangle', 0.25);
+    this.generateTone('complete', 587, 0.26, 'sine', 0.28);
+  }
+
+  play(name: string, volume = 0.5): AudioBufferSourceNode | null {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return null;
+
+    let buf: AudioBuffer | undefined;
+    let isDecodedOgg = false;
+
+    const uiVariants = (UI_AUDIO_VARIANTS as Record<string, readonly string[] | undefined>)[name];
+    if (uiVariants && uiVariants.length > 0) {
+      const pick = pickRoundRobinVariant(uiVariants, this.variantCursor, `ui:${name}`);
+      if (pick) {
+        const candidate = this.buffers.get(pick);
+        if (candidate) {
+          buf = candidate;
+          isDecodedOgg = true;
+        }
+      }
+    }
+
+    if (!buf) {
+      buf = this.buffers.get(name);
+    }
+    if (!buf) return null;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    if (isDecodedOgg && src.playbackRate) {
+      src.playbackRate.value = computeHumanPitchRate(this.pitchCounter++, 0.025);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, volume));
+    src.connect(gain);
+    gain.connect(this.uiGain ?? this.masterGain);
+    src.start(0);
+    return src;
+  }
+
   playSpatial(
     id: FoleySoundId,
     worldX: number,
     worldZ: number,
     camX: number,
     camZ: number,
-    camRadius: number,
+    camRadius = 24,
     baseVolume = 0.7,
   ): void {
-    if (this._muted || !this.context || !this.sfxGain || this.context.state !== 'running') {
-      return;
-    }
-    const mix = computeSpatialMix(worldX, worldZ, camX, camZ, camRadius);
-    if (mix.gain <= 0.02) return;
+    if (this._muted || !this.ctx || !this.sfxGain) return;
+    if (this.ctx.state !== 'running') return;
 
-    const nowMs = performance.now();
+    const mix = computeSpatialMix(worldX, worldZ, camX, camZ, camRadius);
+    if (mix.gain <= 0.03) return;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const cooldown = FOLEY_COOLDOWN_MS[id] ?? 200;
     const durMs = id === 'tree_fall' ? 1400 : 380;
     if (!this.throttle.tryAcquire(id, nowMs, cooldown, durMs)) return;
 
-    triggerFoleySound(this.context, this.sfxGain, id, mix.gain * baseVolume, mix.pan);
-  }
-
-  /* ── Loading ─────────────────────────────────────────────── */
-
-  /** Load an audio file from a URL and cache it by name. */
-  async load(name: string, url: string): Promise<void> {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const response = await fetch(url);
-    const arrayBuffer = await response.arrayBuffer();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    this.buffers.set(name, audioBuffer);
-  }
-
-  /** Generate a simple synthetic beep/melody — no external files needed. */
-  generateTone(name: string, frequency: number, duration: number, type: OscillatorType = 'sine'): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const sampleRate = ctx.sampleRate;
-    const length = Math.ceil(sampleRate * duration);
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-
-    for (let i = 0; i < length; i++) {
-      const t = i / sampleRate;
-      const envelope = Math.min(1, (length - i) / (sampleRate * 0.05)); // quick fade-out
-      let sample = 0;
-      switch (type) {
-        case 'sine':
-          sample = Math.sin(2 * Math.PI * frequency * t);
-          break;
-        case 'square':
-          sample = Math.sin(2 * Math.PI * frequency * t) > 0 ? 1 : -1;
-          break;
-        case 'triangle':
-          sample = 2 * Math.abs(2 * (t * frequency - Math.floor(t * frequency + 0.5))) - 1;
-          break;
-        case 'sawtooth':
-          sample = 2 * (t * frequency - Math.floor(t * frequency)) - 1;
-          break;
+    const vol = Math.max(0, Math.min(1, baseVolume * mix.gain));
+    const variants = FOLEY_AUDIO_VARIANTS[id] ?? [];
+    if (variants.length > 0) {
+      const pick = pickRoundRobinVariant(variants, this.variantCursor, `foley:${id}`);
+      const buf = pick ? this.buffers.get(pick) : undefined;
+      if (buf) {
+        this.playBufferSpatial(buf, vol, mix.pan);
+        return;
       }
-      data[i] = sample * envelope * 0.3;
-    }
-    this.buffers.set(name, buffer);
-  }
-
-  /** Generate common game sounds procedurally. */
-  generateDefaults(): void {
-    this.generateTone('click', 800, 0.08, 'sine');
-    this.generateTone('build', 440, 0.3, 'triangle');
-    this.generateTone('destroy', 220, 0.4, 'sawtooth');
-    this.generateTone('select', 660, 0.1, 'sine');
-    this.generateTone('error', 200, 0.25, 'square');
-    this.generateTone('complete', 523, 0.5, 'sine');  // C5
-  }
-
-  /* ── Playback ────────────────────────────────────────────── */
-
-  play(name: string, volume: number = 1.0, loop: boolean = false): AudioBufferSourceNode | null {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.uiGain) return null;
-    const buffer = this.buffers.get(name);
-    if (!buffer) {
-      console.warn(`SoundManager: buffer "${name}" not found`);
-      return null;
     }
 
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = loop;
-
-    const gainNode = ctx.createGain();
-    gainNode.gain.value = Math.max(0, Math.min(1, volume));
-
-    source.connect(gainNode);
-    gainNode.connect(this.uiGain);
-
-    source.start();
-    return source;
+    triggerFoleySound(this.ctx, this.sfxGain, id, vol, mix.pan);
   }
 
-  /** Check if a named buffer is loaded. */
-  has(name: string): boolean {
-    return this.buffers.has(name);
+  private playBufferSpatial(buf: AudioBuffer, volume: number, pan: number): void {
+    const ctx = this.ctx;
+    const dest = this.sfxGain ?? this.masterGain;
+    if (!ctx || !dest) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    if (src.playbackRate) {
+      src.playbackRate.value = computeHumanPitchRate(this.pitchCounter++, 0.045);
+    }
+
+    const g = ctx.createGain();
+    g.gain.value = volume;
+
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      src.connect(g);
+      g.connect(panner);
+      panner.connect(dest);
+    } else {
+      src.connect(g);
+      g.connect(dest);
+    }
+
+    src.start(0);
   }
 
-  /** Number of loaded sound buffers. */
-  get bufferCount(): number {
-    return this.buffers.size;
+  updateNatureEcology(weights: BiomeWeights, theme: ThemeId): void {
+    this.ambience.setEcology(weights, theme);
   }
 
-  /* ── Cleanup ─────────────────────────────────────────────── */
+  updateAmbience(dt: number): void {
+    const combatNow = this.combatTracker.tick(dt);
+    this.music.setCombatActive(combatNow);
+    this.ambience.update(dt);
+    this.music.update(dt);
+  }
+
+  setNation(nation?: string | null): void {
+    this.music.setNation(nation);
+  }
+
+  setCombatActive(active: boolean): void {
+    this.combatTracker.setImmediate(active);
+    this.music.setCombatActive(active);
+  }
+
+  reportCombatActivity(intensity = 1.0): void {
+    this.combatTracker.reportCombat(intensity);
+    this.music.setCombatActive(this.combatTracker.isCombatMusicActive());
+  }
+
+  nextMusicTrack(): MusicTrackId {
+    this.combatTracker.setImmediate(false);
+    return this.music.nextTrack();
+  }
+
+  getCurrentTrackId(): MusicTrackId {
+    return this.music.getCurrentTrackId();
+  }
+
+  getCurrentTrackLabel(): string {
+    return this.music.getCurrentTrackLabel();
+  }
+
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.masterGain && !this._muted) {
+      this.masterGain.gain.value = this.volume;
+    }
+  }
+
+  setSfxVolume(v: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, v));
+    if (this.sfxGain) this.sfxGain.gain.value = this.sfxVolume;
+    if (this.uiGain) this.uiGain.gain.value = Math.max(0, Math.min(1, this.sfxVolume * this.uiVolume));
+  }
+
+  setAmbienceVolume(v: number): void {
+    this.ambienceVolume = Math.max(0, Math.min(1, v));
+    if (this.ambienceGain) this.ambienceGain.gain.value = this.ambienceVolume;
+  }
+
+  setMusicVolume(v: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
+  }
+
+  setMuted(m: boolean): void {
+    this._muted = m;
+    if (this.masterGain) {
+      this.masterGain.gain.value = m ? 0 : this.volume;
+    }
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this._muted);
+    return this._muted;
+  }
 
   dispose(): void {
+    this.music.dispose();
     this.ambience.dispose();
-    this.throttle.reset();
     this.buffers.clear();
-    if (this.context) {
-      void this.context.close();
-      this.context = null;
-      this.masterGain = null;
-      this.sfxGain = null;
-      this.ambienceGain = null;
-      this.uiGain = null;
+    this.pendingLoads.clear();
+    this.variantCursor.clear();
+    if (this.ctx) {
+      try {
+        void this.ctx.close();
+      } catch {
+        /* noop */
+      }
+      this.ctx = null;
     }
+    this.masterGain = null;
+    this.uiGain = null;
+    this.sfxGain = null;
+    this.ambienceGain = null;
+    this.musicGain = null;
+    this.preloadStarted = false;
   }
 }
-
-export const soundManager = new SoundManager();

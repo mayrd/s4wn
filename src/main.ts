@@ -263,10 +263,16 @@ store.commands = {
   setAudioVolumes: (sfx, ambience, music, muted) => {
     store.update({ sfxVolume: sfx, ambienceVolume: ambience, musicVolume: music, muted });
     if (session) {
+      session.sound.setMuted(muted);
       session.sound.setSfxVolume(muted ? 0 : sfx);
       session.sound.setAmbienceVolume(muted ? 0 : ambience);
       session.sound.setMusicVolume(muted ? 0 : music);
     }
+  },
+  nextMusicTrack: () => {
+    if (!session) return;
+    session.sound.nextMusicTrack();
+    store.update({ musicTrackLabel: session.sound.getCurrentTrackLabel() });
   },
   getMinimapData: () => session?.getMinimapData() ?? null,
 };
