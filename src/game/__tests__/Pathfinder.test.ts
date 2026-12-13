@@ -144,4 +144,30 @@ describe('Pathfinder.findPath', () => {
     expect(map.isBlockedByBuilding(goal.x, goal.y)).toBe(false);
     expect(Math.hypot(goal.x - 6, goal.y - 6)).toBeLessThanOrEqual(1.5);
   });
+
+  test('steers passersby down the center corridor between spaced buildings while preserving doorway access', () => {
+    const map = makeOpenMap(14, 14);
+    map.syncBuildingBlockers([
+      { x: 5, y: 3, hp: 100, radius: 0 },
+      { x: 5, y: 7, hp: 100, radius: 0 },
+    ]);
+
+    expect(map.isNearBuildingEaves(5, 4)).toBe(true);
+    expect(map.isNearBuildingEaves(5, 6)).toBe(true);
+    expect(map.isNearBuildingEaves(5, 5)).toBe(false);
+
+    // Passing between (5,3) and (5,7) from (2,5) to (8,5) stays cleanly down lane y=5
+    const corridorPath = Pathfinder.findPath(map, { x: 2, y: 5 }, { x: 8, y: 5 });
+    expect(corridorPath).toBeDefined();
+    for (const tile of corridorPath!.getTiles()) {
+      expect(map.isBlockedByBuilding(tile.x, tile.y)).toBe(false);
+      expect(map.isNearBuildingEaves(tile.x, tile.y)).toBe(false);
+    }
+
+    // Directly visiting a building still reaches its adjacent doorway eaves tile
+    const doorPath = Pathfinder.findPath(map, { x: 2, y: 5 }, { x: 5, y: 3 });
+    expect(doorPath).toBeDefined();
+    const doorGoal = doorPath!.goal()!;
+    expect(Math.hypot(doorGoal.x - 5, doorGoal.y - 3)).toBeLessThanOrEqual(1.5);
+  });
 });

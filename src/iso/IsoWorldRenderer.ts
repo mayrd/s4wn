@@ -41,7 +41,13 @@ import {
 import { IsoCamera } from './IsoCamera';
 import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
-import { scanNearbyBuildSpots, getBuildingInfluenceRadius, isMineBuilding } from '../game/BuildCapabilities';
+import {
+  scanNearbyBuildSpots,
+  getBuildingInfluenceRadius,
+  isMineBuilding,
+  isBuildingCompatibleWithTile,
+  hasDecorationBuildingClearance,
+} from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
 import { FOOTPATH_VISIBLE_WEAR, PACKED_ROAD_WEAR_THRESHOLD } from '../game/RoadNetwork';
 
@@ -961,7 +967,7 @@ export class IsoWorldRenderer {
 
     if (overlay.placingBuilding !== null) {
       const isMine = isMineBuilding(overlay.placingBuilding);
-      const cacheKey = `${overlay.placingBuilding}:${Math.floor(this.elapsed * 2)}:${bounds.minX},${bounds.minY}`;
+      const cacheKey = `${overlay.placingBuilding}:${loop.economy.buildings.length}:${Math.floor(this.elapsed * 2)}:${bounds.minX},${bounds.minY}`;
       if (cacheKey !== this.cachedBuildKey) {
         this.cachedBuildKey = cacheKey;
         const cx = Math.floor((bounds.minX + bounds.maxX) * 0.5);
@@ -985,7 +991,6 @@ export class IsoWorldRenderer {
 
       const pulse = 0.85 + Math.sin(this.elapsed * 5) * 0.1;
       for (const s of this.cachedBuildSpots) {
-        if ((s.x + s.y) % 2 !== 0) continue;
         const elev = map.get(s.x, s.y)?.elevation ?? 0;
         const pos = tileToIso(s.x, s.y, elev);
         const hSp = this.helpPool.acquire(this.sprites.get(`help_${s.kind}`));
@@ -1000,7 +1005,22 @@ export class IsoWorldRenderer {
       const tile = map.get(x, y);
       if (tile) {
         const pos = tileToIso(x, y, tile.elevation);
-        const valid = tile.territory === localPlayerId && map.isBuildable(x, y) && !map.isBlockedByBuilding(x, y);
+        const valid =
+          overlay.placingBuilding !== null
+            ? isBuildingCompatibleWithTile(
+                overlay.placingBuilding,
+                map,
+                loop.economy.buildings,
+                x,
+                y,
+                localPlayerId,
+              )
+            : Boolean(
+                tile.territory === localPlayerId &&
+                  map.isBuildable(x, y) &&
+                  map.isPassable(x, y) &&
+                  hasDecorationBuildingClearance(x, y, loop.economy.buildings),
+              );
         this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, valid ? 0x4be37b : 0xff5a5a, 0.42, valid ? 0x7effa8 : 0xff8080, 2.5);
 
         if (overlay.placingBuilding !== null) {

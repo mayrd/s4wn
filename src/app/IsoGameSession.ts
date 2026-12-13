@@ -21,7 +21,11 @@ import {
 import { BuildingType, ResourceType, garrisonCapacity } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { DecorationTier } from '../game/Decorations';
-import { evaluateBuildingStatus } from '../game/BuildCapabilities';
+import {
+  evaluateBuildingStatus,
+  hasDecorationBuildingClearance,
+  isBuildingCompatibleWithTile,
+} from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
@@ -600,6 +604,33 @@ export class IsoGameSession {
     }
   }
 
+  private isPlacementTileValid(tx: number, ty: number): boolean {
+    const st = this.store.state;
+    const localId = this.loop.localPlayerId;
+    if (st.placingBuilding !== null) {
+      return isBuildingCompatibleWithTile(
+        st.placingBuilding,
+        this.loop.map,
+        this.loop.economy.buildings,
+        tx,
+        ty,
+        localId,
+      );
+    }
+    if (st.placingDecoration !== null) {
+      const tile = this.loop.map.get(tx, ty);
+      return Boolean(
+        tile &&
+          tile.territory === localId &&
+          this.loop.map.isBuildable(tx, ty) &&
+          this.loop.map.isPassable(tx, ty) &&
+          !this.loop.decorations.getDecorations().some((d) => Math.hypot(d.x - tx, d.y - ty) < 2.0) &&
+          hasDecorationBuildingClearance(tx, ty, this.loop.economy.buildings),
+      );
+    }
+    return false;
+  }
+
   private handleTapTile(tx: number, ty: number): void {
     const st = this.store.state;
     const localId = this.loop.localPlayerId;
@@ -625,13 +656,7 @@ export class IsoGameSession {
 
     // 3. Building or Decoration Placement (tap to position preview; tap same tile or Confirm button to build!)
     if (st.placingBuilding !== null || st.placingDecoration !== null) {
-      const tile = this.loop.map.get(tx, ty);
-      const valid = Boolean(
-        tile &&
-          tile.territory === localId &&
-          this.loop.map.isBuildable(tx, ty) &&
-          !this.loop.map.isBlockedByBuilding(tx, ty),
-      );
+      const valid = this.isPlacementTileValid(tx, ty);
       if (this.previewTile && this.previewTile.x === tx && this.previewTile.y === ty && valid) {
         this.confirmPlacement();
       } else {

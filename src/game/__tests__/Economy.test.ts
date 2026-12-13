@@ -138,8 +138,28 @@ describe('Economy — building placement', () => {
     const economy = new Economy();
     const map = makeBuildableMap(10, 10, 1);
     const b1 = economy.tryPlaceBuilding(BuildingType.Woodcutter, 1, 1, map, 1);
-    const b2 = economy.tryPlaceBuilding(BuildingType.Woodcutter, 2, 2, map, 1);
+    const b2 = economy.tryPlaceBuilding(BuildingType.Woodcutter, 6, 1, map, 1);
     expect(b2!.index).toBeGreaterThan(b1!.index);
+  });
+
+  test('tryPlaceBuilding enforces walkable corridors horizontally and south diagonally', () => {
+    const economy = new Economy();
+    const map = makeBuildableMap(14, 14, 1);
+    const first = economy.tryPlaceBuilding(BuildingType.Woodcutter, 5, 5, map, 1);
+    expect(first).not.toBeNull();
+
+    // Too close: adjacent, 2 tiles away, or directly south (3, 3) blocking front doorway
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 6, 5, map, 1)).toBeNull();
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 7, 5, map, 1)).toBeNull();
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 8, map, 1)).toBeNull();
+
+    // Clean walkable corridor (Small+Small at dx=4, Castle at (5,5) + Small at (10,5)) succeeds
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 9, 5, map, 1)).not.toBeNull();
+
+    const castleEco = new Economy();
+    expect(castleEco.tryPlaceBuilding(BuildingType.Castle, 5, 5, map, 1)).not.toBeNull();
+    expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 8, 5, map, 1)).toBeNull();
+    expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 10, 5, map, 1)).not.toBeNull();
   });
 
   test('getBuilding / getBuildingAt / getBuildingsByKind', () => {
@@ -354,7 +374,7 @@ describe('Economy — StorageYard capacity', () => {
     const economy = new Economy();
     const map = makeBuildableMap(10, 10, 1);
     economy.tryPlaceBuilding(BuildingType.StorageYard, 3, 3, map, 1)!;
-    economy.tryPlaceBuilding(BuildingType.StorageYard, 4, 4, map, 1)!;
+    economy.tryPlaceBuilding(BuildingType.StorageYard, 8, 3, map, 1)!;
     economy.tick(1.0);
     expect(economy.storageCapacity).toBe(Economy.BASE_STORAGE + 2 * Economy.STORAGE_PER_YARD);
   });

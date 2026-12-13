@@ -6,6 +6,7 @@
  */
 
 import { BuildingType, ResourceType, RESOURCE_COUNT, ALL_RESOURCES, buildCost, buildingInputs, buildingOutputs, productionInterval, requiresSettler, buildTime, maxHp, maxSettlers, CostItem, garrisonCapacity, buildingCategory, BuildingCategory, ProdIO } from '../economy/types';
+import { hasBuildingCorridorClearance } from './BuildCapabilities';
 import { Map as GameMap } from './Map';
 import { LogisticsManager } from './Logistics';
 
@@ -271,10 +272,8 @@ export class Economy {
     const tile = map.get(x, y);
     if (!tile || tile.territory !== ownerId) return null;
 
-    // Check for collision with existing buildings
-    for (const b of this.buildings) {
-      if (b.x === x && b.y === y) return null;
-    }
+    // Check for generous walkable corridor clearance around existing buildings
+    if (!hasBuildingCorridorClearance(x, y, this.buildings, kind)) return null;
 
     this.spendResources(cost, ownerId);
 

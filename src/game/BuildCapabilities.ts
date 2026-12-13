@@ -27,6 +27,107 @@ export interface SimpleBuildingRef {
   x: number;
   y: number;
   hp: number;
+  kind?: BuildingType;
+}
+
+export interface BuildingClearance {
+  tileRadius: number;
+  screenHalfW: number;
+  screenHalfH: number;
+}
+
+export const CORRIDOR_SCREEN_PAD_X = 28;
+export const CORRIDOR_SCREEN_PAD_Y = 24;
+export const DECORATION_CLEARANCE_RADIUS = 1.0;
+
+const LARGE_CLEARANCE: BuildingClearance = { tileRadius: 2.6, screenHalfW: 70, screenHalfH: 54 };
+const MEDIUM_CLEARANCE: BuildingClearance = { tileRadius: 2.0, screenHalfW: 55, screenHalfH: 44 };
+const SMALL_CLEARANCE: BuildingClearance = { tileRadius: 1.9, screenHalfW: 48, screenHalfH: 38 };
+
+const LARGE_CLEARANCE_TYPES = new Set<BuildingType>([
+  BuildingType.Castle,
+  BuildingType.Fortress,
+  BuildingType.DarkFortress,
+  BuildingType.Colosseum,
+  BuildingType.Amphitheater,
+  BuildingType.Observatory,
+  BuildingType.Shipyard,
+  BuildingType.LandingDock,
+  BuildingType.Marketplace,
+]);
+
+const SMALL_CLEARANCE_TYPES = new Set<BuildingType>([
+  BuildingType.Woodcutter,
+  BuildingType.Forester,
+  BuildingType.Stonecutter,
+  BuildingType.Fisherman,
+  BuildingType.Waterworks,
+  BuildingType.SmallResidence,
+  BuildingType.Healer,
+  BuildingType.Mine,
+  BuildingType.CoalMine,
+  BuildingType.IronOreMine,
+  BuildingType.GoldMine,
+  BuildingType.SulfurMine,
+  BuildingType.Apiary,
+  BuildingType.DarkGarden,
+]);
+
+export function getBuildingClearance(kind?: BuildingType): BuildingClearance {
+  if (kind !== undefined) {
+    if (LARGE_CLEARANCE_TYPES.has(kind)) return LARGE_CLEARANCE;
+    if (SMALL_CLEARANCE_TYPES.has(kind)) return SMALL_CLEARANCE;
+  }
+  return MEDIUM_CLEARANCE;
+}
+
+export function getBuildingFootprintRadius(kind: BuildingType): number {
+  return kind === BuildingType.Castle ||
+    kind === BuildingType.Fortress ||
+    kind === BuildingType.DarkFortress
+    ? 1
+    : 0;
+}
+
+export function getMinBuildingCenterSpacing(kindA?: BuildingType, kindB?: BuildingType): number {
+  return getBuildingClearance(kindA).tileRadius + getBuildingClearance(kindB).tileRadius;
+}
+
+export function hasBuildingCorridorClearance(
+  x: number,
+  y: number,
+  buildings: ReadonlyArray<SimpleBuildingRef>,
+  candidateKind?: BuildingType,
+): boolean {
+  const cA = getBuildingClearance(candidateKind);
+  for (const b of buildings) {
+    if (b.hp <= 0) continue;
+    const dx = x - b.x;
+    const dy = y - b.y;
+    const cB = getBuildingClearance(b.kind);
+    if (Math.hypot(dx, dy) < cA.tileRadius + cB.tileRadius) return false;
+
+    const sx = (dx - dy) * 32;
+    const sy = (dx + dy) * 16;
+    const reqX = cA.screenHalfW + cB.screenHalfW + CORRIDOR_SCREEN_PAD_X;
+    const reqY = cA.screenHalfH + cB.screenHalfH + CORRIDOR_SCREEN_PAD_Y;
+    if ((sx / reqX) * (sx / reqX) + (sy / reqY) * (sy / reqY) < 1.0) return false;
+  }
+  return true;
+}
+
+export function hasDecorationBuildingClearance(
+  x: number,
+  y: number,
+  buildings: ReadonlyArray<SimpleBuildingRef>,
+): boolean {
+  for (const b of buildings) {
+    if (b.hp <= 0) continue;
+    if (Math.hypot(x - b.x, y - b.y) < getBuildingClearance(b.kind).tileRadius + DECORATION_CLEARANCE_RADIUS) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const MINE_TYPES = new Set<BuildingType>([
@@ -87,14 +188,13 @@ export function evaluateTileCapability(
   x: number,
   y: number,
   ownerId: number,
+  candidateKind?: BuildingType,
 ): TileBuildCapability {
   const tile = map.get(x, y);
   if (!tile || tile.territory !== ownerId) return 'none';
   if (tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater) return 'none';
-
-  for (const b of buildings) {
-    if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 2.2) return 'none';
-  }
+  if (map.isBlockedByBuilding(x, y)) return 'none';
+  if (!hasBuildingCorridorClearance(x, y, buildings, candidateKind)) return 'none';
 
   if (tile.terrain === Terrain.Mountain) return 'mine';
   if (!map.isBuildable(x, y)) return 'none';
@@ -111,7 +211,7 @@ export function isBuildingCompatibleWithTile(
   y: number,
   ownerId: number,
 ): boolean {
-  const cap = evaluateTileCapability(map, buildings, x, y, ownerId);
+  const cap = evaluateTileCapability(map, buildings, x, y, ownerId, kind);
   if (cap === 'none') return false;
   if (isMineBuilding(kind)) {
     return cap === 'mine' || isTileMountainous(map, x, y);
@@ -148,7 +248,7 @@ export function scanNearbyBuildSpots(
       const tx = cx + dx;
       const ty = cy + dy;
       if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId)) continue;
-      const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId);
+      const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId, kind);
       spots.push({ x: tx, y: ty, cap, distSq });
     }
   }

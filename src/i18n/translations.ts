@@ -508,7 +508,7 @@ export const EN_TRANSLATIONS = {
 
   'm.toast.playerPinged': 'Player {player} pinged ({x}, {y})',
   'm.toast.reconnected': 'Reconnected & synced with host!',
-  'm.toast.cannotBuild': 'Cannot build here (check territory & planks/stone)',
+  'm.toast.cannotBuild': 'Cannot build here — needs more space, territory & planks/stone',
   'm.toast.workFlagMoved': 'Work area flag moved',
   'm.toast.demolished': 'Building demolished (50% materials refunded)',
   'm.toast.garrisoned': 'Soldier garrisoned in tower',
@@ -1065,7 +1065,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 
   'm.toast.playerPinged': 'Spieler {player} signalisiert ({x}, {y})',
   'm.toast.reconnected': 'Wiederverbunden & synchronisiert!',
-  'm.toast.cannotBuild': 'Hier nicht baubar (Gebiet & Bretter/Stein prüfen)',
+  'm.toast.cannotBuild': 'Hier nicht baubar — mehr Abstand, Gebiet & Bretter/Stein nötig',
   'm.toast.workFlagMoved': 'Arbeitsflagge versetzt',
   'm.toast.demolished': 'Gebäude abgerissen (50 % Material erstattet)',
   'm.toast.garrisoned': 'Soldat im Turm stationiert',
@@ -1620,7 +1620,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
 
   'm.toast.playerPinged': 'Joueur {player} signale ({x}, {y})',
   'm.toast.reconnected': 'Reconnecté & synchronisé !',
-  'm.toast.cannotBuild': 'Impossible ici (vérifiez territoire & bois/pierre)',
+  'm.toast.cannotBuild': 'Impossible ici — plus d’espace, territoire & bois/pierre requis',
   'm.toast.workFlagMoved': 'Drapeau de travail déplacé',
   'm.toast.demolished': 'Bâtiment démoli (50 % remboursés)',
   'm.toast.garrisoned': 'Soldat placé en garnison',
@@ -2175,7 +2175,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
 
   'm.toast.playerPinged': 'Jugador {player} señaló ({x}, {y})',
   'm.toast.reconnected': '¡Reconectado y sincronizado!',
-  'm.toast.cannotBuild': 'No se puede construir aquí (revisa zona y tablas/piedra)',
+  'm.toast.cannotBuild': 'No se puede construir aquí — falta espacio, zona o tablas/piedra',
   'm.toast.workFlagMoved': 'Bandera de trabajo movida',
   'm.toast.demolished': 'Edificio demolido (50 % reembolsado)',
   'm.toast.garrisoned': 'Soldado apostado en la torre',

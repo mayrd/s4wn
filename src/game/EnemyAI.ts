@@ -208,7 +208,7 @@ export class EnemyAI {
       this.economy.buildings,
       kind,
       castle,
-      12,
+      14,
       this.ownerId,
       hostileCastle ? { x: hostileCastle.x, y: hostileCastle.y } : null,
     );

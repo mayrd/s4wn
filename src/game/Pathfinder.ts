@@ -178,7 +178,10 @@ export class Pathfinder {
         const speedMult =
           map.speedMultiplier(neighbor.x, neighbor.y) *
           map.getRoadSpeedMultiplier(neighbor.x, neighbor.y);
-        const terrainCost = 1.0 / Math.max(speedMult, 0.1);
+        let terrainCost = 1.0 / Math.max(speedMult, 0.1);
+        if (neighborIdx !== goalIdx && map.isNearBuildingEaves(neighbor.x, neighbor.y)) {
+          terrainCost *= 1.45;
+        }
 
         // Diagonal moves cost slightly more (sqrt(2) factor)
         const dx = neighbor.x - currentX;

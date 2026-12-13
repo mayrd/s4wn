@@ -54,8 +54,9 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('build-btn-12').click(); // BuildingType.Woodcutter = 12
     await expect(page.getByTestId('placement-bar')).toBeVisible();
 
-    // Tap near center of map to preview placement, then cancel cleanly
-    await page.mouse.click(195, 360);
+    // Tap near the Castle (center of viewport) -> blocked/too close so Confirm remains disabled, then cancel cleanly
+    await page.mouse.click(195, 422);
+    await expect(page.getByTestId('btn-confirm-place')).toBeDisabled();
     await page.getByTestId('btn-cancel-mode').click();
     await expect(page.getByTestId('placement-bar')).not.toBeVisible();
 

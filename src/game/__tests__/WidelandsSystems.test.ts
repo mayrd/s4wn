@@ -213,5 +213,27 @@ describe('Widelands-inspired gameplay systems', () => {
       expect(evaluateBuildingStatus({ ...base, assignedSettlers: [] }, 0)).toBe('no_worker');
       expect(evaluateBuildingStatus({ ...base, inputBuffer: new Array(RESOURCE_COUNT).fill(0) }, 0)).toBe('no_inputs');
     });
+
+    it('enforces generous isometric and tile spacing between buildings & decorations', async () => {
+      const {
+        hasBuildingCorridorClearance,
+        getMinBuildingCenterSpacing,
+        hasDecorationBuildingClearance,
+      } = await import('../BuildCapabilities');
+      const map = makeFlatMap(30, 30, 1);
+      const castle = { kind: BuildingType.Castle, x: 15, y: 15, hp: 500, ownerId: 1 };
+      const buildings = [castle];
+
+      expect(getMinBuildingCenterSpacing(BuildingType.Castle, BuildingType.Woodcutter)).toBeCloseTo(4.5, 5);
+      expect(evaluateTileCapability(map, buildings, 17, 15, 1, BuildingType.Woodcutter)).toBe('none');
+      expect(evaluateTileCapability(map, buildings, 18, 18, 1, BuildingType.Woodcutter)).toBe('none');
+      expect(hasBuildingCorridorClearance(20, 15, buildings, BuildingType.Woodcutter)).toBe(true);
+      expect(hasDecorationBuildingClearance(17, 15, buildings)).toBe(false);
+      expect(hasDecorationBuildingClearance(19, 15, buildings)).toBe(true);
+
+      const spot = findBestPlacement(map, buildings, BuildingType.Sawmill, { x: 15, y: 15 }, 14, 1);
+      expect(spot).not.toBeNull();
+      expect(hasBuildingCorridorClearance(spot!.x, spot!.y, buildings, BuildingType.Sawmill)).toBe(true);
+    });
   });
 });

@@ -25,6 +25,7 @@ import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
 import { DiplomacyManager } from './Diplomacy';
 import { Terrain, UnitKind, UnitState } from './types';
+import { getBuildingFootprintRadius } from './BuildCapabilities';
 
 export interface GameState {
   gameTime: number;
@@ -175,12 +176,7 @@ export class GameLoop {
           x: b.x,
           y: b.y,
           hp: b.hp,
-          radius:
-            b.kind === BuildingType.Castle ||
-            b.kind === BuildingType.Fortress ||
-            b.kind === BuildingType.DarkFortress
-              ? 1
-              : 0, // Castle/Fortress 3x3, others 1x1
+          radius: getBuildingFootprintRadius(b.kind),
         })),
       );
     }
