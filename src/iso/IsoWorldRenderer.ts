@@ -16,11 +16,20 @@
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { GameLoop } from '../game/GameLoop';
 import { BuildingType, ResourceType } from '../economy/types';
-import { Terrain, UnitState } from '../game/types';
+import { Terrain, UnitKind, UnitState } from '../game/types';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
+import {
+  type BuildingAnimState,
+  type UnitMotionTrack,
+  computeBuildingAnimationState,
+  computeFallingTreePose,
+  computeSproutSaplingScale,
+  createUnitMotionTrack,
+  stepUnitMotionTrack,
+} from './IsoAnimationMath';
 import { IsoCamera } from './IsoCamera';
-import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso, velocityToIsoFacing } from './IsoProjection';
+import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
 import { scanNearbyBuildSpots, getBuildingInfluenceRadius, isMineBuilding } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
@@ -50,6 +59,29 @@ export interface ArrowFx {
   duration: number;
 }
 
+export interface FallingTreeFx {
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+  dir: 1 | -1;
+}
+
+export interface PlantedSaplingFx {
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+}
+
+export interface WorkBurstFx {
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+  kind: 'wood' | 'stone' | 'grain' | 'produce';
+}
+
 export interface RenderOverlayState {
   placingBuilding: BuildingType | null;
   placingDecoration: DecorationTier | 'fountain' | 'lantern' | 'flowers' | null;
@@ -62,6 +94,9 @@ export interface RenderOverlayState {
   pings: ActiveMapPing[];
   groundMarkers: GroundMarkerFx[];
   arrows: ArrowFx[];
+  fallingTrees?: FallingTreeFx[];
+  plantedSaplings?: PlantedSaplingFx[];
+  workBursts?: WorkBurstFx[];
 }
 
 class SpritePool {
@@ -142,9 +177,11 @@ export class IsoWorldRenderer {
   private fogPool: SpritePool;
 
   private elapsed = 0;
+  private simElapsed = 0;
   private cachedBuildSpots: Array<{ x: number; y: number; kind: 'small' | 'medium' | 'large' | 'mine' }> = [];
   private cachedBuildKey = '';
-  private unitSmoothPos = new Map<number, { x: number; y: number; facingFlip: boolean; backFacing: boolean }>();
+  private unitMotionTracks = new Map<number, UnitMotionTrack>();
+  private footDust: Array<{ x: number; y: number; age: number; maxAge: number; color: number }> = [];
   private initialized = false;
 
   constructor() {
@@ -197,7 +234,14 @@ export class IsoWorldRenderer {
     overlay: RenderOverlayState,
   ): void {
     if (!this.initialized) return;
-    this.elapsed += dt;
+    const paused = loop.state.isPaused;
+    const speedMult = Math.min(2.5, Math.max(0.5, loop.state.gameSpeed));
+    if (!paused) {
+      this.elapsed += dt;
+      this.simElapsed += dt * speedMult;
+      for (const mote of this.footDust) mote.age += dt * speedMult;
+      this.footDust = this.footDust.filter((m) => m.age < m.maxAge);
+    }
 
     camera.setViewport(this.app.screen.width, this.app.screen.height);
     camera.update(dt, loop.map.width, loop.map.height);
@@ -211,10 +255,9 @@ export class IsoWorldRenderer {
     const bounds = camera.getVisibleBounds(loop.map.width, loop.map.height);
     loop.viewCuller.setCenter((bounds.minX + bounds.maxX) * 0.5, (bounds.minY + bounds.maxY) * 0.5);
 
-    const waterFrame = Math.floor(this.elapsed * 3.5) % 6;
-    const foamFrame = Math.floor(this.elapsed * 2.6) % 3;
-    const swayFrame = Math.floor(this.elapsed * 2.2);
-    const animStep = Math.floor(this.elapsed * 6.5);
+    const waterFrame = Math.floor(this.elapsed * 3.0) % 6;
+    const foamFrame = Math.floor(this.elapsed * 2.4) % 3;
+    const swayFrame = Math.floor(this.elapsed * 2.0);
 
     this.terrainPool.beginFrame();
     this.blendPool.beginFrame();
@@ -433,7 +476,15 @@ export class IsoWorldRenderer {
       sp.zIndex = isoDepth(vein.x, vein.y, 12);
     }
 
-    // ── 3. Animated Painterly Buildings + Wuselfaktor Overlays & FX ──
+    // Collect active building sites currently being hammered by assigned builders
+    const activeBuildingSites = new Set<number>();
+    for (const u of loop.unitManager.getAliveUnits()) {
+      if (u.assignedBuilding !== null && u.state === UnitState.Working) {
+        activeBuildingSites.add(u.assignedBuilding);
+      }
+    }
+
+    // ── 3. Animated Painterly Buildings + Wuselfaktor Mechanisms & FX ─
     for (const b of loop.economy.buildings) {
       if (b.hp <= 0) continue;
       if (b.x < bounds.minX - 2 || b.x > bounds.maxX + 2 || b.y < bounds.minY - 2 || b.y > bounds.maxY + 2) continue;
@@ -469,56 +520,10 @@ export class IsoWorldRenderer {
         }
       }
 
-      if (b.constructionProgress >= 1.0) {
-        // Active workshop particles (flour puffs, sawdust, water droplets)
-        if (b.kind === BuildingType.Mill && b.isActive) {
-          this.drawWorkshopFleck(pos.x, pos.y - 18, 0xfaf2dc, b.index);
-        } else if (b.kind === BuildingType.Sawmill && b.isActive) {
-          this.drawWorkshopFleck(pos.x + 14, pos.y - 4, 0xd8a862, b.index);
-        } else if (b.kind === BuildingType.Waterworks && b.isActive) {
-          this.drawWorkshopFleck(pos.x + 10, pos.y - 8, 0x9fe4ff, b.index);
-        }
+      const animState = computeBuildingAnimationState(b, activeBuildingSites.has(b.index));
 
-        // Rising chimney smoke & soft hearth firelight on furnaces/bakeries/smithies
-        if (
-          b.isActive &&
-          (b.kind === BuildingType.Bakery ||
-            b.kind === BuildingType.Smelter ||
-            b.kind === BuildingType.IronSmelter ||
-            b.kind === BuildingType.GoldSmelter ||
-            b.kind === BuildingType.Toolsmith ||
-            b.kind === BuildingType.Weaponsmith ||
-            b.kind === BuildingType.WeaponFoundry)
-        ) {
-          const smokeF = Math.floor(this.elapsed * 3.8 + b.index) & 3;
-          const smSp = this.worldPool.acquire(this.sprites.get(`anim_smoke_${smokeF}`));
-          smSp.anchor.set(0.5, 0.8);
-          smSp.position.set(pos.x + 12, pos.y - 54);
-          smSp.alpha = 0.55;
-          smSp.zIndex = isoDepth(b.x, b.y, 25);
-
-          const glowF = Math.floor(this.elapsed * 6.5 + b.index) % 3;
-          const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
-          glSp.anchor.set(0.5, 0.5);
-          glSp.position.set(pos.x - 10, pos.y - 6);
-          glSp.alpha = 0.42;
-          glSp.zIndex = isoDepth(b.x, b.y, 22);
-
-          this.drawWorkshopFleck(pos.x - 10, pos.y - 12, 0xffc854, b.index);
-        } else if (
-          b.kind === BuildingType.SmallResidence ||
-          b.kind === BuildingType.MediumResidence ||
-          b.kind === BuildingType.LargeResidence
-        ) {
-          // Gentle cozy cottage chimney smoke wisps
-          const smokeF = Math.floor(this.elapsed * 2.2 + b.index) & 3;
-          const smSp = this.worldPool.acquire(this.sprites.get(`anim_smoke_${smokeF}`));
-          smSp.anchor.set(0.5, 0.8);
-          smSp.position.set(pos.x - 7, pos.y - 46);
-          smSp.scale.set(0.65);
-          smSp.alpha = 0.55;
-          smSp.zIndex = isoDepth(b.x, b.y, 25);
-        }
+      if (!animState.isConstructing) {
+        this.renderBuildingProductionFx(b, pos, loop, animState, isSelected);
 
         // Waving player-colored faction banner on Castle, GuardTower, Fortress, Barracks
         if (
@@ -527,7 +532,7 @@ export class IsoWorldRenderer {
           b.kind === BuildingType.Fortress ||
           b.kind === BuildingType.Barracks
         ) {
-          const bnF = Math.floor(this.elapsed * 4.5 + b.index) % 3;
+          const bnF = Math.floor(this.simElapsed * 3.8 + b.index) % 3;
           const bnSp = this.worldPool.acquire(this.sprites.get(`anim_banner_${bnF}`));
           bnSp.anchor.set(0.25, 0.9);
           const heightOff =
@@ -537,9 +542,11 @@ export class IsoWorldRenderer {
           bnSp.zIndex = isoDepth(b.x, b.y, 26);
         }
 
-        // Dense 4-stage swaying golden wheat plots around Farms
+        // Dense 4-stage swaying golden wheat plots synced smoothly around Farms
         if (b.kind === BuildingType.Farm) {
-          const stage = Math.min(3, Math.floor((this.elapsed * 0.25 + b.index) % 4));
+          const stage = animState.isProducing
+            ? Math.min(3, Math.floor(animState.productionProgress * 4))
+            : Math.min(3, Math.floor((this.simElapsed * 0.16 + b.index) % 4));
           const plotOffsets = [[-2, 0], [-2, 1], [-1, 2], [2, 1]];
           for (const [dx, dy] of plotOffsets) {
             const fx = b.x + dx;
@@ -551,10 +558,15 @@ export class IsoWorldRenderer {
             wSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
             wSp.position.set(fPos.x, fPos.y);
           }
+          if (animState.isProducing) {
+            this.drawWorkshopFleck(pos.x + 12, pos.y + 4, 0xf6d868, b.index + 3);
+          }
         }
       } else {
-        // Construction sparks & progress bar
-        this.drawWorkshopFleck(pos.x, pos.y - 14, 0xf7d26c, b.index);
+        // Active builder hammer sparks + progress bar on construction site
+        if (animState.isProducing) {
+          this.drawWorkshopFleck(pos.x, pos.y - 14, 0xf7d26c, b.index);
+        }
         const bw = 36;
         const bx = pos.x - bw / 2;
         const by = pos.y - 62;
@@ -663,8 +675,12 @@ export class IsoWorldRenderer {
     }
 
     // ── 7. Expressive 4-Direction Settlers, Soldiers & Carried Wares ─
+    const tickAlpha = loop.getTickAlpha();
+    const simTick = loop.state.ticks;
     const seenUnits = new Set<number>();
-    for (const u of loop.unitManager.getAliveUnits()) {
+    for (const u of loop.unitManager.units) {
+      const isDying = !u.isAlive() && u.dyingTimer !== null && u.dyingTimer > 0;
+      if (!u.isAlive() && !isDying) continue;
       if (u.isGarrisoned() || u.isInsideBuilding) continue;
       if (u.x < bounds.minX - 1 || u.x > bounds.maxX + 1 || u.y < bounds.minY - 1 || u.y > bounds.maxY + 1) continue;
       const ut = map.get(Math.round(u.x), Math.round(u.y));
@@ -672,34 +688,66 @@ export class IsoWorldRenderer {
       if (!visible && !loop.diplomacy.areAllies(localPlayerId, u.ownerId)) continue;
 
       seenUnits.add(u.id);
-      let sm = this.unitSmoothPos.get(u.id);
-      if (!sm) {
-        sm = { x: u.x, y: u.y, facingFlip: false, backFacing: false };
-        this.unitSmoothPos.set(u.id, sm);
-      } else {
-        const dx = u.x - sm.x;
-        const dy = u.y - sm.y;
-        if (Math.hypot(dx, dy) > 0.012) {
-          const facing = velocityToIsoFacing(dx, dy);
-          sm.facingFlip = facing === 'sw' || facing === 'nw';
-          sm.backFacing = facing === 'ne' || facing === 'nw';
-        }
-        const lerp = Math.min(1, dt * 11);
-        sm.x += dx * lerp;
-        sm.y += dy * lerp;
+      let track = this.unitMotionTracks.get(u.id);
+      if (!track) {
+        track = createUnitMotionTrack(u.x, u.y, simTick);
+        this.unitMotionTracks.set(u.id, track);
       }
 
-      const elev = map.getHeightAt(sm.x, sm.y) / 0.6;
-      const pos = tileToIso(sm.x, sm.y, elev);
+      // Resolve work or combat target coordinates for purposeful facing orientation
+      let aimX: number | null = u.workTargetX ?? null;
+      let aimY: number | null = u.workTargetY ?? null;
+      if (u.attackTargetId !== null) {
+        const enemy = loop.unitManager.getUnit(u.attackTargetId);
+        if (enemy) {
+          aimX = enemy.x;
+          aimY = enemy.y;
+        }
+      } else if (aimX === null && u.assignedBuilding !== null && u.state === UnitState.Working) {
+        const ab = loop.economy.getBuilding(u.assignedBuilding);
+        if (ab) {
+          aimX = ab.x;
+          aimY = ab.y;
+        }
+      }
+
+      const pose = stepUnitMotionTrack(
+        track,
+        u.x,
+        u.y,
+        u.state,
+        simTick,
+        tickAlpha,
+        this.simElapsed,
+        u.id,
+        aimX,
+        aimY,
+      );
+
+      const elev = map.getHeightAt(pose.renderX, pose.renderY) / 0.6;
+      const pos = tileToIso(pose.renderX, pose.renderY, elev);
       const pCol = getPlayerColor(u.ownerId || 1).num;
 
+      // Spawn subtle ground footstep dust motes on stride crossings over land
+      if (!paused && !isDying && pose.steppedNow && ut && !isWater(ut.terrain) && this.footDust.length < 96) {
+        this.footDust.push({
+          x: pos.x + (pose.facingFlip ? 3 : -3),
+          y: pos.y + 1,
+          age: 0,
+          maxAge: 0.55,
+          color: ut.terrain === Terrain.Mountain || ut.terrain === Terrain.Desert ? 0xd9cbb8 : 0xc6bd9c,
+        });
+      }
+
       // Crisp player-colored ground ring (subtle on civilians so meadow stays natural)
-      if (overlay.selectedUnitIds.has(u.id)) {
-        this.overlayGfx.ellipse(pos.x, pos.y + 1, 15, 7.5).stroke({ color: 0xffe066, width: 2.4 });
-      } else if (u.canFight() || (u.ownerId && u.ownerId !== localPlayerId)) {
-        this.overlayGfx.ellipse(pos.x, pos.y + 1, 10, 5).stroke({ color: pCol, width: 1.2, alpha: 0.45 });
-      } else {
-        this.overlayGfx.ellipse(pos.x, pos.y + 1, 9.5, 4.8).stroke({ color: pCol, width: 1.0, alpha: 0.25 });
+      if (!isDying) {
+        if (overlay.selectedUnitIds.has(u.id)) {
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 15, 7.5).stroke({ color: 0xffe066, width: 2.4 });
+        } else if (u.canFight() || (u.ownerId && u.ownerId !== localPlayerId)) {
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 10, 5).stroke({ color: pCol, width: 1.2, alpha: 0.45 });
+        } else {
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 9.5, 4.8).stroke({ color: pCol, width: 1.0, alpha: 0.25 });
+        }
       }
 
       const uTex = this.sprites.unitTexture(
@@ -707,44 +755,78 @@ export class IsoWorldRenderer {
         u.state,
         Boolean(u.carrying),
         u.workTool,
-        sm.backFacing,
-        animStep + u.id,
+        pose.backFacing,
+        pose.walkFrame,
+        pose.idleFrame,
+        pose.workFrame,
       );
       const uSp = this.worldPool.acquire(uTex);
       uSp.anchor.set(0.5, 0.88);
-      uSp.position.set(pos.x, pos.y);
-      if (sm.facingFlip) uSp.scale.x = -1;
-      uSp.zIndex = isoDepth(sm.x, sm.y, 19);
+      uSp.position.set(pos.x, pos.y + pose.bobY);
+      uSp.scale.set((pose.facingFlip ? -1 : 1) * pose.scaleX, pose.scaleY);
+      if (isDying && u.dyingTimer !== null) {
+        const dp = 1 - Math.max(0, Math.min(1, u.dyingTimer));
+        uSp.alpha = Math.max(0, 1 - dp);
+        uSp.rotation = (pose.facingFlip ? -1 : 1) * dp * 1.15;
+        uSp.position.y += dp * 6;
+      }
+      uSp.zIndex = isoDepth(pose.renderX, pose.renderY, 19);
 
-      // Active worker wood-chip / stone-dust sparks
-      if (u.state === UnitState.Working && (u.workTool === 'axe' || u.workTool === 'pickaxe')) {
-        this.drawWorkshopFleck(
-          pos.x + (sm.facingFlip ? -8 : 8),
-          pos.y - 12,
-          u.workTool === 'axe' ? 0xdca862 : 0xd8dce4,
-          u.id,
-        );
+      // Action tool / weapon strike arcs + tactile impact sparks on apex frame
+      if (!isDying && pose.isStrikeApex) {
+        if (u.state === UnitState.Fighting) {
+          const isArcher = u.kind === UnitKind.Bowman;
+          this.drawToolGlintArc(
+            pos.x + (pose.facingFlip ? -10 : 10),
+            pos.y - 18,
+            pose.facingFlip,
+            isArcher ? 0xffe898 : 0xeef6ff,
+            pose.workFrame,
+          );
+        } else if (u.state === UnitState.Working) {
+          const arcColor =
+            u.workTool === 'axe'
+              ? 0xf5e2b8
+              : u.workTool === 'pickaxe'
+                ? 0xdce6f2
+                : u.workTool === 'scythe'
+                  ? 0xfff0a0
+                  : 0xf4c44e;
+          this.drawToolGlintArc(pos.x + (pose.facingFlip ? -9 : 9), pos.y - 15, pose.facingFlip, arcColor, pose.workFrame);
+          const sparkColor =
+            u.workTool === 'axe'
+              ? 0xdca862
+              : u.workTool === 'pickaxe'
+                ? 0xd8dce4
+                : u.workTool === 'scythe'
+                  ? 0xf4d862
+                  : 0xf7d26c;
+          this.drawWorkshopFleck(pos.x + (pose.facingFlip ? -10 : 10), pos.y - 11, sparkColor, u.id);
+        }
       }
 
-      // Visible carried ware held in front of carrier!
-      if (u.carrying) {
+      // Visible carried ware held in front of carrier with stride sway
+      if (!isDying && u.carrying) {
         const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(u.carrying.resource)));
         wareSp.anchor.set(0.5, 0.5);
-        wareSp.position.set(pos.x + (sm.facingFlip ? -8 : 8), pos.y - 20);
-        wareSp.zIndex = isoDepth(sm.x, sm.y, sm.backFacing ? 18 : 20);
+        wareSp.position.set(
+          pos.x + (pose.facingFlip ? -8 : 8) + pose.wareOffsetX,
+          pos.y - 20 + pose.wareOffsetY,
+        );
+        wareSp.zIndex = isoDepth(pose.renderX, pose.renderY, pose.backFacing ? 18 : 20);
       }
 
       // Player-colored HP bar above injured or selected fighting units
-      if (u.canFight() && (u.hp < u.getMaxHp() || overlay.selectedUnitIds.has(u.id))) {
+      if (!isDying && u.canFight() && (u.hp < u.getMaxHp() || overlay.selectedUnitIds.has(u.id))) {
         const barW = 20;
         const hpRatio = Math.max(0, u.hp / Math.max(1, u.getMaxHp()));
         this.fxGfx.rect(pos.x - barW / 2, pos.y - 44, barW, 3).fill({ color: 0x11161c, alpha: 0.85 });
         this.fxGfx.rect(pos.x - barW / 2, pos.y - 44, barW * hpRatio, 3).fill({ color: pCol });
       }
     }
-    if (this.unitSmoothPos.size > loop.unitManager.units.length + 32) {
-      for (const id of this.unitSmoothPos.keys()) {
-        if (!seenUnits.has(id)) this.unitSmoothPos.delete(id);
+    if (this.unitMotionTracks.size > loop.unitManager.units.length + 32) {
+      for (const id of this.unitMotionTracks.keys()) {
+        if (!seenUnits.has(id)) this.unitMotionTracks.delete(id);
       }
     }
 
@@ -878,8 +960,309 @@ export class IsoWorldRenderer {
     return 0;
   }
 
+  private renderBuildingProductionFx(
+    b: GameLoop['economy']['buildings'][number],
+    pos: { x: number; y: number },
+    loop: GameLoop,
+    animState: BuildingAnimState,
+    isSelected: boolean,
+  ): void {
+    const t = this.simElapsed;
+
+    // Universal Settlers IV warm lantern window glow when worker is inside (or warm evening cottages)
+    const isNightish = loop.state.dayPhase > 0.56 || loop.state.dayPhase < 0.14;
+    if (animState.windowLit || (animState.mechanismKind === 'residence' && isNightish)) {
+      const wSp = this.worldPool.acquire(this.sprites.get('anim_window_glow'));
+      wSp.anchor.set(0.5, 0.5);
+      wSp.position.set(pos.x - 10, pos.y - 26);
+      wSp.scale.set(0.65);
+      wSp.alpha = animState.windowLit ? 0.30 : 0.20;
+      wSp.zIndex = isoDepth(b.x, b.y, 23);
+    }
+
+    // Subtle warm doorway threshold spill when worker enters/exits with goods
+    if (animState.doorOpen) {
+      const dSp = this.worldPool.acquire(this.sprites.get('anim_door_glow'));
+      dSp.anchor.set(0.5, 0.5);
+      dSp.position.set(pos.x - 14, pos.y - 7);
+      dSp.scale.set(0.60);
+      dSp.alpha = 0.24;
+      dSp.zIndex = isoDepth(b.x, b.y, 23);
+    }
+
+    if (animState.isProducing) {
+      switch (animState.mechanismKind) {
+        case 'mill': {
+          const sweepF = Math.floor(t * 7.2 + b.index) & 3;
+          const mSp = this.worldPool.acquire(this.sprites.get(`anim_mill_sweep_${sweepF}`));
+          mSp.anchor.set(0.5, 0.5);
+          mSp.position.set(pos.x - 19, pos.y - 48);
+          mSp.scale.set(0.75);
+          mSp.rotation = t * 1.45;
+          mSp.alpha = 0.42;
+          mSp.zIndex = isoDepth(b.x, b.y, 26);
+
+          // Bobbing grain hoist & soft ivory flour dust
+          const bob = Math.sin(t * 4.2 + b.index) * 2.5;
+          this.fxGfx.circle(pos.x + 26, pos.y - 46 + bob, 2.0).fill({ color: 0xf4e8c4, alpha: 0.78 });
+          this.drawWorkshopFleck(pos.x - 10, pos.y - 10, 0xfaf2dc, b.index);
+          break;
+        }
+        case 'sawmill': {
+          const sawF = Math.floor(t * 9.0 + b.index) % 3;
+          const sSp = this.worldPool.acquire(this.sprites.get(`anim_saw_glint_${sawF}`));
+          sSp.anchor.set(0.5, 0.5);
+          sSp.position.set(pos.x + 28, pos.y - 19);
+          sSp.scale.set(0.82);
+          sSp.rotation = t * 6.0;
+          sSp.alpha = 0.72;
+          sSp.zIndex = isoDepth(b.x, b.y, 24);
+          this.drawWorkshopFleck(pos.x + 26, pos.y - 12, 0xdca862, b.index);
+          this.drawBillowingSmoke(b.x, b.y, pos.x - 19, pos.y - 76, 0.52, 0.42, b.index);
+          break;
+        }
+        case 'waterworks': {
+          // Cascading aqueduct spout water droplets down into trough + basin ripples & well bucket bob
+          const dropPhase = (t * 2.8 + b.index * 0.3) % 1;
+          for (let d = 0; d < 3; d++) {
+            const p = (dropPhase + d * 0.33) % 1;
+            const wx = pos.x + 35 + Math.sin(p * Math.PI) * 1.2;
+            const wy = pos.y - 24 + p * 10;
+            this.fxGfx.circle(wx, wy, 1.9 - p * 0.4).fill({ color: 0xb6eeff, alpha: 0.88 - p * 0.35 });
+          }
+          const ripR = 3.5 + ((t * 1.9) % 1) * 6;
+          this.fxGfx.ellipse(pos.x + 35, pos.y - 14, ripR, ripR * 0.48).stroke({
+            color: 0xdaf6ff,
+            width: 1.4,
+            alpha: 0.7 * (1 - ((t * 1.9) % 1)),
+          });
+          // Well rope & bucket gentle splash bobbing at well arch
+          const wellBob = Math.sin(t * 2.4 + b.index) * 2.0;
+          this.fxGfx.circle(pos.x - 17, pos.y - 20 + wellBob, 1.8).fill({ color: 0xc2eeff, alpha: 0.65 });
+
+          const stF = Math.floor(t * 3.0 + b.index) % 3;
+          const stSp = this.worldPool.acquire(this.sprites.get(`anim_steam_${stF}`));
+          stSp.anchor.set(0.5, 0.8);
+          stSp.position.set(pos.x + 35, pos.y - 16);
+          stSp.scale.set(0.42);
+          stSp.alpha = 0.32;
+          stSp.zIndex = isoDepth(b.x, b.y, 24);
+          break;
+        }
+        case 'forge': {
+          const glowF = Math.floor(t * 7.5 + b.index) % 3;
+          const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
+          glSp.anchor.set(0.5, 0.5);
+          glSp.position.set(pos.x + 13, pos.y - 22);
+          glSp.scale.set(0.85);
+          glSp.alpha = 0.52;
+          glSp.zIndex = isoDepth(b.x, b.y, 23);
+
+          // Rhythmic anvil strike spark shower (~1.1s rhythm)
+          if (((t + b.index * 0.4) % 1.15) < 0.55) {
+            this.drawWorkshopFleck(pos.x + 10, pos.y - 3, 0xffd058, b.index + Math.floor(t * 3));
+          }
+          const stF = Math.floor(t * 3.4 + b.index) % 3;
+          const stSp = this.worldPool.acquire(this.sprites.get(`anim_steam_${stF}`));
+          stSp.anchor.set(0.5, 0.8);
+          stSp.position.set(pos.x + 19, pos.y - 8);
+          stSp.scale.set(0.48);
+          stSp.alpha = 0.44;
+          stSp.zIndex = isoDepth(b.x, b.y, 24);
+
+          this.drawBillowingSmoke(b.x, b.y, pos.x + 12, pos.y - 73, 0.68, 0.56, b.index);
+          break;
+        }
+        case 'smelter': {
+          const bellows = 0.78 + Math.sin(t * 3.4 + b.index) * 0.25;
+          const glowF = Math.floor(t * 6.8 + b.index) % 3;
+          const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
+          glSp.anchor.set(0.5, 0.5);
+          glSp.position.set(pos.x - 8, pos.y - 12);
+          glSp.scale.set(bellows);
+          glSp.alpha = 0.58;
+          glSp.zIndex = isoDepth(b.x, b.y, 23);
+          this.drawWorkshopFleck(pos.x - 8, pos.y - 14, 0xffaa38, b.index);
+          this.drawBillowingSmoke(b.x, b.y, pos.x + 12, pos.y - 72, 0.85, 0.62, b.index);
+          break;
+        }
+        case 'bakery': {
+          const glowF = Math.floor(t * 5.2 + b.index) % 3;
+          const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
+          glSp.anchor.set(0.5, 0.5);
+          glSp.position.set(pos.x - 10, pos.y - 10);
+          glSp.scale.set(0.8);
+          glSp.alpha = 0.44;
+          glSp.zIndex = isoDepth(b.x, b.y, 23);
+
+          const stF = Math.floor(t * 2.8 + b.index) % 3;
+          const stSp = this.worldPool.acquire(this.sprites.get(`anim_steam_${stF}`));
+          stSp.anchor.set(0.5, 0.8);
+          stSp.position.set(pos.x + 8, pos.y - 24);
+          stSp.scale.set(0.6);
+          stSp.alpha = 0.48;
+          stSp.zIndex = isoDepth(b.x, b.y, 24);
+          this.drawBillowingSmoke(b.x, b.y, pos.x + 10, pos.y - 74, 0.72, 0.52, b.index);
+          break;
+        }
+        case 'mine': {
+          const glowF = Math.floor(t * 4.5 + b.index) % 3;
+          const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
+          glSp.anchor.set(0.5, 0.5);
+          glSp.position.set(pos.x + 4, pos.y - 27);
+          glSp.scale.set(0.52);
+          glSp.alpha = 0.52;
+          glSp.zIndex = isoDepth(b.x, b.y, 24);
+
+          // Glinting ore cart shimmer + rhythmic mine dust flecks along track
+          const railP = (t * 0.55 + b.index * 0.2) % 1;
+          this.fxGfx.circle(pos.x - 15 - railP * 14, pos.y - 4 + railP * 7, 2.0).fill({
+            color: 0xffe484,
+            alpha: 0.75 * Math.sin(railP * Math.PI),
+          });
+          this.drawWorkshopFleck(pos.x - 10, pos.y - 6, 0xc8ccd4, b.index);
+          break;
+        }
+        case 'fisherman': {
+          // Animated ripples on adjacent water shoreline while casting net/line
+          for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]]) {
+            const wt = loop.map.get(b.x + dx, b.y + dy);
+            if (wt && isWater(wt.terrain)) {
+              const wPos = tileToIso(b.x + dx, b.y + dy, 0);
+              const rp = (t * 1.4 + b.index) % 1;
+              this.fxGfx.ellipse(wPos.x, wPos.y, 4 + rp * 12, 2 + rp * 6).stroke({
+                color: 0xd4f4ff,
+                width: 1.4,
+                alpha: (1 - rp) * 0.65,
+              });
+              break;
+            }
+          }
+          break;
+        }
+        case 'butcher': {
+          this.drawBillowingSmoke(b.x, b.y, pos.x + 8, pos.y - 62, 0.62, 0.45, b.index);
+          break;
+        }
+        case 'residence': {
+          this.drawBillowingSmoke(b.x, b.y, pos.x - 7, pos.y - 46, 0.55, 0.42, b.index, 2);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
+    // Subtle live crafting progress gauge when an active workshop is selected
+    if (isSelected && animState.isProducing && animState.productionProgress > 0.02 && animState.mechanismKind !== 'residence') {
+      const bw = 34;
+      const bx = pos.x - bw / 2;
+      const by = pos.y - 54;
+      this.fxGfx.roundRect(bx, by, bw, 4, 2).fill({ color: 0x151a20, alpha: 0.85 });
+      this.fxGfx.roundRect(bx + 1, by + 1, Math.max(2, (bw - 2) * animState.productionProgress), 2, 1).fill({ color: 0x6ce5ff });
+    }
+  }
+
+  private drawBillowingSmoke(
+    bx: number,
+    by: number,
+    cx: number,
+    cy: number,
+    baseScale: number,
+    maxAlpha: number,
+    seed: number,
+    puffs = 3,
+  ): void {
+    const t = this.simElapsed;
+    for (let i = 0; i < puffs; i++) {
+      const p = (t * 0.52 + i / puffs + seed * 0.17) % 1;
+      const smokeF = Math.min(3, Math.floor(p * 4));
+      const smSp = this.worldPool.acquire(this.sprites.get(`anim_smoke_${smokeF}`));
+      smSp.anchor.set(0.5, 0.8);
+      smSp.position.set(cx + p * 8 + Math.sin(t * 1.8 + i) * 2.2, cy - p * 22);
+      smSp.scale.set(baseScale * (0.72 + p * 0.65));
+      smSp.alpha = maxAlpha * Math.sin(p * Math.PI);
+      smSp.zIndex = isoDepth(bx, by, 25 + i * 0.1);
+    }
+  }
+
+  private drawToolGlintArc(x: number, y: number, flip: boolean, color: number, frameIdx: number): void {
+    const sweep = frameIdx === 1 ? 0.9 : 1.0;
+    const dir = flip ? -1 : 1;
+    this.fxGfx
+      .moveTo(x - dir * 6, y - 9 * sweep)
+      .quadraticCurveTo(x + dir * 7, y - 2, x + dir * 2, y + 8)
+      .stroke({ color, width: 2.0, alpha: 0.78 });
+  }
+
   private renderEffects(loop: GameLoop, overlay: RenderOverlayState): void {
     const map = loop.map;
+
+    // Ground footstep dust motes
+    for (const mote of this.footDust) {
+      const p = Math.min(1, mote.age / mote.maxAge);
+      this.fxGfx.circle(mote.x, mote.y - p * 4.5, 1.3 + p * 1.4).fill({
+        color: mote.color,
+        alpha: 0.42 * (1 - p),
+      });
+    }
+
+    // Falling timber trees felled by woodcutters
+    for (const ft of overlay.fallingTrees ?? []) {
+      const elev = map.get(Math.round(ft.x), Math.round(ft.y))?.elevation ?? 0;
+      const pos = tileToIso(ft.x, ft.y, elev);
+      const { angleRad, alpha, impactProgress } = computeFallingTreePose(ft.age, ft.duration);
+      const sp = this.worldPool.acquire(this.sprites.get('oak_0'));
+      sp.anchor.set(0.5, 0.87);
+      sp.position.set(pos.x, pos.y);
+      sp.rotation = ft.dir * angleRad;
+      sp.alpha = alpha;
+      sp.zIndex = isoDepth(ft.x, ft.y, 24);
+      if (impactProgress > 0) {
+        const dustR = 6 + impactProgress * 20;
+        this.fxGfx.ellipse(pos.x + ft.dir * 26, pos.y + 4, dustR, dustR * 0.45).fill({
+          color: 0xd4c8a2,
+          alpha: 0.45 * (1 - impactProgress),
+        });
+      }
+    }
+
+    // Elastic sprouting saplings planted by foresters
+    for (const sap of overlay.plantedSaplings ?? []) {
+      const elev = map.get(Math.round(sap.x), Math.round(sap.y))?.elevation ?? 0;
+      const pos = tileToIso(sap.x, sap.y, elev);
+      const sc = computeSproutSaplingScale(sap.age, sap.duration);
+      const sp = this.worldPool.acquire(this.sprites.get('sapling'));
+      sp.anchor.set(0.5, 0.8);
+      sp.position.set(pos.x, pos.y);
+      sp.scale.set(sc);
+      sp.zIndex = isoDepth(sap.x, sap.y, 18);
+      const p = Math.min(1, sap.age / Math.max(0.01, sap.duration));
+      this.fxGfx.circle(pos.x, pos.y - 12 - p * 10, 2.2).fill({ color: 0x8ef588, alpha: (1 - p) * 0.85 });
+    }
+
+    // Wood/stone/grain/produce particle bursts
+    for (const wb of overlay.workBursts ?? []) {
+      const p = Math.min(1, wb.age / Math.max(0.01, wb.duration));
+      const elev = map.get(Math.round(wb.x), Math.round(wb.y))?.elevation ?? 0;
+      const pos = tileToIso(wb.x, wb.y, elev);
+      const col =
+        wb.kind === 'produce'
+          ? 0xffea75
+          : wb.kind === 'stone'
+            ? 0xd8dce4
+            : wb.kind === 'grain'
+              ? 0xf4d862
+              : 0xdca862;
+      const count = wb.kind === 'produce' ? 6 : 4;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + wb.x;
+        const spread = wb.kind === 'produce' ? 14 : 11;
+        const bx = pos.x + Math.cos(ang) * spread * p;
+        const by = pos.y - 16 - (wb.kind === 'produce' ? p * 22 : Math.sin(p * Math.PI) * 11) + Math.sin(ang) * 4 * p;
+        this.fxGfx.circle(bx, by, 2.2 - p * 0.8).fill({ color: col, alpha: 1 - p });
+      }
+    }
 
     for (const fx of overlay.groundMarkers) {
       const t = Math.min(1, fx.age / 0.7);

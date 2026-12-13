@@ -103,12 +103,19 @@ export class GameLoop {
   /** Per-tick callbacks for external subscribers (e.g. UI panels, debug tools). */
   private tickSubscribers: Array<(gameLoop: GameLoop) => void> = [];
 
+  static readonly BASE_TICK_INTERVAL: number = 1.0 / 5; // 5 Hz normal pace (half of legacy 10 Hz)
+
   private tickAccumulator: number = 0;
-  private readonly TICK_INTERVAL: number = 1.0 / 10;
+  private readonly TICK_INTERVAL: number = GameLoop.BASE_TICK_INTERVAL;
 
   /** Register a callback that fires once per simulation tick. */
   onTick(fn: (gameLoop: GameLoop) => void): void {
     this.tickSubscribers.push(fn);
+  }
+
+  /** Normalized [0..1) interpolation progress between the previous and next simulation tick. */
+  getTickAlpha(): number {
+    return Math.max(0, Math.min(1, this.tickAccumulator / this.TICK_INTERVAL));
   }
 
   constructor(map: GameMap) {

@@ -172,29 +172,33 @@ export class IsoSpriteBank {
     }
   }
 
-  /** Choose 4-direction animated settler/soldier texture based on role, state, facing & frame. */
+  /** Choose 4-direction animated settler/soldier texture based on role, state, facing & frame phases. */
   unitTexture(
     kind: UnitKind,
     state: UnitState,
     carrying: boolean,
     workTool: string | null | undefined,
     isBackFacing: boolean,
-    animStep: number,
+    walkFrame: number,
+    idleFrame = 0,
+    workFrame = 0,
   ): Texture {
-    const wf = animStep & 3;
-    const af = animStep & 1;
+    const wf = ((walkFrame % 6) + 6) % 6;
+    const af = ((idleFrame % 2) + 2) % 2;
+    const kf = ((workFrame % 4) + 4) % 4;
     const dir = isBackFacing ? 'back' : 'front';
 
     if (kind === UnitKind.Swordsman || kind === UnitKind.SquadLeader) {
-      if (state === UnitState.Fighting) return this.get(`swordsman_work_${af}`);
-      return this.get(`swordsman_${dir}_${state === UnitState.Moving ? wf : 1}`);
+      if (state === UnitState.Fighting) return this.get(`swordsman_work_${kf}`);
+      return this.get(state === UnitState.Moving ? `swordsman_${dir}_${wf}` : `swordsman_idle_${dir}_${af}`);
     }
     if (kind === UnitKind.Bowman) {
-      if (state === UnitState.Fighting) return this.get(`archer_work_${af}`);
-      return this.get(`archer_${dir}_${state === UnitState.Moving ? wf : 1}`);
+      if (state === UnitState.Fighting) return this.get(`archer_work_${kf}`);
+      return this.get(state === UnitState.Moving ? `archer_${dir}_${wf}` : `archer_idle_${dir}_${af}`);
     }
     if (kind === UnitKind.Geologist) {
-      return this.get(isBackFacing ? `geologist_back_${af}` : `geologist_work_${af}`);
+      if (state === UnitState.Working) return this.get(`geologist_work_${kf}`);
+      return this.get(state === UnitState.Moving ? `geologist_${dir}_${wf}` : `geologist_idle_${dir}_${af}`);
     }
     if (kind === UnitKind.Worker) {
       const role =
@@ -205,11 +209,12 @@ export class IsoSpriteBank {
             : workTool === 'scythe'
               ? 'farmer'
               : 'builder';
-      return this.get(isBackFacing && state === UnitState.Moving ? `${role}_back_${af}` : `${role}_work_${af}`);
+      if (state === UnitState.Working) return this.get(`${role}_work_${kf}`);
+      return this.get(state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`);
     }
     if (carrying) {
-      return this.get(`settler_carry_${dir}_${state === UnitState.Moving ? wf : 1}`);
+      return this.get(state === UnitState.Moving ? `settler_carry_${dir}_${wf}` : `settler_carry_idle_${dir}_${af}`);
     }
-    return this.get(`settler_${dir}_${state === UnitState.Moving ? wf : 1}`);
+    return this.get(state === UnitState.Moving ? `settler_${dir}_${wf}` : `settler_idle_${dir}_${af}`);
   }
 }

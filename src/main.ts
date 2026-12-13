@@ -191,9 +191,10 @@ store.commands = {
   },
   cycleGameSpeed: () => {
     if (!session) return;
-    const speeds = [1, 2, 0.5];
+    const speeds = [1, 2, 4];
     const cur = session.loop.state.gameSpeed;
-    const next = speeds[(speeds.indexOf(cur) + 1) % speeds.length];
+    const idx = speeds.indexOf(cur);
+    const next = speeds[(idx === -1 ? 0 : idx + 1) % speeds.length];
     session.loop.state.isPaused = false;
     session.loop.setGameSpeed(next);
     session.syncStore();

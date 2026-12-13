@@ -40,8 +40,11 @@ import { IsoInputController } from '../iso/IsoInputController';
 import {
   ActiveMapPing,
   ArrowFx,
+  FallingTreeFx,
   GroundMarkerFx,
   IsoWorldRenderer,
+  PlantedSaplingFx,
+  WorkBurstFx,
 } from '../iso/IsoWorldRenderer';
 import { GameStore, SelectedBuildingSnapshot, SelectedUnitsSnapshot } from './GameStore';
 
@@ -80,6 +83,10 @@ export class IsoGameSession {
   private pings: ActiveMapPing[] = [];
   private groundMarkers: GroundMarkerFx[] = [];
   private arrows: ArrowFx[] = [];
+  private fallingTrees: FallingTreeFx[] = [];
+  private plantedSaplings: PlantedSaplingFx[] = [];
+  private workBursts: WorkBurstFx[] = [];
+  private prevBuildingProdCounter = new Map<number, number>();
 
   // Optional 2–4P couch lockstep context
   private mp: ActiveMpContext | null = null;
@@ -190,7 +197,8 @@ export class IsoGameSession {
     const camRadius = Math.max(12, 26 / Math.max(0.5, this.camera.zoom));
 
     if (!this.loop.state.isPaused) {
-      this.wildlife.update(dt);
+      const speedScale = Math.max(0.5, this.loop.state.gameSpeed);
+      this.wildlife.update(dt * 0.6 * speedScale);
       this.sound.updateAmbience(dt);
 
       this.ecologyTimer += dt;
@@ -203,13 +211,44 @@ export class IsoGameSession {
       for (const wev of this.loop.workerAI.drainVisualEvents()) {
         if (wev.type === 'tree_fall') {
           this.sound.playSpatial('tree_fall', wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.72);
+          this.fallingTrees.push({
+            x: wev.x,
+            y: wev.y,
+            age: 0,
+            duration: 1.4,
+            dir: (Math.round(wev.x + wev.y) & 1) === 0 ? 1 : -1,
+          });
         } else if (wev.type === 'tree_plant') {
           this.sound.playSpatial('sapling_plant', wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.48);
+          this.plantedSaplings.push({ x: wev.x, y: wev.y, age: 0, duration: 0.9 });
         } else if (wev.type === 'work_chips') {
           const foleyId: FoleySoundId =
             wev.kind === 'stone' ? 'pickaxe_clink' : wev.kind === 'grain' ? 'scythe_swish' : 'axe_chop';
           this.sound.playSpatial(foleyId, wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.58);
+          this.workBursts.push({
+            x: wev.x,
+            y: wev.y,
+            age: 0,
+            duration: 0.65,
+            kind: wev.kind ?? 'wood',
+          });
         }
+      }
+
+      // Emit celebratory workshop ware-drop burst whenever an active building completes a production cycle
+      for (const b of this.loop.economy.buildings) {
+        if (b.hp <= 0 || b.constructionProgress < 1.0) continue;
+        const prev = this.prevBuildingProdCounter.get(b.index) ?? 0;
+        if (prev > 1 && b.productionCounter < prev && b.productionCounter <= 1) {
+          this.workBursts.push({
+            x: b.x,
+            y: b.y + 0.55,
+            age: 0,
+            duration: 0.75,
+            kind: 'produce',
+          });
+        }
+        this.prevBuildingProdCounter.set(b.index, b.productionCounter);
       }
 
       this.worldFoleyTimer += dt;
@@ -256,18 +295,31 @@ export class IsoGameSession {
       }
     }
 
-    // Age FX arrays
+    // Age FX arrays smoothly with speed
+    const fxDt = this.loop.state.isPaused ? 0 : dt * Math.min(2.5, Math.max(0.5, this.loop.state.gameSpeed));
     this.pings = this.pings.filter((p) => {
       p.age += dt;
       return p.age < 5.0;
     });
     this.groundMarkers = this.groundMarkers.filter((g) => {
-      g.age += dt;
+      g.age += fxDt;
       return g.age < 0.7;
     });
     this.arrows = this.arrows.filter((a) => {
-      a.age += dt;
+      a.age += fxDt;
       return a.age < a.duration;
+    });
+    this.fallingTrees = this.fallingTrees.filter((t) => {
+      t.age += fxDt;
+      return t.age < t.duration;
+    });
+    this.plantedSaplings = this.plantedSaplings.filter((s) => {
+      s.age += fxDt;
+      return s.age < s.duration;
+    });
+    this.workBursts = this.workBursts.filter((w) => {
+      w.age += fxDt;
+      return w.age < w.duration;
     });
 
     this.renderer.render(dt, this.loop, this.wildlife, this.camera, {
@@ -282,6 +334,9 @@ export class IsoGameSession {
       pings: this.pings,
       groundMarkers: this.groundMarkers,
       arrows: this.arrows,
+      fallingTrees: this.fallingTrees,
+      plantedSaplings: this.plantedSaplings,
+      workBursts: this.workBursts,
     });
 
     this.uiSyncTimer += dt;
