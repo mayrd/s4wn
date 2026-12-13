@@ -194,13 +194,17 @@ export class LogisticsManager {
    *           priority with round-robin fairness so active workshops are never starved
    * - Tier 3: StorageYard demands (centralized 8-stack overflow sink once workshops are supplied)
    */
-  matchDemand(predicate?: (demand: ResourceDemand) => boolean): { demand: ResourceDemand; item: ResourceItem } | null {
+  matchDemand(
+    predicate?: (demand: ResourceDemand) => boolean,
+    itemFilter?: (item: ResourceItem, demand: ResourceDemand) => boolean,
+  ): { demand: ResourceDemand; item: ResourceItem } | null {
     const findItemFor = (demand: ResourceDemand): ResourceItem | null => {
       const minSq = demand.minItemDistSq ?? 0;
       let bestItem: ResourceItem | null = null;
       let bestDistSq = Infinity;
       for (const item of this.items) {
         if (item.type !== demand.type || item.isReserved) continue;
+        if (itemFilter && !itemFilter(item, demand)) continue;
         const dx = item.x - demand.x;
         const dy = item.y - demand.y;
         const distSq = dx * dx + dy * dy;

@@ -44,7 +44,7 @@ export interface NationVisuals {
 
 /** Nation-specific decorative props referenced by `visuals.decorations`. */
 export interface NationDecorations {
-  /** Border post model placed by Pioneers at territory boundaries. */
+  /** Border post model placed at territory boundaries. */
   borderPost?: {
     /** Path to the OBJ/GLB model, relative to the nation pack root. */
     model: string;

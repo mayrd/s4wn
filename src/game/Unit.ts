@@ -172,9 +172,7 @@ export class Unit {
   /** Index of the ConstructionSite this unit is working on. */
   constructionTargetSite: number | null = null;
 
-  /** True while a Pioneer is autonomously expanding neutral border tiles slowly & steadily. */
-  isExpandingBorder: boolean = false;
-  /** Tick accumulator for slow Pioneer border claiming (~45 ticks per tile). */
+  /** Tick accumulator for Geologist wander pacing. */
   expandTimer: number = 0;
   /** Tick accumulator for Geologist mountain ore surveying (~35 ticks per tap). */
   geologistSurveyTimer: number = 0;

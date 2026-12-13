@@ -49,8 +49,6 @@ describe('SettlerCensus & Construction Priority', () => {
     const worker = mk(UnitKind.Settler);
     worker.assignedBuilding = 1;
     // Specialists & Donkey Cart
-    mk(UnitKind.Pioneer);
-    mk(UnitKind.Pioneer);
     mk(UnitKind.Geologist);
     mk(UnitKind.Thief);
     mk(UnitKind.Gardener);
@@ -69,7 +67,6 @@ describe('SettlerCensus & Construction Priority', () => {
     expect(census.diggers).toBe(1);
     expect(census.builders).toBe(1);
     expect(census.workshopWorkers).toBe(1);
-    expect(census.pioneers).toBe(2);
     expect(census.geologists).toBe(1);
     expect(census.thieves).toBe(1);
     expect(census.gardeners).toBe(1);
@@ -78,34 +75,34 @@ describe('SettlerCensus & Construction Priority', () => {
     expect(census.bowmen).toBe(1);
     expect(census.squadLeaders).toBe(1);
     expect(census.warMachines).toBe(1);
-    expect(census.totalCivilian).toBe(12);
+    expect(census.totalCivilian).toBe(10);
     expect(census.totalMilitary).toBe(4);
-    expect(census.totalPopulation).toBe(16);
+    expect(census.totalPopulation).toBe(14);
   });
 
   it('converts an idle Specialist back into a Free Settler Carrier', () => {
     const um = new UnitManager();
-    const p1 = um.spawnUnit(UnitKind.Pioneer, 8, 8);
+    const p1 = um.spawnUnit(UnitKind.Gardener, 8, 8);
     p1.ownerId = 1;
     p1.state = UnitState.Moving;
 
-    const p2 = um.spawnUnit(UnitKind.Pioneer, 9, 8);
+    const p2 = um.spawnUnit(UnitKind.Gardener, 9, 8);
     p2.ownerId = 1;
     p2.state = UnitState.Idle;
 
     const before = computeSettlerCensus(um.getAliveUnits(), 1);
-    expect(before.pioneers).toBe(2);
+    expect(before.gardeners).toBe(2);
     expect(before.freeCarriers).toBe(0);
 
-    // Should prefer the idle Pioneer (p2)
-    const res = convertSpecialistToSettler(um.getAliveUnits(), UnitKind.Pioneer, 1);
+    // Should prefer the idle Gardener (p2)
+    const res = convertSpecialistToSettler(um.getAliveUnits(), UnitKind.Gardener, 1);
     expect(res.ok).toBe(true);
     expect(res.unitId).toBe(p2.id);
     expect(p2.kind).toBe(UnitKind.Settler);
     expect(p2.isIdle()).toBe(true);
 
     const after = computeSettlerCensus(um.getAliveUnits(), 1);
-    expect(after.pioneers).toBe(1);
+    expect(after.gardeners).toBe(1);
     expect(after.freeCarriers).toBe(1);
 
     // Fails cleanly when no Geologist exists

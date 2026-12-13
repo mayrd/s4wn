@@ -1,8 +1,8 @@
 /**
  * S4WN v2 — Pure Idle Specialist Finder (Babylon-free)
  *
- * Locates alive, non-garrisoned player specialists (Pioneer, Geologist, Thief, Gardener)
- * that are idle and not currently expanding borders, supporting deterministic wrap-around cycling.
+ * Locates alive, non-garrisoned player specialists (Geologist, Thief, Gardener)
+ * that are idle, supporting deterministic wrap-around cycling.
  */
 
 import { UnitKind, UnitState } from './types';
@@ -12,13 +12,11 @@ export interface SpecialistCandidate {
   readonly kind: UnitKind;
   readonly ownerId: number;
   readonly state: UnitState;
-  readonly isExpandingBorder?: boolean;
   isAlive(): boolean;
   isGarrisoned(): boolean;
 }
 
 export const SPECIALIST_KINDS: ReadonlySet<UnitKind> = new Set<UnitKind>([
-  UnitKind.Pioneer,
   UnitKind.Geologist,
   UnitKind.Thief,
   UnitKind.Gardener,
@@ -30,8 +28,7 @@ export function isIdleSpecialist(u: SpecialistCandidate, ownerId: number): boole
     SPECIALIST_KINDS.has(u.kind) &&
     u.isAlive() &&
     !u.isGarrisoned() &&
-    u.state === UnitState.Idle &&
-    !u.isExpandingBorder
+    u.state === UnitState.Idle
   );
 }
 

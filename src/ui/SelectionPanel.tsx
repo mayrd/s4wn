@@ -143,7 +143,6 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
         <div class="m-squad-chips">
           {u.swordsmen > 0 && <span>⚔️ {u.swordsmen}</span>}
           {u.archers > 0 && <span>🏹 {u.archers}</span>}
-          {u.pioneers > 0 && <span>🚩 {u.pioneers}</span>}
           {u.geologists > 0 && <span>⛏️ {u.geologists}</span>}
           {u.civilians > 0 && <span>👤 {u.civilians}</span>}
         </div>

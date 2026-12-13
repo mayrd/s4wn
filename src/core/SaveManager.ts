@@ -9,6 +9,7 @@ import { Map as GameMap } from '../game/Map';
 import { Economy } from '../game/Economy';
 import { UnitManager } from '../game/UnitManager';
 import { Unit } from '../game/Unit';
+import { UnitKind } from '../game/types';
 import { GameState } from '../game/GameLoop';
 import { SerializedGeologistState } from '../game/GeologistSystem';
 import { SerializedRoadState } from '../game/RoadNetwork';
@@ -96,7 +97,6 @@ export class SaveManager {
             dyingTimer: u.dyingTimer,
             garrisonBuildingIndex: u.garrisonBuildingIndex ?? null,
             carrying: u.carrying ? { ...u.carrying } : null,
-            isExpandingBorder: u.isExpandingBorder ?? false,
             patrolRoute: u.patrolRoute ? { ...u.patrolRoute } : null,
             attackMoveTarget: u.attackMoveTarget ? { ...u.attackMoveTarget } : null,
           })),
@@ -148,7 +148,9 @@ export class SaveManager {
     const raw = data.units as { nextUnitId?: number; units?: Array<Record<string, any>> } | undefined;
     um.nextUnitId = raw?.nextUnitId ?? 1;
     for (const u of raw?.units ?? []) {
-      const unit = new Unit(u.id, u.kind, u.x, u.y);
+      // Pioneers were removed in v3.2 — old saves load them as free Settlers.
+      const kind = u.kind === UnitKind.Pioneer ? UnitKind.Settler : u.kind;
+      const unit = new Unit(u.id, kind, u.x, u.y);
       unit.ownerId = u.ownerId ?? 1;
       unit.hp = typeof u.hp === 'number' ? u.hp : unit.getMaxHp();
       unit.state = u.state ?? unit.state;
@@ -160,7 +162,6 @@ export class SaveManager {
       unit.dyingTimer = u.dyingTimer ?? null;
       unit.garrisonBuildingIndex = u.garrisonBuildingIndex ?? null;
       unit.carrying = u.carrying ? { resource: u.carrying.resource, amount: u.carrying.amount } : null;
-      unit.isExpandingBorder = Boolean(u.isExpandingBorder);
       unit.patrolRoute = u.patrolRoute ? { ...u.patrolRoute } : null;
       unit.attackMoveTarget = u.attackMoveTarget ? { ...u.attackMoveTarget } : null;
       um.units.push(unit);

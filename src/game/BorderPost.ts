@@ -1,7 +1,7 @@
 /**
  * S4WN Babylon.js/TypeScript - Border Post
  *
- * Border posts are placed by Pioneer settlers at territorial boundaries.
+ * Border posts mark territorial boundaries around claimed anchors.
  * Each nation has a distinct color-coded post with a pennant flag.
  *
   * Model: assets/nations/{nation}/models/decorations/borderpost.obj
@@ -16,7 +16,7 @@ export interface BorderPostData {
   x: number;
   y: number;
   nationId: number;
-  placedBy?: number | null; // Pioneer unit ID that placed it
+  placedBy?: number | null; // Unit ID that placed it (legacy)
 }
 
 /** Legacy OBJ model filename stem for each nation (backward compat). */
@@ -116,7 +116,7 @@ export class BorderPostManager {
    * Place a border post at (x, y) for a nation.
    * Returns the new post or null if one already exists at that tile.
    */
-  placePost(x: number, y: number, nationId: number, pioneerUnitId: number | null = null): BorderPost | null {
+  placePost(x: number, y: number, nationId: number, placedByUnitId: number | null = null): BorderPost | null {
     // Don't place duplicates at the same tile
     const existing = this.posts.find(p => p.x === x && p.y === y);
     if (existing) return null;
@@ -126,7 +126,7 @@ export class BorderPostManager {
       x: Math.floor(x),
       y: Math.floor(y),
       nationId,
-      placedBy: pioneerUnitId,
+      placedBy: placedByUnitId,
     });
     this.posts.push(post);
     return post;

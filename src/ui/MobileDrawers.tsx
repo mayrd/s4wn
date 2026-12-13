@@ -21,14 +21,8 @@ export function SettlersDrawer({ state, store }: { state: GameStoreState; store:
         </button>
       </div>
       <div class="m-action-grid-2">
-        <button type="button" class="m-action-btn primary" onClick={() => store.commands.recruitQuickUnit('pioneer')}>
-          🚩 Train Pioneer
-        </button>
         <button type="button" class="m-action-btn primary" onClick={() => store.commands.recruitQuickUnit('geologist')}>
           ⛏️ Train Geologist
-        </button>
-        <button type="button" class="m-action-btn" onClick={() => store.commands.selectUnitGroup('pioneers')}>
-          Select Pioneers ({army.pioneers})
         </button>
         <button type="button" class="m-action-btn" onClick={() => store.commands.selectUnitGroup('geologists')}>
           Select Geologists ({army.geologists})

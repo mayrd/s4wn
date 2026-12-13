@@ -191,14 +191,13 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     }
 
     if (seat.kind === 'human') {
-      // Cozy full Settlers IV starting crew (12 free settlers + 3 builders + 1 pioneer + 1 geologist + 3 guards)
+      // Cozy full Settlers IV starting crew (12 free settlers + 3 builders + 1 geologist + 3 guards)
       const offsets: Array<[UnitKind, number, number]> = [
         [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
         [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
         [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
         [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
         [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
-        [UnitKind.Pioneer, 0, -3],
         [UnitKind.Geologist, 4, -1],
         [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Bowman, 3, 4],
       ];

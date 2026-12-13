@@ -2,13 +2,12 @@
  * S4WN Babylon.js/TypeScript - Territory Manager
  * 
  * Handles the computation of nation territory based on influence sources.
- * Also manages border post placement by Pioneer settlers.
+ * Also manages border post placement around claimed territory anchors.
  */
 
 import { Map as GameMap } from './Map';
 import { UnitManager } from './UnitManager';
 import { Economy } from './Economy';
-import { UnitKind } from './types';
 import { BuildingType } from '../economy/types';
 import { BorderPostManager } from './BorderPost';
 
@@ -21,20 +20,18 @@ export interface InfluenceSource {
 
 export class TerritoryManager {
   private map: GameMap;
-  private unitManager: UnitManager;
   private economy: Economy;
   public borderPosts: BorderPostManager;
   public currentNationId: number = 1;
   private claimedAnchors: InfluenceSource[] = [];
 
   // Influence radii
-  private static readonly PIONEER_RADIUS = 5;
+  private static readonly CLAIM_RADIUS = 5;
   private static readonly TOWER_RADIUS = 10;
   private static readonly CASTLE_RADIUS = 15;
 
-  constructor(map: GameMap, unitManager: UnitManager, economy: Economy) {
+  constructor(map: GameMap, _unitManager: UnitManager, economy: Economy) {
     this.map = map;
-    this.unitManager = unitManager;
     this.economy = economy;
     this.borderPosts = new BorderPostManager();
   }
@@ -43,7 +40,7 @@ export class TerritoryManager {
    * Permanently expand territory around a Pioneer's current position and place border posts.
    * Returns the number of newly claimed tiles.
    */
-  claimTerritoryAt(x: number, y: number, nationId: number, radius = TerritoryManager.PIONEER_RADIUS): number {
+  claimTerritoryAt(x: number, y: number, nationId: number, radius = TerritoryManager.CLAIM_RADIUS): number {
     const cx = Math.round(x);
     const cy = Math.round(y);
     let beforeOwned = 0;
@@ -81,14 +78,7 @@ export class TerritoryManager {
     const influencePoints: InfluenceSource[] = [...this.claimedAnchors];
     const currentNationId = this.currentNationId;
 
-    // 1. Collect influence from Pioneers
-    const pioneers = this.unitManager.getAliveUnits().filter(u => u.kind === UnitKind.Pioneer);
-    for (const p of pioneers) {
-      const nationId = p.ownerId > 0 ? p.ownerId : currentNationId;
-      influencePoints.push({ x: p.x, y: p.y, radius: TerritoryManager.PIONEER_RADIUS, nationId });
-    }
-
-    // 2. Collect influence from Castles and garrisoned Guard Towers / Fortresses
+    // 1. Collect influence from Castles and garrisoned Guard Towers / Fortresses
     for (const b of this.economy.getCompleteBuildings()) {
       let radius = 0;
       const garrisonCount = b.garrisonUnitIds?.length ?? 0;
@@ -109,10 +99,9 @@ export class TerritoryManager {
     // Update the map for all nations
     this.map.updateMultiTerritory(influencePoints);
 
-    // 3. Place border posts where player Pioneers (or claimed anchors) are expanding territory
-    const playerPioneers = pioneers.filter(p => (p.ownerId > 0 ? p.ownerId : currentNationId) === currentNationId);
+    // 2. Place border posts around claimed anchors
     const playerAnchors = this.claimedAnchors.filter(a => a.nationId === currentNationId);
-    this.placeBorderPosts(currentNationId, [...playerPioneers, ...playerAnchors]);
+    this.placeBorderPosts(currentNationId, playerAnchors);
   }
 
   /**
@@ -124,7 +113,7 @@ export class TerritoryManager {
     for (const p of pioneers) {
       const px = Math.floor(p.x);
       const py = Math.floor(p.y);
-      const radius = TerritoryManager.PIONEER_RADIUS;
+      const radius = TerritoryManager.CLAIM_RADIUS;
 
       // Scan the perimeter of the pioneer's influence
       for (let dx = -radius; dx <= radius; dx++) {

@@ -44,9 +44,9 @@ export class IsoSpriteBank {
     return this.textures.has(key);
   }
 
-  /** Map terrain type + tile coordinate hash + water animation frame to atlas key. */
+  /** Map terrain type + tile coordinate modulo grid + water animation frame to atlas key. */
   terrainKey(terrain: Terrain, tx: number, ty: number, waterFrame: number): string {
-    const hash = Math.abs(tx * 73 + ty * 37 + ((tx * ty) & 15));
+    const m = (n: number, k: number) => ((n % k) + k) % k;
     const wf = waterFrame % 6;
     switch (terrain) {
       case Terrain.Water:
@@ -54,17 +54,17 @@ export class IsoSpriteBank {
       case Terrain.DeepWater:
         return `deep_water_${wf}`;
       case Terrain.Forest:
-        return `forest_${hash % 4}`;
+        return `forest_${m(ty, 3) * 3 + m(tx, 3)}`;
       case Terrain.Mountain:
-        return `mountain_${hash % 4}`;
+        return `mountain_${m(ty, 3) * 3 + m(tx, 3)}`;
       case Terrain.Desert:
-        return `desert_${hash % 3}`;
+        return `desert_${m(ty, 2) * 2 + m(tx, 2)}`;
       case Terrain.Snow:
-        return `snow_${hash % 3}`;
+        return `snow_${m(ty, 2) * 2 + m(tx, 2)}`;
       case Terrain.Swamp:
-        return `swamp_${hash % 3}`;
+        return `swamp_${m(ty, 2) * 2 + m(tx, 2)}`;
       default:
-        return `grass_${hash % 6}`;
+        return `grass_${m(ty, 4) * 4 + m(tx, 4)}`;
     }
   }
 
@@ -192,9 +192,6 @@ export class IsoSpriteBank {
     if (kind === UnitKind.Bowman) {
       if (state === UnitState.Fighting) return this.get(`archer_work_${af}`);
       return this.get(`archer_${dir}_${state === UnitState.Moving ? wf : 1}`);
-    }
-    if (kind === UnitKind.Pioneer) {
-      return this.get(isBackFacing ? `pioneer_back_${af}` : `pioneer_work_${af}`);
     }
     if (kind === UnitKind.Geologist) {
       return this.get(isBackFacing ? `geologist_back_${af}` : `geologist_work_${af}`);

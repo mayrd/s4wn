@@ -3,7 +3,7 @@
  *
  * Computes a live workforce breakdown (Free Carriers, Active Haulers, Diggers,
  * Builders, Workshop Workers, Specialists, Soldiers, War Machines, Donkey Carts)
- * and supports converting Specialists (Pioneers, Geologists, Thieves, Gardeners)
+ * and supports converting Specialists (Geologists, Thieves, Gardeners)
  * back into Free Carriers on demand.
  */
 
@@ -11,7 +11,6 @@ import { Unit } from './Unit';
 import { UnitKind, UnitState } from './types';
 
 export type ConvertibleSpecialistKind =
-  | UnitKind.Pioneer
   | UnitKind.Geologist
   | UnitKind.Thief
   | UnitKind.Gardener;
@@ -22,7 +21,6 @@ export interface SettlerCensusSnapshot {
   diggers: number;
   builders: number;
   workshopWorkers: number;
-  pioneers: number;
   geologists: number;
   thieves: number;
   gardeners: number;
@@ -43,7 +41,6 @@ export function emptySettlerCensus(): SettlerCensusSnapshot {
     diggers: 0,
     builders: 0,
     workshopWorkers: 0,
-    pioneers: 0,
     geologists: 0,
     thieves: 0,
     gardeners: 0,
@@ -60,7 +57,6 @@ export function emptySettlerCensus(): SettlerCensusSnapshot {
 
 export function isConvertibleSpecialist(kind: UnitKind): kind is ConvertibleSpecialistKind {
   return (
-    kind === UnitKind.Pioneer ||
     kind === UnitKind.Geologist ||
     kind === UnitKind.Thief ||
     kind === UnitKind.Gardener
@@ -96,10 +92,6 @@ export function computeSettlerCensus(units: readonly Unit[], ownerId: number): S
         } else {
           c.freeCarriers++;
         }
-        break;
-      case UnitKind.Pioneer:
-        c.totalCivilian++;
-        c.pioneers++;
         break;
       case UnitKind.Geologist:
         c.totalCivilian++;
