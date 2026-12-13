@@ -822,11 +822,34 @@ def make_articulated_unit_frame(
         boot_dx = w_boot * (stride * 3.4 * left_side - stride * 3.4 * right_side)
         boot_dy = -w_boot * (lift_l * 2.8 * left_side + lift_r * 2.8 * right_side)
     elif mode == "idle":
-        breath = 0.0 if (frame_idx & 1) == 0 else 1.0
-        breath_sx = 1.0 + breath * 0.018
-        breath_sy = 1.0 + breath * 0.022
-        bob_y = -breath * 1.1
-        theta_deg = -0.6 if breath == 0 else 0.7
+        idx = frame_idx % 4
+        if idx == 0:
+            theta_deg = -0.6
+            bob_y = 0.0
+            breath_sx = 1.0
+            breath_sy = 1.0
+            shadow_rx = 13.5
+        elif idx == 1:
+            theta_deg = 0.8
+            bob_y = -1.1
+            breath_sx = 1.018
+            breath_sy = 1.024
+            shadow_rx = 13.5
+        elif idx == 2:
+            theta_deg = -4.6
+            bob_y = -2.4
+            breath_sx = 0.96
+            breath_sy = 1.065
+            shadow_rx = 12.2
+            boot_dx = w_boot * (-1.0 * left_side + 1.0 * right_side)
+        else:
+            theta_deg = 5.4
+            bob_y = 1.2
+            breath_sx = 1.032
+            breath_sy = 0.955
+            shadow_rx = 14.4
+            boot_dx = w_boot * (2.2 * left_side - 1.2 * right_side)
+            boot_dy = -w_boot * (1.2 * left_side)
     elif mode == "work":
         idx = frame_idx % 4
         theta_deg = (-7.5, 6.5, 8.2, 1.4)[idx]
@@ -949,7 +972,7 @@ def build_units_atlas() -> Dict[str, Image.Image]:
             cut = _fit_cutout(u_dir / f"{role}_{dir_key}.webp", 60, 68)
             for f in range(6):
                 frames[f"{role}_{dir_key}_{f}"] = make_articulated_unit_frame(cut, "walk", f, carry_mode=carry)
-            for f in range(2):
+            for f in range(4):
                 frames[f"{role}_idle_{dir_key}_{f}"] = make_articulated_unit_frame(cut, "idle", f, carry_mode=carry)
 
         if role in action_roles:

@@ -21,6 +21,8 @@ import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
   type BuildingAnimState,
+  type BuildingIdlePose,
+  type BuildingIdleTrack,
   CARRIED_WARE_SCALE,
   GROUND_WARE_SCALE,
   UNIT_WORLD_SCALE,
@@ -31,7 +33,9 @@ import {
   computeBuildingAnimationState,
   computeFallingTreePose,
   computeSproutSaplingScale,
+  createBuildingIdleTrack,
   createUnitMotionTrack,
+  stepBuildingIdleTrack,
   stepUnitMotionTrack,
 } from './IsoAnimationMath';
 import { IsoCamera } from './IsoCamera';
@@ -186,6 +190,8 @@ export class IsoWorldRenderer {
   private cachedBuildSpots: Array<{ x: number; y: number; kind: 'small' | 'medium' | 'large' | 'mine' }> = [];
   private cachedBuildKey = '';
   private unitMotionTracks = new Map<number, UnitMotionTrack>();
+  private buildingIdleTracks = new Map<number, BuildingIdleTrack>();
+  private readonly idleSessionSalt = Math.floor(Math.random() * 0x7fffffff);
   private footDust: Array<{ x: number; y: number; age: number; maxAge: number; color: number }> = [];
   private initialized = false;
 
@@ -500,6 +506,7 @@ export class IsoWorldRenderer {
     }
 
     // ── 3. Animated Painterly Buildings + Wuselfaktor Mechanisms & FX ─
+    const seenBuildings = new Set<number>();
     for (const b of loop.economy.buildings) {
       if (b.hp <= 0) continue;
       if (b.x < bounds.minX - 2 || b.x > bounds.maxX + 2 || b.y < bounds.minY - 2 || b.y > bounds.maxY + 2) continue;
@@ -508,6 +515,7 @@ export class IsoWorldRenderer {
       const visible = loop.state.showFullMap || (tile?.visibility ?? 0) > 0;
       if (!explored || (!visible && !loop.diplomacy.areAllies(localPlayerId, b.ownerId))) continue;
 
+      seenBuildings.add(b.index);
       const elev = tile?.elevation ?? 0;
       const pos = tileToIso(b.x, b.y, elev);
       const seatNation = spriteNationKey(loop.seatNations[b.ownerId] ?? 'romans');
@@ -538,7 +546,26 @@ export class IsoWorldRenderer {
       const animState = computeBuildingAnimationState(b, activeBuildingSites.has(b.index));
 
       if (!animState.isConstructing) {
+        let bTrack = this.buildingIdleTracks.get(b.index);
+        if (!bTrack) {
+          bTrack = createBuildingIdleTrack(b.index, this.idleSessionSalt ^ (b.index * 104729));
+          this.buildingIdleTracks.set(b.index, bTrack);
+        }
+        const idlePose = stepBuildingIdleTrack(
+          bTrack,
+          this.simElapsed,
+          animState.mechanismKind,
+          b.kind,
+          animState.isProducing,
+        );
         this.renderBuildingProductionFx(b, pos, loop, animState, isSelected);
+        if (
+          !animState.isProducing ||
+          (animState.mechanismKind === 'residence' &&
+            (idlePose.variant === 'roof_bird' || idlePose.variant === 'courtyard_flutter'))
+        ) {
+          this.renderBuildingIdleFx(b, pos, loop, animState, idlePose);
+        }
 
         // Waving player-colored faction banner on Castle, GuardTower, Fortress, Barracks
         if (
@@ -597,6 +624,11 @@ export class IsoWorldRenderer {
         const col = ratio > 0.5 ? 0x52d17c : ratio > 0.25 ? 0xf2b84b : 0xe5534b;
         this.fxGfx.roundRect(bx, by, bw, 5, 2).fill({ color: 0x151a20, alpha: 0.85 });
         this.fxGfx.roundRect(bx + 1, by + 1, Math.max(2, (bw - 2) * ratio), 3, 1.5).fill({ color: col });
+      }
+    }
+    if (this.buildingIdleTracks.size > loop.economy.buildings.length + 16) {
+      for (const idx of this.buildingIdleTracks.keys()) {
+        if (!seenBuildings.has(idx)) this.buildingIdleTracks.delete(idx);
       }
     }
 
@@ -707,7 +739,7 @@ export class IsoWorldRenderer {
       seenUnits.add(u.id);
       let track = this.unitMotionTracks.get(u.id);
       if (!track) {
-        track = createUnitMotionTrack(u.x, u.y, simTick);
+        track = createUnitMotionTrack(u.x, u.y, simTick, this.idleSessionSalt ^ (u.id * 7919));
         this.unitMotionTracks.set(u.id, track);
       }
 
@@ -745,8 +777,15 @@ export class IsoWorldRenderer {
       const pos = tileToIso(pose.renderX, pose.renderY, elev);
       const pCol = getPlayerColor(u.ownerId || 1).num;
 
-      // Spawn subtle ground footstep dust motes on stride crossings over land
-      if (!paused && !isDying && pose.steppedNow && ut && !isWater(ut.terrain) && this.footDust.length < 96) {
+      // Spawn subtle ground footstep dust motes on stride crossings or idle boot taps over land
+      if (
+        !paused &&
+        !isDying &&
+        ut &&
+        !isWater(ut.terrain) &&
+        this.footDust.length < 96 &&
+        (pose.steppedNow || (pose.idleFx === 'dust' && Math.random() < 0.25))
+      ) {
         this.footDust.push({
           x: pos.x + (pose.facingFlip ? 2 : -2),
           y: pos.y + 1,
@@ -781,6 +820,7 @@ export class IsoWorldRenderer {
       uSp.anchor.set(0.5, 0.88);
       uSp.position.set(pos.x, pos.y + pose.bobY * UNIT_WORLD_SCALE);
       uSp.scale.set((pose.facingFlip ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
+      uSp.rotation = pose.rotationRad;
       if (isDying && u.dyingTimer !== null) {
         const dp = 1 - Math.max(0, Math.min(1, u.dyingTimer));
         uSp.alpha = Math.max(0, 1 - dp);
@@ -788,6 +828,22 @@ export class IsoWorldRenderer {
         uSp.position.y += dp * 3.5;
       }
       uSp.zIndex = isoDepth(pose.renderX, pose.renderY, 19);
+
+      // Subtle idle flourishes (stretch sigh puff & weapon/gear inspection glint)
+      if (!isDying && pose.idleFx === 'sigh') {
+        const sx = pos.x + (pose.facingFlip ? -3 : 3);
+        const sy = pos.y - 17;
+        this.fxGfx.circle(sx, sy, 1.4).fill({ color: 0xf7f2de, alpha: 0.48 });
+      } else if (!isDying && pose.idleFx === 'glint') {
+        const gx = pos.x + (pose.facingFlip ? -4.5 : 4.5);
+        const gy = pos.y - 10;
+        this.fxGfx
+          .moveTo(gx - 1.8, gy)
+          .lineTo(gx + 1.8, gy)
+          .moveTo(gx, gy - 1.8)
+          .lineTo(gx, gy + 1.8)
+          .stroke({ color: 0xfff6d2, width: 1.1, alpha: 0.85 });
+      }
 
       // Action tool / weapon strike arcs + tactile impact sparks on apex frame
       if (!isDying && pose.isStrikeApex) {
@@ -1174,6 +1230,186 @@ export class IsoWorldRenderer {
       const by = pos.y - 54;
       this.fxGfx.roundRect(bx, by, bw, 4, 2).fill({ color: 0x151a20, alpha: 0.85 });
       this.fxGfx.roundRect(bx + 1, by + 1, Math.max(2, (bw - 2) * animState.productionProgress), 2, 1).fill({ color: 0x6ce5ff });
+    }
+  }
+
+  private renderBuildingIdleFx(
+    b: GameLoop['economy']['buildings'][number],
+    pos: { x: number; y: number },
+    loop: GameLoop,
+    animState: BuildingAnimState,
+    idlePose: BuildingIdlePose,
+  ): void {
+    if (idlePose.variant === 'calm') return;
+    const p = idlePose.progress;
+    const fade = Math.sin(p * Math.PI);
+    const t = this.simElapsed;
+
+    switch (idlePose.variant) {
+      case 'chimney_wisp': {
+        let cx = pos.x - 4;
+        let cy = pos.y - 54;
+        if (animState.mechanismKind === 'sawmill') {
+          cx = pos.x - 19;
+          cy = pos.y - 76;
+        } else if (animState.mechanismKind === 'forge') {
+          cx = pos.x + 12;
+          cy = pos.y - 73;
+        } else if (animState.mechanismKind === 'smelter') {
+          cx = pos.x + 12;
+          cy = pos.y - 72;
+        } else if (animState.mechanismKind === 'bakery') {
+          cx = pos.x + 10;
+          cy = pos.y - 74;
+        } else if (animState.mechanismKind === 'butcher') {
+          cx = pos.x + 8;
+          cy = pos.y - 62;
+        } else if (animState.mechanismKind === 'residence') {
+          cx = pos.x - 7;
+          cy = pos.y - 46;
+        } else if (b.kind === BuildingType.Castle || b.kind === BuildingType.Fortress) {
+          cx = pos.x - 12;
+          cy = pos.y - 66;
+        }
+        this.drawBillowingSmoke(b.x, b.y, cx, cy, 0.44, 0.26 * fade, b.index + 7, 1);
+        break;
+      }
+      case 'breeze_sway': {
+        if (animState.mechanismKind === 'mill') {
+          const mSp = this.worldPool.acquire(this.sprites.get('anim_mill_sweep_0'));
+          mSp.anchor.set(0.5, 0.5);
+          mSp.position.set(pos.x - 19, pos.y - 48);
+          mSp.scale.set(0.74);
+          mSp.rotation = Math.sin(p * Math.PI * 2) * 0.24 * idlePose.side;
+          mSp.alpha = 0.28 * fade;
+          mSp.zIndex = isoDepth(b.x, b.y, 26);
+        } else if (animState.mechanismKind === 'waterworks') {
+          const dropP = (p * 1.4) % 1;
+          this.fxGfx
+            .circle(pos.x + 35, pos.y - 24 + dropP * 10, 1.5)
+            .fill({ color: 0xb6eeff, alpha: 0.65 * fade });
+          const ripR = 2.8 + dropP * 4.5;
+          this.fxGfx.ellipse(pos.x + 35, pos.y - 14, ripR, ripR * 0.48).stroke({
+            color: 0xdaf6ff,
+            width: 1.1,
+            alpha: 0.42 * fade * (1 - dropP),
+          });
+        } else {
+          for (let i = 0; i < 2; i++) {
+            const lp = (p + i * 0.35) % 1;
+            const lx = pos.x + (-18 + lp * 36) * idlePose.side;
+            const ly = pos.y - 34 + Math.sin(lp * Math.PI * 2 + i) * 4 + lp * 12;
+            const col = i === 0 ? 0xd8cf7a : 0x9bc46c;
+            this.fxGfx.ellipse(lx, ly, 2.0, 1.0).fill({ color: col, alpha: 0.65 * fade });
+          }
+        }
+        break;
+      }
+      case 'roof_bird': {
+        const isTall = b.kind === BuildingType.Castle || b.kind === BuildingType.Fortress;
+        const ridgeY = isTall ? pos.y - 68 : animState.mechanismKind === 'mill' ? pos.y - 64 : pos.y - 52;
+        const side = idlePose.side;
+        let bx = pos.x + side * 6;
+        let by = ridgeY;
+        let wingF = 0;
+        let flipX = side < 0 ? 1 : -1;
+        let birdAlpha = 1;
+
+        if (p < 0.22) {
+          const ap = p / 0.22;
+          bx = pos.x + side * (26 - 20 * ap);
+          by = ridgeY - (1 - ap) * 18;
+          wingF = Math.floor(t * 10) & 1;
+        } else if (p < 0.78) {
+          const pp = (p - 0.22) / 0.56;
+          const hop = Math.abs(Math.sin(pp * Math.PI * 2));
+          bx = pos.x + side * (6 - pp * 8);
+          by = ridgeY - hop * 3.5;
+          wingF = 0;
+          flipX = pp < 0.5 ? -side : side;
+        } else {
+          const dp = (p - 0.78) / 0.22;
+          bx = pos.x - side * (2 + dp * 24);
+          by = ridgeY - dp * 20;
+          wingF = Math.floor(t * 10) & 1;
+          flipX = -side;
+          birdAlpha = 1 - dp;
+        }
+
+        const birdSp = this.worldPool.acquire(this.sprites.get(`bird_${wingF}`));
+        birdSp.anchor.set(0.5, 0.7);
+        birdSp.position.set(bx, by);
+        birdSp.scale.set(flipX * 0.30, 0.30);
+        birdSp.alpha = birdAlpha;
+        birdSp.zIndex = isoDepth(b.x, b.y, 27);
+        break;
+      }
+      case 'ember_breathe': {
+        let gx = pos.x - 10;
+        let gy = pos.y - 12;
+        if (animState.mechanismKind === 'forge') {
+          gx = pos.x + 13;
+          gy = pos.y - 22;
+        } else if (animState.mechanismKind === 'smelter') {
+          gx = pos.x - 8;
+          gy = pos.y - 12;
+        } else if (animState.mechanismKind === 'bakery') {
+          gx = pos.x - 10;
+          gy = pos.y - 10;
+        } else if (animState.mechanismKind === 'mine') {
+          gx = pos.x + 4;
+          gy = pos.y - 27;
+        }
+        const glSp = this.worldPool.acquire(this.sprites.get('anim_glow_0'));
+        glSp.anchor.set(0.5, 0.5);
+        glSp.position.set(gx, gy);
+        glSp.scale.set(0.52);
+        glSp.alpha = 0.20 * fade;
+        glSp.zIndex = isoDepth(b.x, b.y, 23);
+
+        for (let i = 0; i < 2; i++) {
+          const ep = (p * 1.3 + i * 0.45) % 1;
+          this.fxGfx
+            .circle(gx + (i === 0 ? -3 : 3), gy - 2 - ep * 9, 1.2)
+            .fill({ color: 0xffb454, alpha: 0.55 * fade * (1 - ep) });
+        }
+        break;
+      }
+      case 'courtyard_flutter': {
+        if (animState.mechanismKind === 'waterworks') {
+          const rp = (p * 1.5) % 1;
+          this.fxGfx.ellipse(pos.x + 35, pos.y - 14, 3 + rp * 7, 1.5 + rp * 3.5).stroke({
+            color: 0xd4f4ff,
+            width: 1.1,
+            alpha: 0.34 * fade * (1 - rp),
+          });
+        } else if (animState.mechanismKind === 'fisherman') {
+          const rp = (p * 1.5) % 1;
+          for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]]) {
+            const wt = loop.map.get(b.x + dx, b.y + dy);
+            if (wt && isWater(wt.terrain)) {
+              const wPos = tileToIso(b.x + dx, b.y + dy, 0);
+              this.fxGfx.ellipse(wPos.x, wPos.y, 3 + rp * 8, 1.5 + rp * 4).stroke({
+                color: 0xd4f4ff,
+                width: 1.1,
+                alpha: 0.34 * fade * (1 - rp),
+              });
+              break;
+            }
+          }
+        } else {
+          const bfF = Math.floor(t * 7 + b.index) & 1;
+          const bfSp = this.worldPool.acquire(this.sprites.get(`butterfly_${bfF}`));
+          bfSp.anchor.set(0.5, 0.7);
+          const fx = pos.x + Math.sin(p * Math.PI * 2) * 18 * idlePose.side;
+          const fy = pos.y - 24 + Math.sin(p * Math.PI * 4) * 6 - fade * 6;
+          bfSp.position.set(fx, fy);
+          bfSp.scale.set((Math.cos(p * Math.PI * 2) < 0 ? -1 : 1) * 0.26, 0.26);
+          bfSp.alpha = Math.min(1, fade * 1.35);
+          bfSp.zIndex = isoDepth(b.x, b.y, 27);
+        }
+        break;
+      }
     }
   }
 

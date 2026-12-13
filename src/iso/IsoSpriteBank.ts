@@ -184,7 +184,7 @@ export class IsoSpriteBank {
     workFrame = 0,
   ): Texture {
     const wf = ((walkFrame % 6) + 6) % 6;
-    const af = ((idleFrame % 2) + 2) % 2;
+    const af = ((idleFrame % 4) + 4) % 4;
     const kf = ((workFrame % 4) + 4) % 4;
     const dir = isBackFacing ? 'back' : 'front';
 

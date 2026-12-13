@@ -193,4 +193,112 @@ describe('IsoAnimationMath', () => {
     expect(WILDLIFE_BIRD_SCALE).toBeGreaterThan(0.4);
     expect(WILDLIFE_BIRD_SCALE).toBeLessThan(0.7);
   });
+
+  test('idle settlers cycle randomly across all 5 quirks without immediate repeats and reset on move', async () => {
+    const { SETTLER_IDLE_QUIRKS } = await import('../IsoAnimationMath');
+    const seenVariants = new Set<string>();
+    const seenFx = new Set<string>();
+    const seenIdleFrames = new Set<number>();
+    let sawRotation = false;
+
+    for (let u = 1; u <= 8; u++) {
+      const track = createUnitMotionTrack(5 + u, 8, 1, u * 997);
+      let prevQuirk: string | null = null;
+      let t = 0;
+      for (let step = 0; step < 180; step++) {
+        t += 0.25;
+        const pose = stepUnitMotionTrack(track, 5 + u, 8, UnitState.Idle, 1, 0, t, u);
+        seenVariants.add(pose.idleVariant);
+        seenIdleFrames.add(pose.idleFrame);
+        if (pose.idleFx !== 'none') seenFx.add(pose.idleFx);
+        if (Math.abs(pose.rotationRad) > 0.01) sawRotation = true;
+        if (pose.idleVariant !== 'breathe') {
+          if (prevQuirk !== null && prevQuirk !== pose.idleVariant) {
+            expect(pose.idleVariant).not.toBe(prevQuirk);
+          }
+          // Check when entering a new quirk right after breathe (track switches cleanly)
+          prevQuirk = pose.idleVariant;
+        }
+      }
+    }
+
+    for (const q of SETTLER_IDLE_QUIRKS) {
+      expect(seenVariants.has(q)).toBe(true);
+    }
+    expect(seenVariants.has('breathe')).toBe(true);
+    expect(seenIdleFrames.size).toBeGreaterThanOrEqual(4);
+    expect(seenFx.size).toBeGreaterThanOrEqual(2);
+    expect(sawRotation).toBe(true);
+
+    // Explicitly verify a single unit never triggers the exact same quirk twice in consecutive quirk transitions
+    const single = createUnitMotionTrack(12, 12, 1, 42);
+    const quirkSequence: string[] = [];
+    let wasBreathe = true;
+    for (let step = 1; step <= 260; step++) {
+      const pose = stepUnitMotionTrack(single, 12, 12, UnitState.Idle, 1, 0, step * 0.2, 1);
+      if (pose.idleVariant !== 'breathe' && wasBreathe) {
+        quirkSequence.push(pose.idleVariant);
+        wasBreathe = false;
+      } else if (pose.idleVariant === 'breathe') {
+        wasBreathe = true;
+      }
+    }
+    expect(quirkSequence.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < quirkSequence.length; i++) {
+      expect(quirkSequence[i]).not.toBe(quirkSequence[i - 1]);
+    }
+
+    // Switching to Moving immediately resets back to neutral breathe & zero rotation
+    const movingPose = stepUnitMotionTrack(single, 13, 12, UnitState.Moving, 2, 0.5, 53, 1);
+    expect(movingPose.idleVariant).toBe('breathe');
+    expect(movingPose.rotationRad).toBe(0);
+    expect(movingPose.idleFx).toBe('none');
+  });
+
+  test('idle production buildings pick context-appropriate random variants and reset when producing', async () => {
+    const {
+      pickAllowedBuildingIdleVariants,
+      createBuildingIdleTrack,
+      stepBuildingIdleTrack,
+    } = await import('../IsoAnimationMath');
+
+    const waterPool = pickAllowedBuildingIdleVariants('waterworks', BuildingType.Waterworks);
+    expect(waterPool).not.toContain('chimney_wisp');
+    expect(waterPool).toContain('breeze_sway');
+    expect(waterPool).toContain('roof_bird');
+
+    const bakeryPool = pickAllowedBuildingIdleVariants('bakery', BuildingType.Bakery);
+    expect(bakeryPool).toContain('chimney_wisp');
+    expect(bakeryPool).toContain('ember_breathe');
+
+    const millPool = pickAllowedBuildingIdleVariants('mill', BuildingType.Mill);
+    expect(millPool).toContain('breeze_sway');
+    expect(millPool).toContain('roof_bird');
+
+    // Multiple staggered idle buildings visit distinct variants without repeating back-to-back
+    const track = createBuildingIdleTrack(3, 1337);
+    const transitions: string[] = [];
+    let prevActive: string | null = null;
+    for (let step = 0; step < 260; step++) {
+      const pose = stepBuildingIdleTrack(track, step * 0.25, 'bakery', BuildingType.Bakery, false);
+      expect(pose.progress).toBeGreaterThanOrEqual(0);
+      expect(pose.progress).toBeLessThanOrEqual(1);
+      if (pose.variant !== 'calm' && pose.variant !== prevActive) {
+        transitions.push(pose.variant);
+        prevActive = pose.variant;
+      } else if (pose.variant === 'calm') {
+        prevActive = null;
+      }
+    }
+    expect(new Set(transitions).size).toBeGreaterThanOrEqual(3);
+
+    // Another building ID starts staggered cleanly
+    const trackB = createBuildingIdleTrack(9, 1337);
+    expect(trackB.duration).not.toBe(createBuildingIdleTrack(3, 1337).duration);
+
+    // Active production immediately returns non-residence workshops to 'calm'
+    const activeReset = stepBuildingIdleTrack(track, 70, 'bakery', BuildingType.Bakery, true);
+    expect(activeReset.variant).toBe('calm');
+    expect(activeReset.progress).toBe(0);
+  });
 });
