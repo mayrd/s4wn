@@ -18,6 +18,7 @@ import {
 import { CouchMatchConfig, CouchNation, CouchSeatConfig, SeatPlayerId } from './game/CouchMatchSetup';
 import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
+import { i18n } from './i18n/store';
 import { App } from './ui/App';
 import './ui/styles.css';
 
@@ -118,7 +119,7 @@ function ensureMpClient(): MultiplayerClient {
       store.update({
         mpChatLog: [...store.state.mpChatLog.slice(-15), { from, text }],
       });
-      store.showToast(`P${from}: ${text}`);
+      store.showToast(i18n.t('m.toast.playerChat', { player: from, text }));
     },
     onError: (msg) => {
       store.showToast(msg, 3200);
@@ -233,7 +234,7 @@ store.commands = {
   },
   sendCouchChat: (text) => {
     mpClient?.sendChat(text);
-    store.showToast(`You: ${text}`);
+    store.showToast(i18n.t('m.toast.youChat', { text }));
   },
   hostCouchRoom: async (nation, mode, mapSize, seats) => {
     const client = ensureMpClient();

@@ -23,7 +23,7 @@ const EXPANDED_RESOURCES: ResourceType[] = [
 ];
 
 export function TopBar({ state, store }: { state: GameStoreState; store: GameStore }) {
-  const { locale } = useTranslation();
+  const { locale, t } = useTranslation();
   const res = state.resources;
   const toggleDrawer = () => store.update({ resourceDrawerOpen: !state.resourceDrawerOpen });
 
@@ -33,7 +33,7 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
         type="button"
         class="m-res-strip"
         onClick={toggleDrawer}
-        aria-label="Toggle full resource stockpile"
+        aria-label={t('m.top.toggleStockpile')}
         data-testid="topbar-resources"
       >
         <span class="m-res-chip">
@@ -60,7 +60,7 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
           type="button"
           class="m-icon-btn"
           onClick={() => store.commands.cycleGameSpeed()}
-          title="Game Speed"
+          title={t('m.top.speed')}
         >
           {state.isPaused ? '⏸' : `${state.gameSpeed}×`}
         </button>
@@ -68,7 +68,7 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
           type="button"
           class="m-icon-btn"
           onClick={() => store.update({ pauseMenuOpen: true })}
-          aria-label="Menu"
+          aria-label={t('top.menu')}
           data-testid="btn-menu"
         >
           ⚙

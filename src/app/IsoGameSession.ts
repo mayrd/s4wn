@@ -26,6 +26,7 @@ import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { SaveManager } from '../core/SaveManager';
+import { i18n } from '../i18n/store';
 import {
   LockstepCoordinator,
   MultiplayerClient,
@@ -336,7 +337,11 @@ export class IsoGameSession {
   receiveMapPing(from: PlayerSlotId, x: number, y: number, label?: string): void {
     this.pings.push({ x, y, ownerId: from, label, age: 0 });
     this.sound.play('ping', 0.6);
-    this.store.showToast(label ? `P${from}: ${label}` : `Player ${from} pinged (${x}, ${y})`);
+    this.store.showToast(
+      label
+        ? i18n.t('m.toast.playerChat', { player: from, text: label })
+        : i18n.t('m.toast.playerPinged', { player: from, x, y }),
+    );
   }
 
   exportSnapshotJson(): string {
@@ -368,7 +373,7 @@ export class IsoGameSession {
       const data = JSON.parse(raw);
       this.loop.applySaveData(data);
       this.loop.state.isPaused = false;
-      this.store.showToast('Reconnected & synced with host!');
+      this.store.showToast(i18n.t('m.toast.reconnected'));
       this.syncStore();
     } catch {
       // ignore invalid snapshot
@@ -412,7 +417,7 @@ export class IsoGameSession {
           }
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('Cannot build here (check territory & planks/stone)');
+          this.store.showToast(i18n.t('m.toast.cannotBuild'));
         }
         break;
       }
@@ -478,7 +483,7 @@ export class IsoGameSession {
           b.workCenterX = Number(p.x);
           b.workCenterY = Number(p.y);
           if (ownerId === this.loop.localPlayerId) {
-            this.store.showToast('Work area flag moved');
+            this.store.showToast(i18n.t('m.toast.workFlagMoved'));
             this.sound.play('click', 0.5);
           }
         }
@@ -496,7 +501,7 @@ export class IsoGameSession {
         if (res.ok && ownerId === this.loop.localPlayerId) {
           this.selectedBuildingIndex = null;
           this.sound.play('destroy', 0.68);
-          this.store.showToast('Building demolished (50% materials refunded)');
+          this.store.showToast(i18n.t('m.toast.demolished'));
         } else if (!res.ok && ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
           this.store.showToast(res.reason);
@@ -516,11 +521,11 @@ export class IsoGameSession {
           b.garrisonUnitIds = [...(b.garrisonUnitIds ?? []), soldier.id];
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('select', 0.5);
-            this.store.showToast('Soldier garrisoned in tower');
+            this.store.showToast(i18n.t('m.toast.garrisoned'));
           }
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('No free soldier available to garrison');
+          this.store.showToast(i18n.t('m.toast.noFreeSoldier'));
         }
         break;
       }
@@ -544,14 +549,14 @@ export class IsoGameSession {
       if (this.loop.economy.getResource(ResourceType.Weapons, ownerId) < 1) {
         if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('Need 1 Weapon to train soldier');
+          this.store.showToast(i18n.t('m.toast.needWeapon'));
         }
         return;
       }
       if (!freeSettler) {
         if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
-          this.store.showToast('Need a free Settler (build Residences)');
+          this.store.showToast(i18n.t('m.toast.needSettlerResidences'));
         }
         return;
       }
@@ -562,7 +567,9 @@ export class IsoGameSession {
       freeSettler.hp = freeSettler.getMaxHp();
       if (ownerId === this.loop.localPlayerId) {
         this.sound.play('recruit', 0.65);
-        this.store.showToast(role === 'archer' ? 'Archer recruited!' : 'Swordsman recruited!');
+        this.store.showToast(
+          i18n.t(role === 'archer' ? 'm.toast.archerRecruited' : 'm.toast.swordsmanRecruited'),
+        );
       }
       return;
     }
@@ -571,7 +578,7 @@ export class IsoGameSession {
     if (!freeSettler) {
       if (ownerId === this.loop.localPlayerId) {
         this.sound.play('error', 0.55);
-        this.store.showToast('Need a free Settler');
+        this.store.showToast(i18n.t('m.toast.needSettler'));
       }
       return;
     }
@@ -581,7 +588,7 @@ export class IsoGameSession {
     freeSettler.kind = UnitKind.Geologist;
     if (ownerId === this.loop.localPlayerId) {
       this.sound.play('recruit', 0.65);
-      this.store.showToast('Geologist ready — tap a mountain!');
+      this.store.showToast(i18n.t('m.toast.geologistReady'));
     }
   }
 
@@ -798,7 +805,7 @@ export class IsoGameSession {
   startSetWorkArea(): void {
     if (this.selectedBuildingIndex === null) return;
     this.store.update({ settingWorkArea: true });
-    this.store.showToast('Tap anywhere on the map to move the work flag');
+    this.store.showToast(i18n.t('m.toast.tapWorkFlag'));
   }
 
   recruitUnit(role: 'swordsman' | 'archer' | 'geologist', buildingIndex?: number): void {
@@ -832,9 +839,9 @@ export class IsoGameSession {
     if (matched.length > 0) {
       this.focusTile(matched[0].x, matched[0].y);
       this.store.update({ activeTab: 'none' });
-      this.store.showToast(`Selected ${matched.length} unit(s) — tap map to command`);
+      this.store.showToast(i18n.t('m.toast.selectedUnits', { count: matched.length }));
     } else {
-      this.store.showToast('No units of that type yet');
+      this.store.showToast(i18n.t('m.toast.noUnitsOfType'));
     }
     this.syncStore();
   }
@@ -860,7 +867,7 @@ export class IsoGameSession {
     const nat = this.loop.seatNations[this.loop.localPlayerId] ?? 'romans';
     const ok = this.loop.save(slot, nat);
     this.store.update({ hasSave: SaveManager.hasSave() });
-    this.store.showToast(ok ? 'Game saved!' : 'Save failed');
+    this.store.showToast(i18n.t(ok ? 'm.toast.saved' : 'm.toast.saveFailed'));
   }
 
   getMinimapData() {
@@ -928,6 +935,7 @@ export class IsoGameSession {
             b.workCenterX !== undefined && b.workCenterY !== undefined
               ? { x: b.workCenterX, y: b.workCenterY }
               : null,
+          status,
           statusLabel: status.replace(/_/g, ' '),
           veinRemaining: vein ? vein.remaining : null,
           veinMax: vein ? vein.maxAmount : null,

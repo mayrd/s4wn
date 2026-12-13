@@ -3,10 +3,10 @@ import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType } from '../economy/types';
 import { getBuildingInfluenceRadius } from '../game/BuildCapabilities';
 import { useTranslation } from '../i18n/i18n';
-import { tBuildingName } from '../i18n/gameNames';
+import { tBuildingName, tBuildingStatus } from '../i18n/gameNames';
 
 export function SelectionPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
-  const { locale } = useTranslation();
+  const { locale, t } = useTranslation();
   const [confirmDemolish, setConfirmDemolish] = useState(false);
 
   const b = state.selectedBuilding;
@@ -29,7 +29,9 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           <div>
             <strong class="m-sheet-title">{tBuildingName(b.kind, locale)}</strong>
             <span class="m-status-pill">
-              {isComplete ? b.statusLabel : `Building ${Math.round(b.constructionProgress * 100)}%`}
+              {isComplete
+                ? tBuildingStatus(b.status, locale)
+                : t('m.sel.buildingPct', { pct: Math.round(b.constructionProgress * 100) })}
             </span>
           </div>
           <button
@@ -48,10 +50,18 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           <div class="m-hp-track">
             <div class="m-hp-fill" style={{ width: `${hpPct}%` }} />
           </div>
-          <small>{b.hp}/{b.maxHp} HP</small>
-          {b.garrisonCap > 0 && <small>· 🛡 {b.garrisonCount}/{b.garrisonCap}</small>}
+          <small>
+            {b.hp}/{b.maxHp} {t('m.sel.hp')}
+          </small>
+          {b.garrisonCap > 0 && (
+            <small>
+              · 🛡 {b.garrisonCount}/{b.garrisonCap}
+            </small>
+          )}
           {b.veinMax !== null && b.veinRemaining !== null && (
-            <small>· ⛏ {b.veinRemaining}/{b.veinMax}</small>
+            <small>
+              · ⛏ {b.veinRemaining}/{b.veinMax}
+            </small>
           )}
         </div>
 
@@ -63,7 +73,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 class="m-action-btn"
                 onClick={() => store.commands.toggleSelectedBuildingPause()}
               >
-                {b.isPaused ? '▶ Resume' : '⏸ Pause'}
+                {b.isPaused ? `▶ ${t('m.sel.resume')}` : `⏸ ${t('m.sel.pause')}`}
               </button>
             )}
             {hasWorkArea && (
@@ -72,7 +82,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 class={`m-action-btn ${state.settingWorkArea ? 'active' : ''}`}
                 onClick={() => store.commands.startSetWorkArea()}
               >
-                🚩 Work Flag
+                🚩 {t('m.sel.workFlag')}
               </button>
             )}
             {isBarracks && (
@@ -81,7 +91,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 class="m-action-btn primary"
                 onClick={() => store.commands.recruitFromSelected('swordsman')}
               >
-                ⚔️ +Sword
+                ⚔️ {t('m.sel.trainSword')}
               </button>
             )}
             {isBarracks && (
@@ -90,7 +100,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 class="m-action-btn primary"
                 onClick={() => store.commands.recruitFromSelected('archer')}
               >
-                🏹 +Archer
+                🏹 {t('m.sel.trainBow')}
               </button>
             )}
             {isTower && b.garrisonCount < b.garrisonCap && (
@@ -99,7 +109,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 class="m-action-btn primary"
                 onClick={() => store.commands.garrisonSelectedTower()}
               >
-                🛡 Garrison
+                🛡 {t('m.sel.garrison')}
               </button>
             )}
             {canDemolish && (
@@ -115,7 +125,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                   }
                 }}
               >
-                {confirmDemolish ? 'Confirm Tear Down?' : '🗑 Demolish'}
+                {confirmDemolish ? t('m.sel.confirmDemolish') : `🗑 ${t('m.sel.demolish')}`}
               </button>
             )}
           </div>
@@ -129,8 +139,8 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
       <section class="m-context-sheet" data-testid="selection-sheet">
         <div class="m-sheet-header">
           <div>
-            <strong class="m-sheet-title">Selected Squad ({u.count})</strong>
-            <span class="m-status-pill">Tap map to Move / Attack</span>
+            <strong class="m-sheet-title">{t('m.sel.squadTitle', { count: u.count })}</strong>
+            <span class="m-status-pill">{t('m.sel.squadHint')}</span>
           </div>
           <button
             type="button"
@@ -152,14 +162,14 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             class="m-action-btn primary"
             onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
           >
-            ⚔️ Attack Enemy
+            ⚔️ {t('m.sel.attackNearest')}
           </button>
           <button
             type="button"
             class="m-action-btn"
             onClick={() => store.commands.issueUnitStanceOrStop('stop')}
           >
-            ✋ Stop
+            ✋ {t('m.sel.stop')}
           </button>
         </div>
       </section>

@@ -6,6 +6,7 @@
 
 import { BuildingType, RESOURCE_COUNT } from '../economy/types';
 import { GameAlert } from '../game/AlertInbox';
+import type { BuildingHealthStatus } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { Terrain } from '../game/types';
@@ -33,6 +34,7 @@ export interface SelectedBuildingSnapshot {
   garrisonCount: number;
   garrisonCap: number;
   workArea: { x: number; y: number } | null;
+  status: BuildingHealthStatus;
   statusLabel: string;
   veinRemaining: number | null;
   veinMax: number | null;

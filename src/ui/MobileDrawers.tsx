@@ -2,30 +2,50 @@ import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType, ResourceType } from '../economy/types';
 import { ResourceIcon } from './ResourceIcon';
 import { Minimap } from './Minimap';
+import { useTranslation } from '../i18n/i18n';
+import { tBuildingName, tResourceName } from '../i18n/gameNames';
+import type { TranslationKey } from '../i18n/translations';
 
-const QUICK_CHATS = ['Need Planks!', 'Attacking!', 'Defend here!', 'On my way!'];
+const QUICK_CHAT_KEYS: TranslationKey[] = [
+  'm.drawer.chatNeedPlanks',
+  'm.drawer.chatAttacking',
+  'm.drawer.chatDefendHere',
+  'm.drawer.chatOnMyWay',
+];
 
 export function SettlersDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
+  const { locale, t } = useTranslation();
   const { army } = state;
   return (
     <section class="m-drawer" data-testid="settlers-drawer">
       <div class="m-drawer-row">
         <div>
-          <strong>Settlement Population</strong>
+          <strong>{t('m.drawer.settlersTitle')}</strong>
           <div class="m-muted">
-            Free Carriers: <b>{army.freeSettlers}</b> · Housing: <b>{army.housingUsed}/{army.housingCap}</b>
+            {t('m.drawer.freeCarriers')}: <b>{army.freeSettlers}</b> · {t('m.drawer.housingCap')}:{' '}
+            <b>
+              {army.housingUsed}/{army.housingCap}
+            </b>
           </div>
         </div>
         <button type="button" class="m-action-btn" onClick={() => store.commands.focusCastle()}>
-          🏰 Castle
+          🏰 {tBuildingName(BuildingType.Castle, locale)}
         </button>
       </div>
       <div class="m-action-grid-2">
-        <button type="button" class="m-action-btn primary" onClick={() => store.commands.recruitQuickUnit('geologist')}>
-          ⛏️ Train Geologist
+        <button
+          type="button"
+          class="m-action-btn primary"
+          onClick={() => store.commands.recruitQuickUnit('geologist')}
+        >
+          ⛏️ {t('m.drawer.recruitGeologist')}
         </button>
-        <button type="button" class="m-action-btn" onClick={() => store.commands.selectUnitGroup('geologists')}>
-          Select Geologists ({army.geologists})
+        <button
+          type="button"
+          class="m-action-btn"
+          onClick={() => store.commands.selectUnitGroup('geologists')}
+        >
+          {t('m.drawer.selectGeologists', { count: army.geologists })}
         </button>
       </div>
     </section>
@@ -33,11 +53,12 @@ export function SettlersDrawer({ state, store }: { state: GameStoreState; store:
 }
 
 export function EconomyDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
-  const pairs: Array<{ label: string; resource: ResourceType; building: BuildingType }> = [
-    { label: 'Coal → Iron Smelter', resource: ResourceType.Coal, building: BuildingType.IronSmelter },
-    { label: 'Coal → Gold Smelter', resource: ResourceType.Coal, building: BuildingType.GoldSmelter },
-    { label: 'Iron → Toolsmith', resource: ResourceType.IronIngots, building: BuildingType.Toolsmith },
-    { label: 'Iron → Weaponsmith', resource: ResourceType.IronIngots, building: BuildingType.Weaponsmith },
+  const { locale, t } = useTranslation();
+  const pairs: Array<{ resource: ResourceType; building: BuildingType }> = [
+    { resource: ResourceType.Coal, building: BuildingType.IronSmelter },
+    { resource: ResourceType.Coal, building: BuildingType.GoldSmelter },
+    { resource: ResourceType.IronIngots, building: BuildingType.Toolsmith },
+    { resource: ResourceType.IronIngots, building: BuildingType.Weaponsmith },
   ];
   const current = store.commands.getDistributionSnapshot();
   const getWeight = (r: ResourceType, b: BuildingType) =>
@@ -45,14 +66,15 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
 
   return (
     <section class="m-drawer" data-testid="economy-drawer">
-      <div class="m-drawer-title">Settlers IV Goods Priority</div>
+      <div class="m-drawer-title">{t('m.drawer.goodsPriority')}</div>
       <div class="m-dist-list">
         {pairs.map((p) => {
           const w = getWeight(p.resource, p.building);
           return (
             <div class="m-dist-row" key={`${p.resource}-${p.building}`}>
               <span class="m-dist-label">
-                <ResourceIcon resource={p.resource} size={15} /> {p.label}
+                <ResourceIcon resource={p.resource} size={15} />{' '}
+                {tResourceName(p.resource, locale)} → {tBuildingName(p.building, locale)}
               </span>
               <div class="m-seg-group">
                 {[1, 3, 5].map((val) => (
@@ -62,7 +84,11 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
                     class={`m-seg-btn ${w === val ? 'active' : ''}`}
                     onClick={() => store.commands.setDistributionPriority(p.resource, p.building, val)}
                   >
-                    {val === 1 ? 'Low' : val === 3 ? 'Med' : 'High'}
+                    {val === 1
+                      ? t('m.drawer.prioLow')
+                      : val === 3
+                        ? t('m.drawer.prioMed')
+                        : t('m.drawer.prioHigh')}
                   </button>
                 ))}
               </div>
@@ -71,35 +97,62 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
         })}
       </div>
       <div class="m-muted" style={{ marginTop: '6px' }}>
-        Weapons: <b>{state.resources[ResourceType.Weapons] ?? 0}</b> · Tools: <b>{state.resources[ResourceType.Tools] ?? 0}</b> · Bread: <b>{state.resources[ResourceType.Bread] ?? 0}</b>
+        {tResourceName(ResourceType.Weapons, locale)}: <b>{state.resources[ResourceType.Weapons] ?? 0}</b>{' '}
+        · {tResourceName(ResourceType.Tools, locale)}: <b>{state.resources[ResourceType.Tools] ?? 0}</b>{' '}
+        · {tResourceName(ResourceType.Bread, locale)}: <b>{state.resources[ResourceType.Bread] ?? 0}</b>
       </div>
     </section>
   );
 }
 
 export function ArmyDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
+  const { t } = useTranslation();
   const { army } = state;
   return (
     <section class="m-drawer" data-testid="army-drawer">
       <div class="m-drawer-row">
-        <strong>⚔️ Army ({army.totalSoldiers})</strong>
-        <span class="m-status-pill">Strength {army.combatStrength}%</span>
+        <strong>
+          ⚔️ {t('m.dock.army')} ({army.totalSoldiers})
+        </strong>
+        <span class="m-status-pill">
+          {t('m.drawer.combatStrength', { pct: army.combatStrength })}
+        </span>
       </div>
       <div class="m-action-grid-2">
-        <button type="button" class="m-action-btn primary" onClick={() => store.commands.selectUnitGroup('all_army')}>
-          Select All ({army.totalSoldiers})
+        <button
+          type="button"
+          class="m-action-btn primary"
+          onClick={() => store.commands.selectUnitGroup('all_army')}
+        >
+          {t('m.drawer.selectAllCount', { count: army.totalSoldiers })}
         </button>
-        <button type="button" class="m-action-btn" onClick={() => store.commands.selectUnitGroup('swordsmen')}>
-          ⚔️ Swords ({army.swordsmen})
+        <button
+          type="button"
+          class="m-action-btn"
+          onClick={() => store.commands.selectUnitGroup('swordsmen')}
+        >
+          ⚔️ {t('m.drawer.selectSwords')} ({army.swordsmen})
         </button>
-        <button type="button" class="m-action-btn" onClick={() => store.commands.selectUnitGroup('archers')}>
-          🏹 Archers ({army.archers})
+        <button
+          type="button"
+          class="m-action-btn"
+          onClick={() => store.commands.selectUnitGroup('archers')}
+        >
+          🏹 {t('m.drawer.selectArchers')} ({army.archers})
         </button>
-        <button type="button" class="m-action-btn" onClick={() => store.commands.recruitQuickUnit('swordsman')}>
-          + Train Sword (1 ⚔️)
+        <button
+          type="button"
+          class="m-action-btn"
+          onClick={() => store.commands.recruitQuickUnit('swordsman')}
+        >
+          + {t('m.drawer.trainSwordsman')} (1 ⚔️)
         </button>
-        <button type="button" class="m-action-btn" onClick={() => store.commands.recruitQuickUnit('archer')}>
-          + Train Archer (1 ⚔️)
+        <button
+          type="button"
+          class="m-action-btn"
+          onClick={() => store.commands.recruitQuickUnit('archer')}
+        >
+          + {t('m.drawer.trainArcher')} (1 ⚔️)
         </button>
       </div>
     </section>
@@ -107,6 +160,7 @@ export function ArmyDrawer({ state, store }: { state: GameStoreState; store: Gam
 }
 
 export function MapDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
+  const { t } = useTranslation();
   return (
     <section class="m-drawer m-map-drawer" data-testid="map-drawer">
       <div class="m-map-layout">
@@ -117,27 +171,30 @@ export function MapDrawer({ state, store }: { state: GameStoreState; store: Game
             class={`m-action-btn ${state.pingMode ? 'primary' : ''}`}
             onClick={() => store.commands.togglePingMode()}
           >
-            📍 {state.pingMode ? 'Tap Map to Ping' : 'Ping Ally'}
+            📍 {state.pingMode ? t('m.drawer.pingActive') : t('m.drawer.pingMap')}
           </button>
 
           {state.mpConnected && (
             <div class="m-quick-chat">
-              {QUICK_CHATS.map((msg) => (
-                <button
-                  type="button"
-                  key={msg}
-                  class="m-chip-btn"
-                  onClick={() => store.commands.sendCouchChat(msg)}
-                >
-                  {msg}
-                </button>
-              ))}
+              {QUICK_CHAT_KEYS.map((key) => {
+                const msg = t(key);
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    class="m-chip-btn"
+                    onClick={() => store.commands.sendCouchChat(msg)}
+                  >
+                    {msg}
+                  </button>
+                );
+              })}
             </div>
           )}
 
           <div class="m-alert-list">
             {state.alerts.length === 0 ? (
-              <div class="m-muted">All quiet in your realm.</div>
+              <div class="m-muted">{t('m.drawer.allQuiet')}</div>
             ) : (
               state.alerts.slice(0, 3).map((a) => (
                 <button
