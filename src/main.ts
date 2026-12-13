@@ -202,7 +202,6 @@ store.commands = {
 
   startPlaceBuilding: (kind) => session?.startPlaceBuilding(kind),
   startPlaceDecoration: (tier) => session?.startPlaceDecoration(tier),
-  startPaveRoad: () => session?.startPaveRoad(),
   confirmPlacement: () => session?.confirmPlacement(),
   cancelModes: () => session?.cancelModes(),
 

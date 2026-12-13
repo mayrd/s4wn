@@ -130,9 +130,10 @@ export class Pathfinder {
 
     const startIdx = start.y * width + start.x;
     const goalIdx = goal.y * width + goal.x;
+    const heuristicScale = map.roadSpeedResolver ? 0.8 : 1.0;
 
     gScore[startIdx] = 0;
-    fScore[startIdx] = Pathfinder.heuristic(start, goal);
+    fScore[startIdx] = Pathfinder.heuristic(start, goal) * heuristicScale;
 
     openSet.push(startIdx);
 
@@ -173,8 +174,10 @@ export class Pathfinder {
         if (!Pathfinder.isPassableFor(map, neighbor.x, neighbor.y, unitKind)) continue;
 
         // Terrain traversal cost: speedMultiplier gives 0.5-1.0 for difficult terrain.
-        // Cost = 1 / speedMultiplier, so slower terrain costs more.
-        const speedMult = map.speedMultiplier(neighbor.x, neighbor.y);
+        // Cost = 1 / (terrainSpeed * roadPreference), gently drawing settlers onto beaten paths.
+        const speedMult =
+          map.speedMultiplier(neighbor.x, neighbor.y) *
+          map.getRoadSpeedMultiplier(neighbor.x, neighbor.y);
         const terrainCost = 1.0 / Math.max(speedMult, 0.1);
 
         // Diagonal moves cost slightly more (sqrt(2) factor)
@@ -188,7 +191,7 @@ export class Pathfinder {
         if (!inOpenSet || tentativeG < gScore[neighborIdx]) {
           cameFrom.set(neighborIdx, { x: currentX, y: currentY });
           gScore[neighborIdx] = tentativeG;
-          fScore[neighborIdx] = gScore[neighborIdx] + Pathfinder.heuristic(neighbor, goal);
+          fScore[neighborIdx] = gScore[neighborIdx] + Pathfinder.heuristic(neighbor, goal) * heuristicScale;
 
           if (!inOpenSet) {
             openSet.push(neighborIdx);

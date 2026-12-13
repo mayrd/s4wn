@@ -45,9 +45,12 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('dock-army')).toBeVisible();
     await expect(page.getByTestId('dock-map')).toBeVisible();
 
-    // 5. Open Build Drawer, choose Woodcutter -> placement confirm bar appears
+    // 5. Open Build Drawer, verify manual road paving button is gone, choose Woodcutter -> placement confirm bar appears
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-drawer')).toBeVisible();
+    await page.getByRole('button', { name: 'Decor', exact: true }).click();
+    await expect(page.getByTestId('build-btn-road')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Raw', exact: true }).click();
     await page.getByTestId('build-btn-12').click(); // BuildingType.Woodcutter = 12
     await expect(page.getByTestId('placement-bar')).toBeVisible();
 

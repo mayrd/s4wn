@@ -39,6 +39,7 @@ import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
 import { scanNearbyBuildSpots, getBuildingInfluenceRadius, isMineBuilding } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
+import { FOOTPATH_VISIBLE_WEAR, PACKED_ROAD_WEAR_THRESHOLD } from '../game/RoadNetwork';
 
 export interface ActiveMapPing {
   x: number;
@@ -91,9 +92,7 @@ export interface WorkBurstFx {
 export interface RenderOverlayState {
   placingBuilding: BuildingType | null;
   placingDecoration: DecorationTier | 'fountain' | 'lantern' | 'flowers' | null;
-  pavingRoadMode: boolean;
   previewTile: { x: number; y: number } | null;
-  roadPreviewTiles: Array<{ x: number; y: number }>;
   selectedBuildingIndex: number | null;
   selectedUnitIds: ReadonlySet<number>;
   settingWorkArea: boolean;
@@ -366,18 +365,28 @@ export class IsoWorldRenderer {
           }
         }
 
-        // Roads & organic worn footpaths
-        const hasStoneRoad = loop.roadNetwork.hasStoneRoad(tx, ty);
+        // Organic Settlers IV automatic worn footpaths & packed main roads
         const roadWear = loop.roadNetwork.getWear(tx, ty);
-        if (hasStoneRoad) {
-          const rSp = this.roadPool.acquire(this.sprites.get('road_stone'));
-          rSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-          rSp.position.set(pos.x, pos.y);
-        } else if (roadWear > 0.22) {
-          const rSp = this.roadPool.acquire(this.sprites.get('road_dirt'));
-          rSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-          rSp.position.set(pos.x, pos.y);
-          rSp.alpha = Math.min(0.88, roadWear);
+        const isMainRoad = roadWear >= PACKED_ROAD_WEAR_THRESHOLD;
+        if (roadWear >= FOOTPATH_VISIBLE_WEAR) {
+          const dirtSp = this.roadPool.acquire(this.sprites.get('road_dirt'));
+          dirtSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+          dirtSp.position.set(pos.x, pos.y);
+          const dirtT = Math.min(
+            1,
+            (roadWear - FOOTPATH_VISIBLE_WEAR) / (PACKED_ROAD_WEAR_THRESHOLD - FOOTPATH_VISIBLE_WEAR),
+          );
+          dirtSp.alpha = isMainRoad ? 0.86 : 0.28 + dirtT * 0.62;
+          if (isMainRoad) {
+            const stoneSp = this.roadPool.acquire(this.sprites.get('road_stone'));
+            stoneSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+            stoneSp.position.set(pos.x, pos.y);
+            const stoneT = Math.min(
+              1,
+              (roadWear - PACKED_ROAD_WEAR_THRESHOLD) / (1 - PACKED_ROAD_WEAR_THRESHOLD),
+            );
+            stoneSp.alpha = 0.55 + stoneT * 0.37;
+          }
         }
 
         // Colored territory border edges
@@ -387,7 +396,7 @@ export class IsoWorldRenderer {
         }
 
         // Animated Nature & Ambient Biome Scatter
-        const blocked = map.isBlockedByBuilding(tx, ty) || hasStoneRoad;
+        const blocked = map.isBlockedByBuilding(tx, ty) || isMainRoad;
         if (!blocked) {
           const hash = Math.abs((tx * 73 + ty * 31) ^ (tx * 17)) & 31;
 
@@ -419,7 +428,7 @@ export class IsoWorldRenderer {
               rockSp.zIndex = isoDepth(tx, ty, 4);
               if (!visible) rockSp.tint = 0x8ea0b2;
             }
-          } else if (tile.terrain === Terrain.Grass && roadWear < 0.25) {
+          } else if (tile.terrain === Terrain.Grass && roadWear < FOOTPATH_VISIBLE_WEAR) {
             const flipX = ((tx * 3 + ty * 7) & 1) === 1;
             if (touchesWater && hash < 14) {
               // Swaying cattail reeds along lakeshores & streams!
@@ -947,16 +956,6 @@ export class IsoWorldRenderer {
           gSp.tint = valid ? 0xd8ffe4 : 0xff9a9a;
           gSp.zIndex = isoDepth(x, y, 40);
         }
-      }
-    }
-
-    if (overlay.pavingRoadMode && overlay.roadPreviewTiles.length > 0) {
-      for (const pt of overlay.roadPreviewTiles) {
-        const t = map.get(pt.x, pt.y);
-        if (!t) continue;
-        const pos = tileToIso(pt.x, pt.y, t.elevation);
-        const ok = t.territory === localPlayerId && map.isBuildable(pt.x, pt.y);
-        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, ok ? 0xf2c94c : 0xff5a5a, 0.45, 0xffffff, 1.5);
       }
     }
   }

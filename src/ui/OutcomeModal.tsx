@@ -20,7 +20,7 @@ export function OutcomeModal({ state, store }: { state: GameStoreState; store: G
               <b>{state.matchStats.buildingsConstructed}</b>
             </div>
             <div class="m-stat-box">
-              <small>Roads</small>
+              <small>Trails</small>
               <b>{state.matchStats.stoneRoadsBuilt}</b>
             </div>
             <div class="m-stat-box">

@@ -66,7 +66,7 @@ describe('MultiplayerNetcode (Track 4 — 2P Lockstep & Relay Client)', () => {
     expect(host.canAdvanceTick(0)).toBe(true);
     expect(host.canAdvanceTick(1)).toBe(true);
 
-    host.queueLocalCommand({ tick: 0, type: 'build_road', payload: { x: 10, y: 10 } });
+    host.queueLocalCommand({ tick: 0, type: 'place_decoration', payload: { tier: 'small', x: 10, y: 10 } });
     guest.queueLocalCommand({ tick: 0, type: 'recruit_unit', payload: { kind: 1 } });
 
     const outHost = host.flushLocalTurn(0, 'aaaaaaaa');
@@ -88,8 +88,8 @@ describe('MultiplayerNetcode (Track 4 — 2P Lockstep & Relay Client)', () => {
     // Both peers drain identical deterministic order (player 1 before player 2)
     const hostCmds = host.drainCommandsForTick(2);
     const guestCmds = guest.drainCommandsForTick(2);
-    expect(hostCmds.map((c) => `${c.playerId}:${c.type}`)).toEqual(['1:build_road', '2:recruit_unit']);
-    expect(guestCmds.map((c) => `${c.playerId}:${c.type}`)).toEqual(['1:build_road', '2:recruit_unit']);
+    expect(hostCmds.map((c) => `${c.playerId}:${c.type}`)).toEqual(['1:place_decoration', '2:recruit_unit']);
+    expect(guestCmds.map((c) => `${c.playerId}:${c.type}`)).toEqual(['1:place_decoration', '2:recruit_unit']);
     expect(host.desyncs).toHaveLength(0);
 
     // Inject mismatched checksum -> desync reported cleanly
@@ -167,7 +167,7 @@ describe('MultiplayerNetcode (Track 4 — 2P Lockstep & Relay Client)', () => {
 
     // Waiting on P2, P3, P4
     expect(p1.canAdvanceTick(2)).toBe(false);
-    p1.receiveRemoteTurn(2, [{ tick: 2, type: 'pave_road', payload: { tiles: [] } }], undefined, 2);
+    p1.receiveRemoteTurn(2, [{ tick: 2, type: 'toggle_pause_building', payload: { buildingIndex: 0 } }], undefined, 2);
     expect(p1.canAdvanceTick(2)).toBe(false);
     p1.receiveRemoteTurn(2, [{ tick: 2, type: 'move_units', payload: { ids: [1], x: 9, y: 9 } }], undefined, 3);
     expect(p1.canAdvanceTick(2)).toBe(false);
@@ -178,7 +178,7 @@ describe('MultiplayerNetcode (Track 4 — 2P Lockstep & Relay Client)', () => {
     const drained = p1.drainCommandsForTick(2);
     expect(drained.map((c) => `${c.playerId}:${c.type}`)).toEqual([
       '1:place_building',
-      '2:pave_road',
+      '2:toggle_pause_building',
       '3:move_units',
       '4:recruit_unit',
     ]);

@@ -131,6 +131,7 @@ export class GameLoop {
     this.aiControllers = [this.enemyAI];
     this.constructionManager = new ConstructionManager();
     this.roadNetwork = new RoadNetwork(map.width, map.height);
+    this.map.roadSpeedResolver = (x, y) => this.roadNetwork.getPathPreferenceMultiplier(x, y);
     this.distribution = new EconomyDistribution();
     this.geologist = new GeologistSystem(map);
     this.alertInbox = new AlertInbox();
@@ -233,14 +234,15 @@ export class GameLoop {
       this.unitManager.tickGarrisons(this.economy);
     }
 
-    // Record organic dirt footpath wear under moving settlers
+    // Record organic Settlers IV footpath/road wear under moving settlers
     for (const u of this.unitManager.getAliveUnits()) {
       if (u.state === UnitState.Moving && !u.isInsideBuilding) {
-        this.roadNetwork.recordFootstep(u.x, u.y, 0.035);
+        const wearStep = u.carrying ? 0.018 : 0.013;
+        this.roadNetwork.recordFootstep(u.x, u.y, wearStep, this.map);
       }
     }
     if (isFullTick) {
-      this.roadNetwork.decayUnused(0.0004);
+      this.roadNetwork.decayUnused(0.004);
     }
 
     // Worker AI
@@ -845,7 +847,7 @@ export class GameLoop {
     }
 
     this.matchStats.veinsDiscovered = this.geologist.getDiscoveredVeins().length;
-    this.matchStats.stoneRoadsBuilt = this.roadNetwork.getAllStoneRoads().length;
+    this.matchStats.stoneRoadsBuilt = this.roadNetwork.getAllWornRoads().length;
 
     if (this.state.ticks === 1 || this.state.ticks % 50 === 0) {
       let territoryTiles = 0;
@@ -923,6 +925,7 @@ export class GameLoop {
     if (data.roads) {
       this.roadNetwork.deserialize(data.roads);
     }
+    this.map.roadSpeedResolver = (x, y) => this.roadNetwork.getPathPreferenceMultiplier(x, y);
 
     this.matchStats = new MatchStatsTracker();
     if (data.matchStats) {

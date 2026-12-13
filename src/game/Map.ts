@@ -175,6 +175,13 @@ export class Map {
     }
   }
 
+  /** Optional road/footpath preference resolver attached by GameLoop for path convergence. */
+  public roadSpeedResolver: ((x: number, y: number) => number) | null = null;
+
+  getRoadSpeedMultiplier(x: number, y: number): number {
+    return this.roadSpeedResolver ? this.roadSpeedResolver(x, y) : 1.0;
+  }
+
   speedMultiplier(x: number, y: number): number {
     const tile = this.get(x, y);
     if (!tile) return 1.0;

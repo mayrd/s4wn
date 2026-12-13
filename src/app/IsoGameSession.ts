@@ -21,7 +21,6 @@ import {
 import { BuildingType, ResourceType, garrisonCapacity } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { DecorationTier } from '../game/Decorations';
-import { traceRoadLine } from '../game/RoadNetwork';
 import { evaluateBuildingStatus } from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { type FoleySoundId } from '../audio/FoleySynth';
@@ -76,8 +75,6 @@ export class IsoGameSession {
   private selectedUnitIds = new Set<number>();
   private previewTile: { x: number; y: number } | null = null;
   private hoverTile: { x: number; y: number } | null = null;
-  private roadStartTile: { x: number; y: number } | null = null;
-  private roadPreviewTiles: Array<{ x: number; y: number }> = [];
 
   // Visual FX queues
   private pings: ActiveMapPing[] = [];
@@ -140,24 +137,8 @@ export class IsoGameSession {
 
     this.input = new IsoInputController(this.canvas, this.camera, {
       getElevation: (tx, ty) => this.loop.map.get(Math.round(tx), Math.round(ty))?.elevation ?? 0,
-      isRoadDragActive: () => this.store.state.pavingRoadMode,
       onTapTile: (tx, ty) => this.handleTapTile(tx, ty),
       onHoverTile: (tx, ty) => this.handleHoverTile(tx, ty),
-      onRoadDragStart: (tx, ty) => {
-        this.roadStartTile = { x: tx, y: ty };
-        this.roadPreviewTiles = [{ x: tx, y: ty }];
-        this.store.update({ pendingRoadCount: 1 });
-      },
-      onRoadDragMove: (tx, ty) => {
-        if (!this.roadStartTile) return;
-        this.roadPreviewTiles = traceRoadLine(this.roadStartTile.x, this.roadStartTile.y, tx, ty);
-        this.store.update({ pendingRoadCount: this.roadPreviewTiles.length });
-      },
-      onRoadDragEnd: (tx, ty) => {
-        if (!this.roadStartTile) return;
-        this.roadPreviewTiles = traceRoadLine(this.roadStartTile.x, this.roadStartTile.y, tx, ty);
-        this.store.update({ pendingRoadCount: this.roadPreviewTiles.length });
-      },
       onFirstInteraction: () => {
         this.sound.unlock();
       },
@@ -325,9 +306,7 @@ export class IsoGameSession {
     this.renderer.render(dt, this.loop, this.wildlife, this.camera, {
       placingBuilding: this.store.state.placingBuilding,
       placingDecoration: this.store.state.placingDecoration,
-      pavingRoadMode: this.store.state.pavingRoadMode,
       previewTile: this.previewTile ?? this.hoverTile,
-      roadPreviewTiles: this.roadPreviewTiles,
       selectedBuildingIndex: this.selectedBuildingIndex,
       selectedUnitIds: this.selectedUnitIds,
       settingWorkArea: this.store.state.settingWorkArea,
@@ -449,18 +428,6 @@ export class IsoGameSession {
         } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
           this.store.showToast(res.reason);
-        }
-        break;
-      }
-      case 'pave_road': {
-        const tiles = (p.tiles as Array<{ x: number; y: number }>) ?? [];
-        let paved = 0;
-        for (const t of tiles) {
-          if (this.loop.roadNetwork.buildStoneRoad(t.x, t.y, this.loop.map, ownerId)) paved++;
-        }
-        if (paved > 0 && ownerId === this.loop.localPlayerId) {
-          this.sound.play('build', 0.55);
-          this.store.showToast(`Paved ${paved} cobblestone tiles (+25% speed)`);
         }
         break;
       }
@@ -766,16 +733,13 @@ export class IsoGameSession {
     this.selectedUnitIds.clear();
     this.previewTile = null;
     this.hoverTile = null;
-    this.roadPreviewTiles = [];
     this.store.update({
       activeTab: 'none',
       placingBuilding: kind,
       placingDecoration: null,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
-      pendingRoadCount: 0,
     });
   }
 
@@ -788,43 +752,14 @@ export class IsoGameSession {
       activeTab: 'none',
       placingBuilding: null,
       placingDecoration: tier,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
     });
   }
 
-  startPaveRoad(): void {
-    this.selectedBuildingIndex = null;
-    this.selectedUnitIds.clear();
-    this.previewTile = null;
-    this.hoverTile = null;
-    this.roadPreviewTiles = [];
-    this.store.update({
-      activeTab: 'none',
-      placingBuilding: null,
-      placingDecoration: null,
-      pavingRoadMode: true,
-      settingWorkArea: false,
-      pingMode: false,
-      pendingRoadCount: 0,
-    });
-    this.store.showToast('Drag across your land to preview road, then tap Confirm');
-  }
-
   confirmPlacement(): void {
     const st = this.store.state;
-    if (st.pavingRoadMode && this.roadPreviewTiles.length > 0) {
-      this.dispatchCommand({
-        type: 'pave_road',
-        payload: { tiles: [...this.roadPreviewTiles] },
-      });
-      this.roadPreviewTiles = [];
-      this.roadStartTile = null;
-      this.store.update({ pavingRoadMode: false, pendingRoadCount: 0 });
-      return;
-    }
     const targetTile = this.previewTile ?? this.hoverTile;
     if (st.placingBuilding !== null && targetTile) {
       this.dispatchCommand({
@@ -846,16 +781,12 @@ export class IsoGameSession {
   cancelModes(): void {
     this.previewTile = null;
     this.hoverTile = null;
-    this.roadStartTile = null;
-    this.roadPreviewTiles = [];
     this.store.update({
       placingBuilding: null,
       placingDecoration: null,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
-      pendingRoadCount: 0,
     });
   }
 

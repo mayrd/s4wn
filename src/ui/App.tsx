@@ -26,13 +26,10 @@ export function App({ store }: { store: GameStore }) {
   const isPlacing =
     state.placingBuilding !== null ||
     state.placingDecoration !== null ||
-    state.pavingRoadMode ||
     state.settingWorkArea ||
     state.pingMode;
 
-  const canConfirm =
-    (state.pavingRoadMode && state.pendingRoadCount > 0) ||
-    Boolean(state.pendingPlacementTile?.valid);
+  const canConfirm = Boolean(state.pendingPlacementTile?.valid);
 
   return (
     <div class="m-root m-playing">
@@ -80,26 +77,22 @@ export function App({ store }: { store: GameStore }) {
       {/* Floating Toast Notification */}
       {state.toast && <div class="m-toast">{state.toast}</div>}
 
-      {/* Floating Confirm / Cancel Bar for Placement & Road Paving */}
+      {/* Floating Confirm / Cancel Bar for Placement */}
       {isPlacing && (
         <div class="m-confirm-bar" data-testid="placement-bar">
           <span class="m-confirm-hint">
-            {state.pavingRoadMode
-              ? state.pendingRoadCount > 0
-                ? `Road: ${state.pendingRoadCount} tiles`
-                : 'Drag across land to pave'
-              : state.settingWorkArea
-                ? 'Tap map to set Work Flag'
-                : state.pingMode
-                  ? 'Tap map to Ping Allies'
-                  : state.pendingPlacementTile
-                    ? state.pendingPlacementTile.valid
-                      ? 'Spot ready — tap ✓ to build'
-                      : 'Invalid spot — tap a green badge'
-                    : 'Tap a green spot to place'}
+            {state.settingWorkArea
+              ? 'Tap map to set Work Flag'
+              : state.pingMode
+                ? 'Tap map to Ping Allies'
+                : state.pendingPlacementTile
+                  ? state.pendingPlacementTile.valid
+                    ? 'Spot ready — tap ✓ to build'
+                    : 'Invalid spot — tap a green badge'
+                  : 'Tap a green spot to place'}
           </span>
           <div class="m-confirm-btns">
-            {(state.placingBuilding !== null || state.placingDecoration !== null || state.pavingRoadMode) && (
+            {(state.placingBuilding !== null || state.placingDecoration !== null) && (
               <button
                 type="button"
                 class="m-action-btn primary"

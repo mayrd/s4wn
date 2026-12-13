@@ -79,11 +79,9 @@ export interface GameStoreState {
   buildSubTab: BuildSubTab;
   placingBuilding: BuildingType | null;
   placingDecoration: DecorationTier | null;
-  pavingRoadMode: boolean;
   settingWorkArea: boolean;
   pingMode: boolean;
   pendingPlacementTile: { x: number; y: number; valid: boolean } | null;
-  pendingRoadCount: number;
 
   // Selection
   selectedBuilding: SelectedBuildingSnapshot | null;
@@ -120,10 +118,9 @@ export interface GameCommands {
   togglePause: () => void;
   cycleGameSpeed: () => void;
 
-  // Build, Decor & Roads
+  // Build & Decor
   startPlaceBuilding: (kind: BuildingType) => void;
   startPlaceDecoration: (tier: DecorationTier) => void;
-  startPaveRoad: () => void;
   confirmPlacement: () => void;
   cancelModes: () => void;
 
@@ -194,11 +191,9 @@ export class GameStore {
       buildSubTab: 'raw',
       placingBuilding: null,
       placingDecoration: null,
-      pavingRoadMode: false,
       settingWorkArea: false,
       pingMode: false,
       pendingPlacementTile: null,
-      pendingRoadCount: 0,
       selectedBuilding: null,
       selectedUnits: null,
       army: {

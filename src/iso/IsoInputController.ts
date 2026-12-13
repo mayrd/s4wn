@@ -5,7 +5,6 @@
  * - 1-finger drag: smooth camera pan with flick inertia
  * - 2-finger pinch: smooth zoom centered on pinch midpoint
  * - Tap (< 10px drag): smart contextual tap forwarded to IsoGameSession
- * - Road Paving drag: slides along tiles to preview & pave continuous cobblestone roads
  * - Desktop mouse wheel: smooth cursor-centered zoom
  */
 
@@ -13,12 +12,8 @@ import { IsoCamera } from './IsoCamera';
 
 export interface IsoInputCallbacks {
   getElevation: (tx: number, ty: number) => number;
-  isRoadDragActive: () => boolean;
   onTapTile: (tx: number, ty: number) => void;
   onHoverTile: (tx: number, ty: number) => void;
-  onRoadDragStart: (tx: number, ty: number) => void;
-  onRoadDragMove: (tx: number, ty: number) => void;
-  onRoadDragEnd: (tx: number, ty: number) => void;
   onFirstInteraction?: () => void;
 }
 
@@ -38,7 +33,6 @@ export class IsoInputController {
   private pinchStartDist = 0;
   private pinchStartZoom = 1;
   private dragged = false;
-  private roadDragging = false;
   private interacted = false;
 
   constructor(
@@ -85,13 +79,7 @@ export class IsoInputController {
 
     if (this.pointers.size === 1) {
       this.dragged = false;
-      if (this.cb.isRoadDragActive()) {
-        this.roadDragging = true;
-        const tile = this.camera.screenToTile(pt.x, pt.y, this.cb.getElevation);
-        this.cb.onRoadDragStart(Math.round(tile.x), Math.round(tile.y));
-      }
     } else if (this.pointers.size === 2) {
-      this.roadDragging = false;
       this.dragged = true;
       const [a, b] = Array.from(this.pointers.values());
       this.pinchStartDist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
@@ -131,13 +119,6 @@ export class IsoInputController {
       return;
     }
 
-    if (this.roadDragging) {
-      const tile = this.camera.screenToTile(pt.x, pt.y, this.cb.getElevation);
-      this.cb.onRoadDragMove(Math.round(tile.x), Math.round(tile.y));
-      this.dragged = true;
-      return;
-    }
-
     if (Math.hypot(pt.x - p.startX, pt.y - p.startY) > 10) {
       this.dragged = true;
     }
@@ -152,13 +133,6 @@ export class IsoInputController {
     this.pointers.delete(e.pointerId);
 
     const pt = this.getCanvasPoint(e);
-    if (this.roadDragging) {
-      this.roadDragging = false;
-      const tile = this.camera.screenToTile(pt.x, pt.y, this.cb.getElevation);
-      this.cb.onRoadDragEnd(Math.round(tile.x), Math.round(tile.y));
-      return;
-    }
-
     if (!this.dragged && this.pointers.size === 0) {
       const tile = this.camera.screenToTile(pt.x, pt.y, this.cb.getElevation);
       this.cb.onTapTile(Math.round(tile.x), Math.round(tile.y));

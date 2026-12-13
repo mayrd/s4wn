@@ -14,10 +14,8 @@ export type PlayerSlotId = 1 | 2 | 3 | 4;
 export interface ReplayCommand {
   tick: number;
   type:
-    | 'build_road'
     | 'place_building'
     | 'place_decoration'
-    | 'pave_road'
     | 'move_units'
     | 'attack_move'
     | 'patrol_units'

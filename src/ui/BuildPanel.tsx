@@ -47,7 +47,7 @@ const SUBTABS: Array<{ id: BuildSubTab; label: string }> = [
   { id: 'raw', label: 'Raw' },
   { id: 'food', label: 'Food & Craft' },
   { id: 'settlement', label: 'Town & War' },
-  { id: 'decor', label: 'Decor & Road' },
+  { id: 'decor', label: 'Decor' },
 ];
 
 export function BuildPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
@@ -108,21 +108,6 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
         </div>
       ) : (
         <div class="m-build-grid">
-          <button
-            type="button"
-            class="m-build-card"
-            data-testid="build-btn-road"
-            onClick={() => store.commands.startPaveRoad()}
-          >
-            <div class="m-build-head">
-              <span class="m-build-emoji">🛣️</span>
-              <span class="m-build-name">Stone Road</span>
-            </div>
-            <div class="m-cost-row">
-              <span class="m-cost-chip">+25% speed · Drag</span>
-            </div>
-          </button>
-
           {decorList.map((d) => {
             const ok =
               (state.resources[ResourceType.Planks] ?? 0) >= d.cost.planks &&
