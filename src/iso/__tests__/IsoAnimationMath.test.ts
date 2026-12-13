@@ -163,4 +163,34 @@ describe('IsoAnimationMath', () => {
     expect(computeSproutSaplingScale(0.495, 0.9)).toBeGreaterThan(1.0);
     expect(computeSproutSaplingScale(0.9, 0.9)).toBeCloseTo(1.0, 4);
   });
+
+  test('world scale constants keep settlers, wares, and wildlife proportioned to buildings', async () => {
+    const {
+      UNIT_WORLD_SCALE,
+      CARRIED_WARE_SCALE,
+      GROUND_WARE_SCALE,
+      WILDLIFE_GRAZER_SCALE,
+      WILDLIFE_BUTTERFLY_SCALE,
+      WILDLIFE_BIRD_SCALE,
+    } = await import('../IsoAnimationMath');
+
+    const settlerPx = 34 * UNIT_WORLD_SCALE;
+    const smallHouseRatio = settlerPx / 83.5;
+    const castleRatio = settlerPx / 131;
+
+    expect(smallHouseRatio).toBeGreaterThanOrEqual(0.18);
+    expect(smallHouseRatio).toBeLessThanOrEqual(0.25);
+    expect(castleRatio).toBeGreaterThanOrEqual(0.13);
+    expect(castleRatio).toBeLessThanOrEqual(0.17);
+
+    expect(CARRIED_WARE_SCALE).toBeGreaterThan(0.5);
+    expect(CARRIED_WARE_SCALE).toBeLessThan(0.8);
+    expect(GROUND_WARE_SCALE).toBeGreaterThan(0.5);
+    expect(GROUND_WARE_SCALE).toBeLessThan(0.8);
+
+    expect(26 * WILDLIFE_GRAZER_SCALE).toBeLessThan(settlerPx);
+    expect(21 * WILDLIFE_BUTTERFLY_SCALE).toBeLessThan(10);
+    expect(WILDLIFE_BIRD_SCALE).toBeGreaterThan(0.4);
+    expect(WILDLIFE_BIRD_SCALE).toBeLessThan(0.7);
+  });
 });

@@ -10,6 +10,14 @@ import type { BuildingData } from '../game/Economy';
 import { UnitState } from '../game/types';
 import { velocityToIsoFacing } from './IsoProjection';
 
+/** World-space scale constants keeping settlers, wares, and wildlife proportioned to buildings. */
+export const UNIT_WORLD_SCALE = 0.56;
+export const CARRIED_WARE_SCALE = 0.62;
+export const GROUND_WARE_SCALE = 0.72;
+export const WILDLIFE_GRAZER_SCALE = 0.54;
+export const WILDLIFE_BUTTERFLY_SCALE = 0.38;
+export const WILDLIFE_BIRD_SCALE = 0.52;
+
 export interface UnitMotionTrack {
   prevX: number;
   prevY: number;

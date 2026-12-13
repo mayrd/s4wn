@@ -21,7 +21,13 @@ import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
   type BuildingAnimState,
+  CARRIED_WARE_SCALE,
+  GROUND_WARE_SCALE,
+  UNIT_WORLD_SCALE,
   type UnitMotionTrack,
+  WILDLIFE_BIRD_SCALE,
+  WILDLIFE_BUTTERFLY_SCALE,
+  WILDLIFE_GRAZER_SCALE,
   computeBuildingAnimationState,
   computeFallingTreePose,
   computeSproutSaplingScale,
@@ -622,7 +628,8 @@ export class IsoWorldRenderer {
       const row = Math.floor(stackIdx / 3);
       const sp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(item.type)));
       sp.anchor.set(0.5, 0.7);
-      sp.position.set(pos.x + (col - 1) * 9, pos.y + 4 - row * 7);
+      sp.position.set(pos.x + (col - 1) * 7, pos.y + 3 - row * 5.5);
+      sp.scale.set(GROUND_WARE_SCALE);
       sp.zIndex = isoDepth(item.x, item.y, 14 + stackIdx * 0.1);
     }
 
@@ -639,7 +646,7 @@ export class IsoWorldRenderer {
       const sp = this.worldPool.acquire(this.sprites.get(`${g.species}_${wf}`));
       sp.anchor.set(0.5, 0.78);
       sp.position.set(pos.x, pos.y);
-      if (Math.cos(g.yaw) < 0) sp.scale.x = -1;
+      sp.scale.set((Math.cos(g.yaw) < 0 ? -1 : 1) * WILDLIFE_GRAZER_SCALE, WILDLIFE_GRAZER_SCALE);
       sp.zIndex = isoDepth(g.x, g.z, 15);
     }
 
@@ -655,6 +662,7 @@ export class IsoWorldRenderer {
       const sp = this.worldPool.acquire(this.sprites.get(`butterfly_${wf}`));
       sp.anchor.set(0.5, 0.7);
       sp.position.set(pos.x, pos.y - 12 - Math.sin(this.elapsed * 5 + i) * 3);
+      sp.scale.set(WILDLIFE_BUTTERFLY_SCALE);
       sp.zIndex = isoDepth(bf.x, bf.z, 30);
     }
 
@@ -670,7 +678,7 @@ export class IsoWorldRenderer {
       const sp = this.worldPool.acquire(this.sprites.get(`bird_${wf}`));
       sp.anchor.set(0.5, 0.5);
       sp.position.set(pos.x, pos.y - 44);
-      if (Math.cos(bd.yaw) < 0) sp.scale.x = -1;
+      sp.scale.set((Math.cos(bd.yaw) < 0 ? -1 : 1) * WILDLIFE_BIRD_SCALE, WILDLIFE_BIRD_SCALE);
       sp.zIndex = isoDepth(bd.x, bd.z, 65);
     }
 
@@ -731,7 +739,7 @@ export class IsoWorldRenderer {
       // Spawn subtle ground footstep dust motes on stride crossings over land
       if (!paused && !isDying && pose.steppedNow && ut && !isWater(ut.terrain) && this.footDust.length < 96) {
         this.footDust.push({
-          x: pos.x + (pose.facingFlip ? 3 : -3),
+          x: pos.x + (pose.facingFlip ? 2 : -2),
           y: pos.y + 1,
           age: 0,
           maxAge: 0.55,
@@ -742,11 +750,11 @@ export class IsoWorldRenderer {
       // Crisp player-colored ground ring (subtle on civilians so meadow stays natural)
       if (!isDying) {
         if (overlay.selectedUnitIds.has(u.id)) {
-          this.overlayGfx.ellipse(pos.x, pos.y + 1, 15, 7.5).stroke({ color: 0xffe066, width: 2.4 });
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 10, 5).stroke({ color: 0xffe066, width: 2.0 });
         } else if (u.canFight() || (u.ownerId && u.ownerId !== localPlayerId)) {
-          this.overlayGfx.ellipse(pos.x, pos.y + 1, 10, 5).stroke({ color: pCol, width: 1.2, alpha: 0.45 });
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 6.8, 3.4).stroke({ color: pCol, width: 1.1, alpha: 0.45 });
         } else {
-          this.overlayGfx.ellipse(pos.x, pos.y + 1, 9.5, 4.8).stroke({ color: pCol, width: 1.0, alpha: 0.25 });
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 6.0, 3.0).stroke({ color: pCol, width: 0.9, alpha: 0.24 });
         }
       }
 
@@ -762,13 +770,13 @@ export class IsoWorldRenderer {
       );
       const uSp = this.worldPool.acquire(uTex);
       uSp.anchor.set(0.5, 0.88);
-      uSp.position.set(pos.x, pos.y + pose.bobY);
-      uSp.scale.set((pose.facingFlip ? -1 : 1) * pose.scaleX, pose.scaleY);
+      uSp.position.set(pos.x, pos.y + pose.bobY * UNIT_WORLD_SCALE);
+      uSp.scale.set((pose.facingFlip ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
       if (isDying && u.dyingTimer !== null) {
         const dp = 1 - Math.max(0, Math.min(1, u.dyingTimer));
         uSp.alpha = Math.max(0, 1 - dp);
         uSp.rotation = (pose.facingFlip ? -1 : 1) * dp * 1.15;
-        uSp.position.y += dp * 6;
+        uSp.position.y += dp * 3.5;
       }
       uSp.zIndex = isoDepth(pose.renderX, pose.renderY, 19);
 
@@ -777,8 +785,8 @@ export class IsoWorldRenderer {
         if (u.state === UnitState.Fighting) {
           const isArcher = u.kind === UnitKind.Bowman;
           this.drawToolGlintArc(
-            pos.x + (pose.facingFlip ? -10 : 10),
-            pos.y - 18,
+            pos.x + (pose.facingFlip ? -6 : 6),
+            pos.y - 10,
             pose.facingFlip,
             isArcher ? 0xffe898 : 0xeef6ff,
             pose.workFrame,
@@ -792,7 +800,13 @@ export class IsoWorldRenderer {
                 : u.workTool === 'scythe'
                   ? 0xfff0a0
                   : 0xf4c44e;
-          this.drawToolGlintArc(pos.x + (pose.facingFlip ? -9 : 9), pos.y - 15, pose.facingFlip, arcColor, pose.workFrame);
+          this.drawToolGlintArc(
+            pos.x + (pose.facingFlip ? -5.5 : 5.5),
+            pos.y - 8.5,
+            pose.facingFlip,
+            arcColor,
+            pose.workFrame,
+          );
           const sparkColor =
             u.workTool === 'axe'
               ? 0xdca862
@@ -801,7 +815,7 @@ export class IsoWorldRenderer {
                 : u.workTool === 'scythe'
                   ? 0xf4d862
                   : 0xf7d26c;
-          this.drawWorkshopFleck(pos.x + (pose.facingFlip ? -10 : 10), pos.y - 11, sparkColor, u.id);
+          this.drawWorkshopFleck(pos.x + (pose.facingFlip ? -6 : 6), pos.y - 6.5, sparkColor, u.id);
         }
       }
 
@@ -809,19 +823,20 @@ export class IsoWorldRenderer {
       if (!isDying && u.carrying) {
         const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(u.carrying.resource)));
         wareSp.anchor.set(0.5, 0.5);
+        wareSp.scale.set(CARRIED_WARE_SCALE);
         wareSp.position.set(
-          pos.x + (pose.facingFlip ? -8 : 8) + pose.wareOffsetX,
-          pos.y - 20 + pose.wareOffsetY,
+          pos.x + (pose.facingFlip ? -5 : 5) + pose.wareOffsetX * UNIT_WORLD_SCALE,
+          pos.y - 11 + pose.wareOffsetY * UNIT_WORLD_SCALE,
         );
         wareSp.zIndex = isoDepth(pose.renderX, pose.renderY, pose.backFacing ? 18 : 20);
       }
 
       // Player-colored HP bar above injured or selected fighting units
       if (!isDying && u.canFight() && (u.hp < u.getMaxHp() || overlay.selectedUnitIds.has(u.id))) {
-        const barW = 20;
+        const barW = 16;
         const hpRatio = Math.max(0, u.hp / Math.max(1, u.getMaxHp()));
-        this.fxGfx.rect(pos.x - barW / 2, pos.y - 44, barW, 3).fill({ color: 0x11161c, alpha: 0.85 });
-        this.fxGfx.rect(pos.x - barW / 2, pos.y - 44, barW * hpRatio, 3).fill({ color: pCol });
+        this.fxGfx.rect(pos.x - barW / 2, pos.y - 27, barW, 2.6).fill({ color: 0x11161c, alpha: 0.85 });
+        this.fxGfx.rect(pos.x - barW / 2, pos.y - 27, barW * hpRatio, 2.6).fill({ color: pCol });
       }
     }
     if (this.unitMotionTracks.size > loop.unitManager.units.length + 32) {
@@ -1190,9 +1205,9 @@ export class IsoWorldRenderer {
     const sweep = frameIdx === 1 ? 0.9 : 1.0;
     const dir = flip ? -1 : 1;
     this.fxGfx
-      .moveTo(x - dir * 6, y - 9 * sweep)
-      .quadraticCurveTo(x + dir * 7, y - 2, x + dir * 2, y + 8)
-      .stroke({ color, width: 2.0, alpha: 0.78 });
+      .moveTo(x - dir * 3.8, y - 5.5 * sweep)
+      .quadraticCurveTo(x + dir * 4.5, y - 1.2, x + dir * 1.4, y + 5.0)
+      .stroke({ color, width: 1.6, alpha: 0.78 });
   }
 
   private renderEffects(loop: GameLoop, overlay: RenderOverlayState): void {
@@ -1201,7 +1216,7 @@ export class IsoWorldRenderer {
     // Ground footstep dust motes
     for (const mote of this.footDust) {
       const p = Math.min(1, mote.age / mote.maxAge);
-      this.fxGfx.circle(mote.x, mote.y - p * 4.5, 1.3 + p * 1.4).fill({
+      this.fxGfx.circle(mote.x, mote.y - p * 3.0, 0.9 + p * 1.0).fill({
         color: mote.color,
         alpha: 0.42 * (1 - p),
       });
