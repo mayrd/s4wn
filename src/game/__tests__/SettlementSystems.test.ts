@@ -4,7 +4,12 @@ import { BuildingType, ResourceType } from '../../economy/types';
 import {
   FOOTPATH_WEAR_THRESHOLD,
   PACKED_ROAD_WEAR_THRESHOLD,
+  ROAD_BIT_E,
+  ROAD_BIT_N,
+  ROAD_BIT_S,
+  ROAD_BIT_W,
   RoadNetwork,
+  computeRoadConnections,
 } from '../RoadNetwork';
 import { Pathfinder } from '../Pathfinder';
 import { EconomyDistribution } from '../EconomyDistribution';
@@ -180,5 +185,45 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
 
     // Pioneers were removed from the game: none are spawned at match start.
     expect(loop.unitManager.units.some((u: any) => u.kind === UnitKind.Pioneer)).toBe(false);
+  });
+
+  test('computeRoadConnections produces accurate 16-state cardinal masks and clean diagonal-only bridges', () => {
+    const active = new Set<string>(['5,5']);
+    const has = (x: number, y: number) => active.has(`${x},${y}`);
+
+    expect(computeRoadConnections(has, 5, 5)).toEqual({ cardinalMask: 0, diagonals: [] });
+
+    // Straight N+S
+    active.add('5,4');
+    active.add('5,6');
+    expect(computeRoadConnections(has, 5, 5).cardinalMask).toBe(ROAD_BIT_N | ROAD_BIT_S);
+
+    // Straight E+W
+    active.clear();
+    active.add('5,5');
+    active.add('4,5');
+    active.add('6,5');
+    expect(computeRoadConnections(has, 5, 5).cardinalMask).toBe(ROAD_BIT_E | ROAD_BIT_W);
+
+    // 90-degree N+E bend (mask 3)
+    active.clear();
+    active.add('5,5');
+    active.add('5,4');
+    active.add('6,5');
+    expect(computeRoadConnections(has, 5, 5)).toEqual({ cardinalMask: ROAD_BIT_N | ROAD_BIT_E, diagonals: [] });
+
+    // Crossroads (mask 15)
+    active.add('5,6');
+    active.add('4,5');
+    expect(computeRoadConnections(has, 5, 5).cardinalMask).toBe(15);
+
+    // Diagonal-only neighbor SE emits ['se'], then disappears once shared E cardinal neighbor joins
+    active.clear();
+    active.add('5,5');
+    active.add('6,6');
+    expect(computeRoadConnections(has, 5, 5)).toEqual({ cardinalMask: 0, diagonals: ['se'] });
+
+    active.add('6,5');
+    expect(computeRoadConnections(has, 5, 5)).toEqual({ cardinalMask: ROAD_BIT_E, diagonals: [] });
   });
 });

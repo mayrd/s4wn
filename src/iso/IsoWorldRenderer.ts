@@ -51,7 +51,11 @@ import {
   shouldDisplayGarrisonBanner,
 } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
-import { FOOTPATH_VISIBLE_WEAR, PACKED_ROAD_WEAR_THRESHOLD } from '../game/RoadNetwork';
+import {
+  FOOTPATH_VISIBLE_WEAR,
+  PACKED_ROAD_WEAR_THRESHOLD,
+  computeRoadConnections,
+} from '../game/RoadNetwork';
 
 export interface ActiveMapPing {
   x: number;
@@ -380,27 +384,52 @@ export class IsoWorldRenderer {
           }
         }
 
-        // Organic Settlers IV automatic worn footpaths & packed main roads
+        // Organic Settlers IV automatic worn footpaths & slender connected cobblestone lanes
         const roadWear = loop.roadNetwork.getWear(tx, ty);
         const isMainRoad = roadWear >= PACKED_ROAD_WEAR_THRESHOLD;
         if (roadWear >= FOOTPATH_VISIBLE_WEAR) {
-          const dirtSp = this.roadPool.acquire(this.sprites.get('road_dirt'));
-          dirtSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-          dirtSp.position.set(pos.x, pos.y);
+          const dirtConn = computeRoadConnections(
+            (rx, ry) => loop.roadNetwork.getWear(rx, ry) >= FOOTPATH_VISIBLE_WEAR,
+            tx,
+            ty,
+          );
           const dirtT = Math.min(
             1,
             (roadWear - FOOTPATH_VISIBLE_WEAR) / (PACKED_ROAD_WEAR_THRESHOLD - FOOTPATH_VISIBLE_WEAR),
           );
-          dirtSp.alpha = isMainRoad ? 0.86 : 0.28 + dirtT * 0.62;
+          const dirtAlpha = isMainRoad ? 0.82 : 0.30 + dirtT * 0.56;
+          const dirtSp = this.roadPool.acquire(this.sprites.get(`road_dirt_${dirtConn.cardinalMask}`));
+          dirtSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+          dirtSp.position.set(pos.x, pos.y);
+          dirtSp.alpha = dirtAlpha;
+          for (const diag of dirtConn.diagonals) {
+            const dSp = this.roadPool.acquire(this.sprites.get(`road_dirt_${diag}`));
+            dSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+            dSp.position.set(pos.x, pos.y);
+            dSp.alpha = dirtAlpha;
+          }
+
           if (isMainRoad) {
-            const stoneSp = this.roadPool.acquire(this.sprites.get('road_stone'));
-            stoneSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            stoneSp.position.set(pos.x, pos.y);
+            const stoneConn = computeRoadConnections(
+              (rx, ry) => loop.roadNetwork.getWear(rx, ry) >= PACKED_ROAD_WEAR_THRESHOLD,
+              tx,
+              ty,
+            );
             const stoneT = Math.min(
               1,
               (roadWear - PACKED_ROAD_WEAR_THRESHOLD) / (1 - PACKED_ROAD_WEAR_THRESHOLD),
             );
-            stoneSp.alpha = 0.55 + stoneT * 0.37;
+            const stoneAlpha = 0.74 + stoneT * 0.24;
+            const stoneSp = this.roadPool.acquire(this.sprites.get(`road_stone_${stoneConn.cardinalMask}`));
+            stoneSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+            stoneSp.position.set(pos.x, pos.y);
+            stoneSp.alpha = stoneAlpha;
+            for (const diag of stoneConn.diagonals) {
+              const sSp = this.roadPool.acquire(this.sprites.get(`road_stone_${diag}`));
+              sSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+              sSp.position.set(pos.x, pos.y);
+              sSp.alpha = stoneAlpha;
+            }
           }
         }
 
