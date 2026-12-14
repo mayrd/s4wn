@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType } from '../economy/types';
 import { getBuildingInfluenceRadius } from '../game/BuildCapabilities';
@@ -11,6 +11,9 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
 
   const b = state.selectedBuilding;
   const u = state.selectedUnits;
+  useEffect(() => {
+    setConfirmDemolish(false);
+  }, [b?.index]);
   if (!b && !u) return null;
 
   if (b) {
@@ -36,9 +39,10 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           <button
             type="button"
             class="m-close-btn"
+            data-testid="btn-close-selection"
             onClick={() => {
               setConfirmDemolish(false);
-              store.update({ selectedBuilding: null });
+              store.commands.clearSelection();
             }}
           >
             ✕
@@ -155,7 +159,8 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           <button
             type="button"
             class="m-close-btn"
-            onClick={() => store.update({ selectedUnits: null })}
+            data-testid="btn-close-selection"
+            onClick={() => store.commands.clearSelection()}
           >
             ✕
           </button>

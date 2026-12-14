@@ -68,6 +68,10 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('selection-sheet')).toContainText('1/6');
     await page.getByTestId('btn-garrison').click();
     await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
+    await page.getByTestId('btn-close-selection').click();
+    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
 
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();

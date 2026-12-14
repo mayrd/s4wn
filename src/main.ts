@@ -212,6 +212,7 @@ store.commands = {
   garrisonSelectedTower: () => session?.garrisonSelectedTower(),
   ungarrisonSelectedTower: () => session?.ungarrisonSelectedTower(),
   demolishSelectedBuilding: () => session?.demolishSelectedBuilding(),
+  clearSelection: () => session?.clearSelection(),
 
   selectUnitGroup: (group) => session?.selectUnitGroup(group),
   issueUnitStanceOrStop: (action) => session?.issueUnitAction(action),

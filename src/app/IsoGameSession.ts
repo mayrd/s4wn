@@ -859,6 +859,16 @@ export class IsoGameSession {
     });
   }
 
+  clearSelection(): void {
+    this.selectedBuildingIndex = null;
+    this.selectedUnitIds.clear();
+    this.store.update({
+      selectedBuilding: null,
+      selectedUnits: null,
+      settingWorkArea: false,
+    });
+  }
+
   toggleSelectedBuildingPause(): void {
     if (this.selectedBuildingIndex === null) return;
     this.dispatchCommand({ type: 'toggle_pause_building', payload: { buildingIndex: this.selectedBuildingIndex } });

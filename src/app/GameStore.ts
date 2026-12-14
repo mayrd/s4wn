@@ -133,6 +133,7 @@ export interface GameCommands {
   garrisonSelectedTower: () => void;
   ungarrisonSelectedTower: () => void;
   demolishSelectedBuilding: () => void;
+  clearSelection: () => void;
 
   // Settlers & Army actions
   selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'geologists') => void;
