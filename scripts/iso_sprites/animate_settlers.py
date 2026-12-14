@@ -44,6 +44,7 @@ from settler_choreography import (
 
 ROOT = Path(__file__).resolve().parents[2]
 UNIT_ART_DIR = ROOT / "art_src" / "painted" / "units"
+WALK_FRAMES_DIR = ROOT / "art_src" / "painted" / "walk_frames"
 
 FRAME_W = 76
 FRAME_H = 92
@@ -279,8 +280,10 @@ def render_work_frame(cut: Image.Image, plan: SettlerChoreographyPlan, kf: WorkK
     )
 
 
-def build_all_unit_frames(art_dir: Path = UNIT_ART_DIR) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
-    """Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return all unit sprite frames."""
+def build_non_walk_unit_frames(
+    art_dir: Path = UNIT_ART_DIR,
+) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
+    """Render idle (2f), crouch (4f), and profession work (6f) frames for units_atlas."""
     plans = build_settler_plans()
     validate_plans(plans)
     export_plans_json(plans)
@@ -289,8 +292,6 @@ def build_all_unit_frames(art_dir: Path = UNIT_ART_DIR) -> Tuple[Dict[str, Image
     for role, plan in plans.items():
         for dir_key in ("front", "back"):
             cut = _fit_cutout(art_dir / f"{role}_{dir_key}.webp", 58, 68)
-            for f in range(plan.walk.frames):
-                frames[f"{role}_{dir_key}_{f}"] = render_walk_frame(cut, plan, f)
             for f in range(2):
                 frames[f"{role}_idle_{dir_key}_{f}"] = render_idle_frame(cut, plan, f)
             for f, kf in enumerate(plan.crouch):
@@ -303,6 +304,37 @@ def build_all_unit_frames(art_dir: Path = UNIT_ART_DIR) -> Tuple[Dict[str, Image
             for f, kf in enumerate(plan.work):
                 frames[f"{role}_work_{f}"] = render_work_frame(cut_front, plan, kf)
 
+    return frames, plans
+
+
+def build_walk_atlas_frames(walk_dir: Path = WALK_FRAMES_DIR) -> Dict[str, Image.Image]:
+    """Load the 360 QA-registered 8-direction walk frames (9 roles × 5 canonical dirs × 8 frames)."""
+    from walk_pipeline_spec import CANONICAL_DIRS, ROLE_WALK_SPECS, WALK_PHASES
+
+    frames: Dict[str, Image.Image] = {}
+    for spec in ROLE_WALK_SPECS:
+        for dir_key in CANONICAL_DIRS:
+            for f in range(len(WALK_PHASES)):
+                fpath = walk_dir / spec.role / f"{dir_key}_{f}.webp"
+                if not fpath.exists():
+                    raise FileNotFoundError(
+                        f"Missing registered walk frame: {fpath} (run stage 2-4 walk pipeline first)"
+                    )
+                frames[f"{spec.role}_walk_{dir_key}_{f}"] = Image.open(fpath).convert("RGBA")
+    return frames
+
+
+def build_all_unit_frames(art_dir: Path = UNIT_ART_DIR) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
+    """Run Stage 1 (plan + validate) -> Stage 2 (non-walk + 8-dir walk frames) and return all unit sprite frames."""
+    frames, plans = build_non_walk_unit_frames(art_dir)
+    if WALK_FRAMES_DIR.exists():
+        frames.update(build_walk_atlas_frames(WALK_FRAMES_DIR))
+    else:
+        for role, plan in plans.items():
+            for dir_key in ("front", "back"):
+                cut = _fit_cutout(art_dir / f"{role}_{dir_key}.webp", 58, 68)
+                for f in range(plan.walk.frames):
+                    frames[f"{role}_{dir_key}_{f}"] = render_walk_frame(cut, plan, f)
     return frames, plans
 
 
@@ -335,7 +367,8 @@ def render_qa_sheet(
 
         strip_keys: List[Tuple[int, str, str]] = []
         for f in range(8):
-            strip_keys.append((f, f"{role}_front_{f}", f"w{f}"))
+            wkey = f"{role}_walk_se_{f}" if f"{role}_walk_se_{f}" in frames else f"{role}_front_{f}"
+            strip_keys.append((f, wkey, f"w{f}"))
         for f in range(4):
             strip_keys.append((8 + f, f"{role}_crouch_front_{f}", f"c{f}"))
         if plan.has_work_cycle:
@@ -347,7 +380,8 @@ def render_qa_sheet(
             cx = label_w + c_idx * (FRAME_W + pad_x)
             # Ground baseline guide so any foot-slip is immediately visible
             d.line([(cx + 8, ry + FOOT_CY), (cx + FRAME_W - 8, ry + FOOT_CY)], fill=(70, 96, 78, 255), width=1)
-            sheet.alpha_composite(frames[key], (cx, ry))
+            if key in frames:
+                sheet.alpha_composite(frames[key], (cx, ry))
             d.text((cx + 4, ry + FRAME_H + 1), tag, fill=(185, 198, 188, 255))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

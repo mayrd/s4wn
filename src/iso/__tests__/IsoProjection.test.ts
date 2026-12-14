@@ -3,8 +3,10 @@ import {
   ISO_HALF_H,
   ISO_HALF_W,
   getVisibleTileBounds,
+  headingToIsoFacing8,
   isoDepth,
   isoToTile,
+  resolveWalkDir8,
   tileToIso,
   velocityToIsoFacing,
 } from '../IsoProjection';
@@ -66,5 +68,34 @@ describe('IsoProjection', () => {
     expect(velocityToIsoFacing(0, 1)).toBe('sw');
     expect(velocityToIsoFacing(0, -1)).toBe('ne');
     expect(velocityToIsoFacing(-1, 0)).toBe('nw');
+  });
+
+  test('headingToIsoFacing8 maps all 8 canonical angles, respects hysteresis, and resolveWalkDir8 mirrors W/SW/NW', () => {
+    const Q = Math.PI / 4;
+    expect(headingToIsoFacing8(0)).toBe('e');
+    expect(headingToIsoFacing8(Q)).toBe('se');
+    expect(headingToIsoFacing8(2 * Q)).toBe('s');
+    expect(headingToIsoFacing8(3 * Q)).toBe('sw');
+    expect(headingToIsoFacing8(Math.PI)).toBe('w');
+    expect(headingToIsoFacing8(-Math.PI)).toBe('w');
+    expect(headingToIsoFacing8(-3 * Q)).toBe('nw');
+    expect(headingToIsoFacing8(-2 * Q)).toBe('n');
+    expect(headingToIsoFacing8(-Q)).toBe('ne');
+
+    // ±8° sector hysteresis prevents boundary flicker at 22.5° ± 4°
+    const deg = Math.PI / 180;
+    expect(headingToIsoFacing8(26.5 * deg, 'e')).toBe('e');
+    expect(headingToIsoFacing8(18.5 * deg, 'se')).toBe('se');
+    // Clearly past the 30.5° hysteresis threshold switches cleanly to 'se'
+    expect(headingToIsoFacing8(33 * deg, 'e')).toBe('se');
+
+    expect(resolveWalkDir8('s')).toEqual({ dir: 's', mirrorX: false });
+    expect(resolveWalkDir8('se')).toEqual({ dir: 'se', mirrorX: false });
+    expect(resolveWalkDir8('e')).toEqual({ dir: 'e', mirrorX: false });
+    expect(resolveWalkDir8('ne')).toEqual({ dir: 'ne', mirrorX: false });
+    expect(resolveWalkDir8('n')).toEqual({ dir: 'n', mirrorX: false });
+    expect(resolveWalkDir8('sw')).toEqual({ dir: 'se', mirrorX: true });
+    expect(resolveWalkDir8('w')).toEqual({ dir: 'e', mirrorX: true });
+    expect(resolveWalkDir8('nw')).toEqual({ dir: 'ne', mirrorX: true });
   });
 });

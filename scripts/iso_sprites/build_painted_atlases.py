@@ -856,7 +856,7 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
 # 4. PAINTERLY UNITS (STAGE 1/2 PIPELINE), COMMODITY WARES & BUILD-HELP BADGES
 # ───────────────────────────────────────────────────────────────────────────
 
-from animate_settlers import build_all_unit_frames  # noqa: E402
+from animate_settlers import build_non_walk_unit_frames, build_walk_atlas_frames  # noqa: E402
 
 
 def make_painted_ware(name: str) -> Image.Image:
@@ -902,7 +902,7 @@ def make_build_help_badge(kind: str) -> Image.Image:
 
 
 def build_units_atlas() -> Dict[str, Image.Image]:
-    frames, _plans = build_all_unit_frames(ART_DIR / "units")
+    frames, _plans = build_non_walk_unit_frames(ART_DIR / "units")
 
     for wkey in (
         "wood", "planks", "stone", "coal", "ironore", "iron", "gold",
@@ -914,6 +914,11 @@ def build_units_atlas() -> Dict[str, Image.Image]:
         frames[hkey] = make_build_help_badge(hkey)
 
     return frames
+
+
+def build_units_walk_atlas() -> Dict[str, Image.Image]:
+    """Load the 360 QA-registered 8-direction walk frames (9 roles × 5 canonical dirs × 8 frames)."""
+    return build_walk_atlas_frames()
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -986,12 +991,29 @@ def pack_and_save(name: str, sprites: Dict[str, Image.Image], max_width: int = 2
 
 
 def main() -> None:
-    atlases = [
-        ("terrain_atlas", build_terrain_atlas()),
-        ("nature_atlas", build_nature_atlas()),
-        ("buildings_atlas", build_buildings_atlas()),
-        ("units_atlas", build_units_atlas()),
-    ]
+    import argparse
+    ap = argparse.ArgumentParser(description="Build painterly isometric sprite atlases.")
+    ap.add_argument(
+        "--units-only",
+        action="store_true",
+        help="Rebuild only units_atlas and units_walk_atlas (skips terrain/nature/buildings).",
+    )
+    args = ap.parse_args()
+
+    if args.units_only:
+        atlases = [
+            ("units_atlas", build_units_atlas()),
+            ("units_walk_atlas", build_units_walk_atlas()),
+        ]
+    else:
+        atlases = [
+            ("terrain_atlas", build_terrain_atlas()),
+            ("nature_atlas", build_nature_atlas()),
+            ("buildings_atlas", build_buildings_atlas()),
+            ("units_atlas", build_units_atlas()),
+            ("units_walk_atlas", build_units_walk_atlas()),
+        ]
+
     total_bytes = 0
     total_frames = 0
     for name, sprites in atlases:

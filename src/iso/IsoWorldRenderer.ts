@@ -31,6 +31,7 @@ import {
   type BuildingIdlePose,
   type BuildingIdleTrack,
   CARRIED_WARE_SCALE,
+  CARRY_HAND_OFFSETS_8,
   GROUND_WARE_SCALE,
   GROUND_WARE_VISUAL_CENTER_DY,
   UNIT_WORLD_SCALE,
@@ -898,6 +899,21 @@ export class IsoWorldRenderer {
             : null);
       const unitRole = resolveSettlerRole(u.kind, Boolean(u.carrying), effectiveTool);
 
+      let terrainSlope = 0;
+      if (u.state === UnitState.Moving) {
+        const vdx = u.x - track.prevX;
+        const vdy = u.y - track.prevY;
+        const vLen = Math.hypot(vdx, vdy);
+        if (vLen > 0.01) {
+          const h0 = map.getHeightAt(track.renderX, track.renderY);
+          const h1 = map.getHeightAt(
+            track.renderX + (vdx / vLen) * 0.45,
+            track.renderY + (vdy / vLen) * 0.45,
+          );
+          terrainSlope = Math.max(-1, Math.min(1, (h1 - h0) * 1.4));
+        }
+      }
+
       const pose = stepUnitMotionTrack(
         track,
         u.x,
@@ -913,13 +929,14 @@ export class IsoWorldRenderer {
         effectiveTool,
         activeCue,
         cueProgress,
+        terrainSlope,
       );
 
       const elev = map.getHeightAt(pose.renderX, pose.renderY) / 0.6;
       const pos = tileToIso(pose.renderX, pose.renderY, elev);
       const pCol = getPlayerColor(u.ownerId || 1).num;
 
-      // Spawn subtle ground footstep dust motes on stride crossings or jump-rope landings over land
+      // Spawn subtle biome-tinted alternating ground footstep dust motes on stride crossings or jump-rope landings
       if (
         !paused &&
         !isDying &&
@@ -928,12 +945,27 @@ export class IsoWorldRenderer {
         this.footDust.length < 96 &&
         (pose.steppedNow || (pose.idleFx === 'dust' && Math.random() < 0.25))
       ) {
+        const dustOffsetX = pose.steppedNow
+          ? pose.stepSide === 'left'
+            ? -2.2
+            : 2.2
+          : pose.facingFlip
+            ? 2
+            : -2;
+        const dustColor =
+          ut.terrain === Terrain.Mountain || ut.terrain === Terrain.Snow
+            ? 0xd4dce4
+            : ut.terrain === Terrain.Desert
+              ? 0xe2cf9e
+              : ut.terrain === Terrain.Swamp
+                ? 0x8e8468
+                : 0xc6bd9c;
         this.footDust.push({
-          x: pos.x + (pose.facingFlip ? 2 : -2),
+          x: pos.x + dustOffsetX,
           y: pos.y + 1,
           age: 0,
           maxAge: 0.55,
-          color: ut.terrain === Terrain.Mountain || ut.terrain === Terrain.Desert ? 0xd9cbb8 : 0xc6bd9c,
+          color: dustColor,
         });
       }
 
@@ -962,16 +994,19 @@ export class IsoWorldRenderer {
         pose.idleFrame,
         pose.workFrame,
         pose.crouchFrame,
+        u.state === UnitState.Moving ? pose.walkDir : null,
       );
       const uSp = this.worldPool.acquire(uTex);
       uSp.anchor.set(0.5, 0.88);
       uSp.position.set(pos.x, pos.y + pose.bobY * UNIT_WORLD_SCALE);
-      uSp.scale.set((pose.facingFlip ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
+      const spriteMirrorX =
+        u.state === UnitState.Moving && pose.crouchFrame === null ? pose.walkMirrorX : pose.facingFlip;
+      uSp.scale.set((spriteMirrorX ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
       uSp.rotation = pose.rotationRad;
       if (isDying && u.dyingTimer !== null) {
         const dp = 1 - Math.max(0, Math.min(1, u.dyingTimer));
         uSp.alpha = Math.max(0, 1 - dp);
-        uSp.rotation = (pose.facingFlip ? -1 : 1) * dp * 1.15;
+        uSp.rotation = (spriteMirrorX ? -1 : 1) * dp * 1.15;
         uSp.position.y += dp * 3.5;
       }
       let unitZ = isoDepth(pose.renderX, pose.renderY, 19);
@@ -1050,8 +1085,15 @@ export class IsoWorldRenderer {
         const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(visibleWareRes)));
         wareSp.anchor.set(0.5, 0.5);
         const roleSpec = getSettlerRoleSpec(pose.role);
-        const handX = pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x);
-        const handY = pos.y + roleSpec.handOffsetPx.y;
+        const useWalkCarryAnchor = u.state === UnitState.Moving && activeCue === 'none';
+        const carryAnchor = CARRY_HAND_OFFSETS_8[pose.walkDir];
+        const handX = useWalkCarryAnchor
+          ? pos.x + (pose.walkMirrorX ? -carryAnchor.x : carryAnchor.x)
+          : pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x);
+        const handY = useWalkCarryAnchor
+          ? pos.y + carryAnchor.y
+          : pos.y + roleSpec.handOffsetPx.y;
+        const wareInFront = useWalkCarryAnchor ? carryAnchor.inFront : !pose.backFacing;
         let wareX = handX + pose.wareOffsetX * UNIT_WORLD_SCALE;
         let wareY = handY + pose.wareOffsetY * UNIT_WORLD_SCALE;
         let wareScale = CARRIED_WARE_SCALE;
@@ -1087,7 +1129,7 @@ export class IsoWorldRenderer {
 
         wareSp.scale.set(wareScale);
         wareSp.position.set(wareX, wareY);
-        wareSp.zIndex = unitZ + (pose.backFacing ? -1 : 1);
+        wareSp.zIndex = unitZ + (wareInFront ? 1 : -1);
       }
 
       // Player-colored HP bar above injured or selected fighting units
