@@ -9,9 +9,10 @@ import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDr
 import { PauseModal } from './PauseModal';
 import { OutcomeModal } from './OutcomeModal';
 import { useTranslation } from '../i18n/i18n';
+import { tGameAlert } from '../i18n/gameNames';
 
 export function App({ store }: { store: GameStore }) {
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
   const [state, setState] = useState<GameStoreState>(store.state);
 
   useEffect(() => store.subscribe(setState), [store]);
@@ -32,6 +33,8 @@ export function App({ store }: { store: GameStore }) {
     state.pingMode;
 
   const canConfirm = Boolean(state.pendingPlacementTile?.valid);
+  const topAlert = state.alerts[0] ?? null;
+  const topAlertText = topAlert ? tGameAlert(topAlert, locale) : null;
 
   return (
     <div class="m-root m-playing">
@@ -66,13 +69,15 @@ export function App({ store }: { store: GameStore }) {
       </div>
 
       {/* Floating Alert Jump Pill */}
-      {state.alerts.length > 0 && !isPlacing && (
+      {topAlert && topAlertText && !isPlacing && (
         <button
           type="button"
           class="m-alert-pill"
-          onClick={() => store.commands.focusTile(state.alerts[0].x, state.alerts[0].y)}
+          data-testid="alert-pill"
+          title={topAlertText.detail}
+          onClick={() => store.commands.focusTile(topAlert.x, topAlert.y)}
         >
-          🔔 {state.alerts[0].title}
+          🔔 {topAlertText.title}
         </button>
       )}
 

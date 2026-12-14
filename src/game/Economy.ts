@@ -10,6 +10,8 @@ import { hasBuildingCorridorClearance } from './BuildCapabilities';
 import { Map as GameMap } from './Map';
 import { LogisticsManager } from './Logistics';
 
+export type DemolishErrorCode = 'not_found' | 'last_castle';
+
 export interface BuildingData {
   index: number;
   kind: BuildingType;
@@ -359,19 +361,26 @@ export class Economy {
   demolishBuilding(index: number): {
     ok: boolean;
     reason?: string;
+    reasonCode?: DemolishErrorCode;
     refunded: CostItem[];
     releasedUnitIds: number[];
   } {
     const building = this.getBuilding(index);
     if (!building) {
-      return { ok: false, reason: 'Building not found', refunded: [], releasedUnitIds: [] };
+      return { ok: false, reason: 'Building not found', reasonCode: 'not_found', refunded: [], releasedUnitIds: [] };
     }
     if (building.kind === BuildingType.Castle) {
       const castles = this.buildings.filter(
         b => b.ownerId === building.ownerId && b.kind === BuildingType.Castle && b.hp > 0,
       );
       if (castles.length <= 1) {
-        return { ok: false, reason: 'Cannot demolish your last Castle', refunded: [], releasedUnitIds: [] };
+        return {
+          ok: false,
+          reason: 'Cannot demolish your last Castle',
+          reasonCode: 'last_castle',
+          refunded: [],
+          releasedUnitIds: [],
+        };
       }
     }
 

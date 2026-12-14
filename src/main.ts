@@ -19,6 +19,7 @@ import { CouchMatchConfig, CouchNation, CouchSeatConfig, SeatPlayerId } from './
 import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
 import { i18n } from './i18n/store';
+import { tMultiplayerError } from './i18n/gameNames';
 import { App } from './ui/App';
 import './ui/styles.css';
 
@@ -122,7 +123,7 @@ function ensureMpClient(): MultiplayerClient {
       store.showToast(i18n.t('m.toast.playerChat', { player: from, text }));
     },
     onError: (msg) => {
-      store.showToast(msg, 3200);
+      store.showToast(tMultiplayerError(msg), 3200);
     },
     onClose: () => {
       store.update({ mpConnected: false });

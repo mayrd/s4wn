@@ -7,13 +7,39 @@
  * straight to the action, while cooldown deduplication prevents alert spam.
  */
 
+import type { BuildingType, ResourceType } from '../economy/types';
+
 export type AlertCategory = 'geologist' | 'economy' | 'warfare' | 'construction';
+
+export type AlertMessageCode =
+  | 'mine_depleted'
+  | 'enemy_raid'
+  | 'ceasefire_expired'
+  | 'building_complete'
+  | 'building_under_attack'
+  | 'output_full'
+  | 'vein_discovered'
+  | 'tower_captured'
+  | 'tower_lost';
+
+export interface AlertParams {
+  buildingKind?: BuildingType;
+  resourceKind?: ResourceType;
+  x?: number;
+  y?: number;
+  hp?: number;
+  maxHp?: number;
+  count?: number;
+  max?: number;
+}
 
 export interface GameAlert {
   id: number;
   category: AlertCategory;
   title: string;
   detail: string;
+  code?: AlertMessageCode;
+  params?: AlertParams;
   x: number;
   y: number;
   tick: number;
@@ -25,6 +51,8 @@ export interface AlertInput {
   category: AlertCategory;
   title: string;
   detail: string;
+  code?: AlertMessageCode;
+  params?: AlertParams;
   x: number;
   y: number;
   tick: number;
@@ -55,6 +83,8 @@ export class AlertInbox {
       category: input.category,
       title: input.title,
       detail: input.detail,
+      code: input.code,
+      params: input.params ? { ...input.params } : undefined,
       x: input.x,
       y: input.y,
       tick: input.tick,
@@ -70,7 +100,10 @@ export class AlertInbox {
   }
 
   getAlerts(): GameAlert[] {
-    return this.alerts.map((a) => ({ ...a }));
+    return this.alerts.map((a) => ({
+      ...a,
+      params: a.params ? { ...a.params } : undefined,
+    }));
   }
 
   getUnreadCount(): number {

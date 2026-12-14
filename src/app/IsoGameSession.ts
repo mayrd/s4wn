@@ -32,6 +32,7 @@ import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { SaveManager } from '../core/SaveManager';
 import { i18n } from '../i18n/store';
+import { tBuildingStatus, tDecorationError, tDemolishError } from '../i18n/gameNames';
 import {
   LockstepCoordinator,
   MultiplayerClient,
@@ -448,7 +449,7 @@ export class IsoGameSession {
           if (ownerId === this.loop.localPlayerId) this.sound.play('build', 0.65);
         } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
-          this.store.showToast(res.reason);
+          this.store.showToast(tDecorationError(res.reasonCode, res.cost, res.reason));
         }
         break;
       }
@@ -528,7 +529,7 @@ export class IsoGameSession {
           }
         } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
-          this.store.showToast(res.reason);
+          this.store.showToast(tDemolishError(res.reasonCode, res.reason));
         }
         break;
       }
@@ -1038,7 +1039,7 @@ export class IsoGameSession {
               ? { x: b.workCenterX, y: b.workCenterY }
               : null,
           status,
-          statusLabel: status.replace(/_/g, ' '),
+          statusLabel: tBuildingStatus(status),
           veinRemaining: vein ? vein.remaining : null,
           veinMax: vein ? vein.maxAmount : null,
         };

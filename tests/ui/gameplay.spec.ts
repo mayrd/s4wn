@@ -134,6 +134,40 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('build-subtab-raw')).toContainText('Rohstoffe');
     await expect(page.getByTestId('build-btn-12')).toContainText('Holzfällerhütte');
 
+    // Emit a structured settlement alert and verify German alert pill & MapDrawer translation
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            state: { ticks: number };
+            alertInbox: { push: (a: Record<string, unknown>, cd?: number) => void };
+          };
+          syncStore: () => void;
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      s.loop.alertInbox.push(
+        {
+          category: 'construction',
+          code: 'building_complete',
+          params: { buildingKind: 12, x: 18, y: 20 },
+          title: 'Woodcutter complete',
+          detail: 'Finished at (18, 20)',
+          x: 18,
+          y: 20,
+          tick: s.loop.state.ticks + 1000,
+          dedupeKey: 'e2e-alert-woodcutter',
+        },
+        0,
+      );
+      s.syncStore();
+    });
+
+    await expect(page.getByTestId('alert-pill')).toContainText('Holzfällerhütte fertiggestellt');
+
+    await page.getByTestId('dock-map').click();
+    await expect(page.getByTestId('alert-item').first()).toContainText('Holzfällerhütte fertiggestellt');
+
     await page.getByTestId('btn-menu').click();
     await expect(page.getByTestId('pause-modal')).toContainText('Spielmenü');
     await expect(page.getByTestId('pause-modal')).toContainText('Fortsetzen');
@@ -141,6 +175,7 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('pause-lang-en').click();
     await expect(page.getByTestId('pause-modal')).toContainText('Game Menu');
     await expect(page.getByTestId('pause-modal')).toContainText('Resume');
+    await expect(page.getByTestId('alert-pill')).toContainText('Woodcutter complete');
 
     expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);

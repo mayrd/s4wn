@@ -3,7 +3,7 @@ import { BuildingType, ResourceType } from '../economy/types';
 import { ResourceIcon } from './ResourceIcon';
 import { Minimap } from './Minimap';
 import { useTranslation } from '../i18n/i18n';
-import { tBuildingName, tResourceName } from '../i18n/gameNames';
+import { tBuildingName, tGameAlert, tResourceName } from '../i18n/gameNames';
 import type { TranslationKey } from '../i18n/translations';
 
 const QUICK_CHAT_KEYS: TranslationKey[] = [
@@ -160,7 +160,7 @@ export function ArmyDrawer({ state, store }: { state: GameStoreState; store: Gam
 }
 
 export function MapDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
   return (
     <section class="m-drawer m-map-drawer" data-testid="map-drawer">
       <div class="m-map-layout">
@@ -196,19 +196,24 @@ export function MapDrawer({ state, store }: { state: GameStoreState; store: Game
             {state.alerts.length === 0 ? (
               <div class="m-muted">{t('m.drawer.allQuiet')}</div>
             ) : (
-              state.alerts.slice(0, 3).map((a) => (
-                <button
-                  type="button"
-                  key={a.id}
-                  class="m-alert-item"
-                  onClick={() => {
-                    store.commands.focusTile(a.x, a.y);
-                    store.update({ activeTab: 'none' });
-                  }}
-                >
-                  <b>{a.title}</b>
-                </button>
-              ))
+              state.alerts.slice(0, 3).map((a) => {
+                const loc = tGameAlert(a, locale);
+                return (
+                  <button
+                    type="button"
+                    key={a.id}
+                    class="m-alert-item"
+                    data-testid="alert-item"
+                    title={loc.detail}
+                    onClick={() => {
+                      store.commands.focusTile(a.x, a.y);
+                      store.update({ activeTab: 'none' });
+                    }}
+                  >
+                    <b>{loc.title}</b>
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

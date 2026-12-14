@@ -223,10 +223,12 @@ export class GameLoop {
           }
           if (this.state.ticks % 20 === 0) {
             const ext = this.geologist.extractFromMine(b.kind, b.x, b.y, 1);
-            if (ext.depletedNow && b.ownerId === 1) {
+            if (ext.depletedNow && b.ownerId === this.localPlayerId) {
               this.alertInbox.push(
                 {
                   category: 'economy',
+                  code: 'mine_depleted',
+                  params: { x: Math.round(b.x), y: Math.round(b.y) },
                   title: 'Mine Vein Depleted!',
                   detail: `Ore deposit exhausted near (${b.x}, ${b.y}) — send a Geologist to find a new vein.`,
                   x: b.x,
@@ -278,6 +280,8 @@ export class GameLoop {
           this.alertInbox.push(
             {
               category: 'warfare',
+              code: 'enemy_raid',
+              params: { count: raid.count },
               title: 'Incoming Enemy Raid!',
               detail: `${raid.count} enemy raiders spotted marching toward your settlement.`,
               x: Math.round(raid.fromX),
@@ -302,6 +306,7 @@ export class GameLoop {
       this.alertInbox.push(
         {
           category: 'warfare',
+          code: 'ceasefire_expired',
           title: 'Ceasefire Expired!',
           detail: 'The 60-second truce has ended — hostilities have resumed.',
           x: Math.floor(this.map.width * 0.5),
@@ -339,13 +344,13 @@ export class GameLoop {
     this.tickMatchStats();
   }
 
-  /** Emit deduplicated jump-to-location alerts for Player 1 completions, attacks, and stalled workshops. */
+  /** Emit deduplicated jump-to-location alerts for local player completions, attacks, and stalled workshops. */
   private tickSettlementAlerts(): void {
     if (!Array.isArray(this.economy?.buildings)) return;
     const tick = this.state.ticks;
 
     for (const b of this.economy.buildings) {
-      if (b.ownerId !== 1) continue;
+      if (b.ownerId !== this.localPlayerId) continue;
 
       // 1. Track building completions (ignore initial starting buildings on tick <= 2)
       if (b.constructionProgress >= 1.0 && !this.completedBuildingIds.has(b.index)) {
@@ -354,6 +359,8 @@ export class GameLoop {
           this.alertInbox.push(
             {
               category: 'construction',
+              code: 'building_complete',
+              params: { buildingKind: b.kind, x: Math.round(b.x), y: Math.round(b.y) },
               title: `${buildingName(b.kind)} complete`,
               detail: `Finished at (${Math.round(b.x)}, ${Math.round(b.y)})`,
               x: b.x,
@@ -372,6 +379,8 @@ export class GameLoop {
         this.alertInbox.push(
           {
             category: 'warfare',
+            code: 'building_under_attack',
+            params: { buildingKind: b.kind, hp: Math.max(0, Math.round(b.hp)), maxHp: b.maxHp },
             title: `${buildingName(b.kind)} under attack!`,
             detail: `HP ${Math.max(0, Math.round(b.hp))}/${b.maxHp}`,
             x: b.x,
@@ -395,6 +404,8 @@ export class GameLoop {
         this.alertInbox.push(
           {
             category: 'economy',
+            code: 'output_full',
+            params: { buildingKind: b.kind, max: Economy.BUILDING_OUTPUT_LIMIT },
             title: `${buildingName(b.kind)} output full (8/8)`,
             detail: `Carriers needed to haul goods away`,
             x: b.x,
@@ -435,12 +446,14 @@ export class GameLoop {
         u.geologistSurveyTimer = 0;
 
         const found = this.geologist.surveyAround(cx, cy, 4);
-        if (found.length > 0 && (u.ownerId || 1) === 1) {
+        if (found.length > 0 && (u.ownerId || 1) === this.localPlayerId) {
           const first = found[0];
           const resLabel = resourceName(first.resource as ResourceType);
           this.alertInbox.push(
             {
               category: 'geologist',
+              code: 'vein_discovered',
+              params: { resourceKind: first.resource as ResourceType, x: first.x, y: first.y },
               title: `${resLabel} vein discovered!`,
               detail: `+50% mine yield near (${first.x}, ${first.y})`,
               x: first.x,
@@ -676,21 +689,25 @@ export class GameLoop {
             capturer.y = b.y;
             this.combatVisualEvents.push({ type: 'tower_capture', x: b.x, y: b.y, ownerId: capturer.ownerId });
             territoryChanged = true;
-            this.alertInbox.push(
-              {
-                category: 'warfare',
-                title: capturer.ownerId === 1 ? 'Tower Captured!' : 'Tower Lost!',
-                detail:
-                  capturer.ownerId === 1
+            if (capturer.ownerId === this.localPlayerId || prevOwner === this.localPlayerId) {
+              const isLocalCapture = capturer.ownerId === this.localPlayerId;
+              this.alertInbox.push(
+                {
+                  category: 'warfare',
+                  code: isLocalCapture ? 'tower_captured' : 'tower_lost',
+                  params: { buildingKind: b.kind, x: Math.round(b.x), y: Math.round(b.y) },
+                  title: isLocalCapture ? 'Tower Captured!' : 'Tower Lost!',
+                  detail: isLocalCapture
                     ? `Your soldiers captured a ${b.kind === BuildingType.Fortress ? 'Fortress' : 'Guard Tower'} at (${b.x}, ${b.y})`
                     : `Enemy forces captured your tower at (${b.x}, ${b.y})`,
-                x: b.x,
-                y: b.y,
-                tick: this.state.ticks,
-                dedupeKey: `tower-cap-${b.index}-${prevOwner}-${b.ownerId}`,
-              },
-              60,
-            );
+                  x: b.x,
+                  y: b.y,
+                  tick: this.state.ticks,
+                  dedupeKey: `tower-cap-${b.index}-${prevOwner}-${b.ownerId}`,
+                },
+                60,
+              );
+            }
             continue;
           }
         }

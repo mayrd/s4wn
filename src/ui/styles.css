@@ -492,6 +492,10 @@ button:disabled {
   position: fixed;
   top: calc(58px + var(--safe-top));
   left: 10px;
+  max-width: calc(100vw - 72px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: auto;
   padding: 7px 12px;
   border-radius: 999px;

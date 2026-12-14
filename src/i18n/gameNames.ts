@@ -1,5 +1,8 @@
 import { BuildingType, ResourceType, buildingName, resourceName } from '../economy/types';
 import type { BuildingHealthStatus } from '../game/BuildCapabilities';
+import type { GameAlert } from '../game/AlertInbox';
+import type { DecorationErrorCode } from '../game/Decorations';
+import type { DemolishErrorCode } from '../game/Economy';
 import { UnitKind, UnitState } from '../game/types';
 import { Locale } from './types';
 import { i18n } from './store';
@@ -393,4 +396,152 @@ export function tUnitRole(role: string, locale: Locale = i18n.getLocale()): stri
 
 export function tUnitState(state: UnitState, locale: Locale = i18n.getLocale()): string {
   return UNIT_STATES[locale][state] ?? UnitState[state] ?? String(state);
+}
+
+function tLocale(
+  locale: Locale,
+  key: TranslationKey,
+  vars?: Record<string, string | number>,
+): string {
+  let text = TRANSLATIONS[locale]?.[key] ?? TRANSLATIONS.en[key] ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+    }
+  }
+  return text;
+}
+
+export function tGameAlert(
+  alert: GameAlert,
+  locale: Locale = i18n.getLocale(),
+): { title: string; detail: string } {
+  const code = alert.code;
+  if (!code) {
+    return { title: alert.title, detail: alert.detail };
+  }
+  const p = alert.params ?? {};
+  const x = p.x ?? Math.round(alert.x);
+  const y = p.y ?? Math.round(alert.y);
+  const building = tBuildingName(p.buildingKind ?? BuildingType.Castle, locale);
+  const tower = tBuildingName(p.buildingKind ?? BuildingType.GuardTower, locale);
+  const resource = tResourceName(p.resourceKind ?? ResourceType.IronOre, locale);
+
+  switch (code) {
+    case 'mine_depleted':
+      return {
+        title: tLocale(locale, 'alert.mineDepleted.title'),
+        detail: tLocale(locale, 'alert.mineDepleted.detail', { x, y }),
+      };
+    case 'enemy_raid':
+      return {
+        title: tLocale(locale, 'alert.enemyRaid.title'),
+        detail: tLocale(locale, 'alert.enemyRaid.detail', { count: p.count ?? 0 }),
+      };
+    case 'ceasefire_expired':
+      return {
+        title: tLocale(locale, 'alert.ceasefireExpired.title'),
+        detail: tLocale(locale, 'alert.ceasefireExpired.detail'),
+      };
+    case 'building_complete':
+      return {
+        title: tLocale(locale, 'alert.buildingComplete.title', { building }),
+        detail: tLocale(locale, 'alert.buildingComplete.detail', { x, y }),
+      };
+    case 'building_under_attack':
+      return {
+        title: tLocale(locale, 'alert.buildingUnderAttack.title', { building }),
+        detail: tLocale(locale, 'alert.buildingUnderAttack.detail', {
+          hp: p.hp ?? 0,
+          maxHp: p.maxHp ?? 0,
+        }),
+      };
+    case 'output_full':
+      return {
+        title: tLocale(locale, 'alert.outputFull.title', {
+          building,
+          max: p.max ?? 8,
+        }),
+        detail: tLocale(locale, 'alert.outputFull.detail'),
+      };
+    case 'vein_discovered':
+      return {
+        title: tLocale(locale, 'alert.veinDiscovered.title', { resource }),
+        detail: tLocale(locale, 'alert.veinDiscovered.detail', { x, y }),
+      };
+    case 'tower_captured':
+      return {
+        title: tLocale(locale, 'alert.towerCaptured.title'),
+        detail: tLocale(locale, 'alert.towerCaptured.detail', { building: tower, x, y }),
+      };
+    case 'tower_lost':
+      return {
+        title: tLocale(locale, 'alert.towerLost.title'),
+        detail: tLocale(locale, 'alert.towerLost.detail', { building: tower, x, y }),
+      };
+  }
+}
+
+export function tDecorationError(
+  reasonCode: DecorationErrorCode | undefined,
+  cost: { planks: number; stone: number; gold: number } | undefined,
+  fallback: string,
+  locale: Locale = i18n.getLocale(),
+): string {
+  switch (reasonCode) {
+    case 'outside_territory':
+      return tLocale(locale, 'm.toast.decorOutsideTerritory');
+    case 'tile_blocked':
+      return tLocale(locale, 'm.toast.decorTileBlocked');
+    case 'too_close_monument':
+      return tLocale(locale, 'm.toast.decorTooCloseMonument');
+    case 'too_close_building':
+      return tLocale(locale, 'm.toast.decorTooCloseBuilding');
+    case 'insufficient_resources':
+      return tLocale(locale, 'm.toast.decorNeedResources', {
+        planks: cost?.planks ?? 0,
+        stone: cost?.stone ?? 0,
+        gold: cost?.gold ?? 0,
+      });
+    default:
+      return fallback;
+  }
+}
+
+export function tDemolishError(
+  reasonCode: DemolishErrorCode | undefined,
+  fallback: string,
+  locale: Locale = i18n.getLocale(),
+): string {
+  switch (reasonCode) {
+    case 'not_found':
+      return tLocale(locale, 'm.toast.demolishNotFound');
+    case 'last_castle':
+      return tLocale(locale, 'm.toast.demolishLastCastle');
+    default:
+      return fallback;
+  }
+}
+
+export function tMultiplayerError(
+  rawMessage: string,
+  locale: Locale = i18n.getLocale(),
+): string {
+  const connMatch = rawMessage.match(/^Cannot connect to couch relay \((.+)\)$/);
+  if (connMatch) {
+    return tLocale(locale, 'm.toast.mpCannotConnect', { url: connMatch[1] });
+  }
+  const notFoundMatch = rawMessage.match(/^Room "([^"]+)" not found\.$/);
+  if (notFoundMatch) {
+    return tLocale(locale, 'm.toast.mpRoomNotFound', { code: notFoundMatch[1] });
+  }
+  const inProgMatch = rawMessage.match(/^Room "([^"]+)" is already in progress\.$/);
+  if (inProgMatch) {
+    return tLocale(locale, 'm.toast.mpRoomInProgress', { code: inProgMatch[1] });
+  }
+  const fullMatch = rawMessage.match(/^Room "([^"]+)" is full \(4\/4 players\)\.$/);
+  if (fullMatch) {
+    return tLocale(locale, 'm.toast.mpRoomFull', { code: fullMatch[1] });
+  }
+  return rawMessage;
 }
