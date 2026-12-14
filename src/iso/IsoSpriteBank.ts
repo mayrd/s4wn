@@ -5,14 +5,16 @@
  * (BuildingType, ResourceType, UnitKind, Terrain) to exact atlas texture keys.
  */
 
-import { Assets, Spritesheet, Texture } from 'pixi.js';
+import { Assets, Rectangle, Spritesheet, Texture } from 'pixi.js';
 import { SPRITE_ATLASES, versionedAssetUrl } from '../app/AssetManifest';
 import { BuildingType, ResourceType } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
+import { computeConstructionVisuals, getBuildingSilhouette } from './BuildingSilhouettes';
 import { resolveUnitSpriteKey } from './IsoAnimationMath';
 
 export class IsoSpriteBank {
   private textures = new Map<string, Texture>();
+  private sliceCache = new Map<string, Texture>();
   private loaded = false;
 
   async load(): Promise<void> {
@@ -138,17 +140,67 @@ export class IsoSpriteBank {
     }
   }
 
+  /** Full sprite key for a finished building (`nation_kind`). */
+  buildingKey(kind: BuildingType, nation: 'romans' | 'vikings' | 'mayans'): string {
+    return `${nation}_${this.buildingSuffix(kind)}`;
+  }
+
+  /**
+   * Return a cached vertical slice of a finished building texture clipped from `cropTopPx`
+   * down to the sprite bottom, preserving `orig` anchor alignment so construction grows
+   * upward inside the target building's exact footprint and silhouette.
+   */
+  buildingConstructionSlice(key: string, cropTopPx: number): Texture {
+    const baseTex = this.get(key);
+    if (baseTex === Texture.EMPTY || !baseTex.source) return baseTex;
+
+    const orig = baseTex.orig;
+    const frame = baseTex.frame;
+    const maxTop = Math.max(0, orig.height - 2);
+    // Quantize to 0.5px increments (1 physical px at @2x retina) for stable cache hits
+    const qTop = Math.round(Math.max(0, Math.min(maxTop, cropTopPx)) * 2) / 2;
+    if (qTop <= 0.5) return baseTex;
+
+    const cacheKey = `${key}:s${qTop}`;
+    const cached = this.sliceCache.get(cacheKey);
+    if (cached) return cached;
+
+    const trim = baseTex.trim ?? new Rectangle(0, 0, frame.width, frame.height);
+    const frameTopInOrig = trim.y;
+    const frameBottomInOrig = trim.y + frame.height;
+    const visTop = Math.max(qTop, frameTopInOrig);
+    const visH = frameBottomInOrig - visTop;
+    if (visH <= 0.5) {
+      return Texture.EMPTY;
+    }
+
+    const offsetFromFrameTop = visTop - frameTopInOrig;
+    const slice = new Texture({
+      source: baseTex.source,
+      frame: new Rectangle(frame.x, frame.y + offsetFromFrameTop, frame.width, visH),
+      orig: new Rectangle(0, 0, orig.width, orig.height),
+      trim: new Rectangle(trim.x, visTop, frame.width, visH),
+    });
+    this.sliceCache.set(cacheKey, slice);
+    return slice;
+  }
+
   /** Map BuildingType + faction + constructionProgress to sprite texture. */
   buildingTexture(
     kind: BuildingType,
     nation: 'romans' | 'vikings' | 'mayans',
     constructionProgress: number,
   ): Texture {
+    const key = this.buildingKey(kind, nation);
     if (constructionProgress < 1.0) {
-      const stage = Math.min(3, Math.max(0, Math.floor(constructionProgress * 4)));
-      return this.get(`construct_${stage}`);
+      const sil = getBuildingSilhouette(key);
+      const vis = computeConstructionVisuals(sil, constructionProgress);
+      if (vis.revealFrac <= 0) {
+        return this.get('construct_0');
+      }
+      return this.buildingConstructionSlice(key, vis.cropTopPx);
     }
-    return this.get(`${nation}_${this.buildingSuffix(kind)}`);
+    return this.get(key);
   }
 
   /** Map ResourceType to carried/crate ware sprite key. */
