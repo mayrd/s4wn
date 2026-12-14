@@ -48,7 +48,7 @@ import { IsoCamera } from './IsoCamera';
 import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
 import {
-  scanNearbyBuildSpots,
+  scanBuildSpotsInBounds,
   getBuildingInfluenceRadius,
   isMineBuilding,
   isBuildingCompatibleWithTile,
@@ -1098,20 +1098,25 @@ export class IsoWorldRenderer {
 
     if (overlay.placingBuilding !== null) {
       const isMine = isMineBuilding(overlay.placingBuilding);
-      const cacheKey = `${overlay.placingBuilding}:${loop.economy.buildings.length}:${Math.floor(this.elapsed * 2)}:${bounds.minX},${bounds.minY}`;
+      // Quantize viewport bounds outward to world-fixed 4-tile chunks so build-help icons
+      // stay pinned to exact world coordinates and never jump or pop when scrolling.
+      const cMinX = Math.max(0, Math.floor((bounds.minX - 2) / 4) * 4);
+      const cMaxX = Math.min(map.width - 1, Math.ceil((bounds.maxX + 2) / 4) * 4);
+      const cMinY = Math.max(0, Math.floor((bounds.minY - 2) / 4) * 4);
+      const cMaxY = Math.min(map.height - 1, Math.ceil((bounds.maxY + 2) / 4) * 4);
+      const cacheKey = `${overlay.placingBuilding}:${localPlayerId}:${loop.economy.buildings.length}:${cMinX},${cMaxX},${cMinY},${cMaxY}:${Math.floor(loop.state.ticks / 4)}`;
       if (cacheKey !== this.cachedBuildKey) {
         this.cachedBuildKey = cacheKey;
-        const cx = Math.floor((bounds.minX + bounds.maxX) * 0.5);
-        const cy = Math.floor((bounds.minY + bounds.maxY) * 0.5);
-        const spots = scanNearbyBuildSpots(
+        const spots = scanBuildSpotsInBounds(
           map,
           loop.economy.buildings,
           overlay.placingBuilding,
-          cx,
-          cy,
-          16,
+          cMinX,
+          cMaxX,
+          cMinY,
+          cMaxY,
           localPlayerId,
-          48,
+          2,
         );
         this.cachedBuildSpots = spots.map((s) => ({
           x: s.x,
@@ -1122,6 +1127,7 @@ export class IsoWorldRenderer {
 
       const pulse = 0.85 + Math.sin(this.elapsed * 5) * 0.1;
       for (const s of this.cachedBuildSpots) {
+        if (s.x < bounds.minX - 1 || s.x > bounds.maxX + 1 || s.y < bounds.minY - 1 || s.y > bounds.maxY + 1) continue;
         const elev = map.get(s.x, s.y)?.elevation ?? 0;
         const pos = tileToIso(s.x, s.y, elev);
         const hSp = this.helpPool.acquire(this.sprites.get(`help_${s.kind}`));

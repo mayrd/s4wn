@@ -199,7 +199,13 @@ export function evaluateTileCapability(
 ): TileBuildCapability {
   const tile = map.get(x, y);
   if (!tile || tile.territory !== ownerId) return 'none';
-  if (tile.terrain === Terrain.Water || tile.terrain === Terrain.DeepWater) return 'none';
+  if (
+    tile.terrain === Terrain.Water ||
+    tile.terrain === Terrain.DeepWater ||
+    tile.terrain === Terrain.Forest
+  ) {
+    return 'none';
+  }
   if (map.isBlockedByBuilding(x, y)) return 'none';
   if (!hasBuildingCorridorClearance(x, y, buildings, candidateKind)) return 'none';
 
@@ -229,9 +235,70 @@ export function isBuildingCompatibleWithTile(
   return cap === 'flat' || cap === 'harbor';
 }
 
+const WORLD_CELL_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [1, 0],
+  [0, 1],
+  [1, 1],
+];
+
+/**
+ * Scan valid placement spots across world bounds `[minX..maxX] × [minY..maxY]` on a
+ * strictly world-fixed lattice (`cellStep = 2` -> even-aligned 2×2 cells) so build-help
+ * icons remain 100% anchored to world tiles and NEVER jump or flip parity when scrolling.
+ */
+export function scanBuildSpotsInBounds(
+  map: GameMap,
+  buildings: ReadonlyArray<SimpleBuildingRef>,
+  kind: BuildingType,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  ownerId = 1,
+  cellStep = 2,
+): Array<{ x: number; y: number; cap: TileBuildCapability }> {
+  const step = Math.max(1, Math.floor(cellStep));
+  const clampedMinX = Math.max(0, Math.floor(minX));
+  const clampedMaxX = Math.min(map.width - 1, Math.ceil(maxX));
+  const clampedMinY = Math.max(0, Math.floor(minY));
+  const clampedMaxY = Math.min(map.height - 1, Math.ceil(maxY));
+
+  const startX = Math.floor(clampedMinX / step) * step;
+  const startY = Math.floor(clampedMinY / step) * step;
+  const spots: Array<{ x: number; y: number; cap: TileBuildCapability }> = [];
+
+  for (let gy = startY; gy <= clampedMaxY; gy += step) {
+    for (let gx = startX; gx <= clampedMaxX; gx += step) {
+      if (step === 1) {
+        if (gx < clampedMinX || gy < clampedMinY) continue;
+        if (!isBuildingCompatibleWithTile(kind, map, buildings, gx, gy, ownerId)) continue;
+        const cap = evaluateTileCapability(map, buildings, gx, gy, ownerId, kind);
+        spots.push({ x: gx, y: gy, cap });
+        continue;
+      }
+
+      // World-fixed 2×2 cell: pick the first deterministic valid tile so open meadows sit on
+      // a steady even lattice while narrow odd-tile coasts/mountain ridges still get stable icons.
+      for (const [ox, oy] of WORLD_CELL_OFFSETS) {
+        if (ox >= step || oy >= step) continue;
+        const tx = gx + ox;
+        const ty = gy + oy;
+        if (tx < clampedMinX || tx > clampedMaxX || ty < clampedMinY || ty > clampedMaxY) continue;
+        if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId)) continue;
+        const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId, kind);
+        spots.push({ x: tx, y: ty, cap });
+        break;
+      }
+    }
+  }
+
+  return spots;
+}
+
 /**
  * Scan nearby tiles around (centerX, centerY) and return valid placement spots
- * for the Build-Help overlay when placing a building.
+ * anchored on a world-fixed lattice for the Build-Help overlay when placing a building.
  */
 export function scanNearbyBuildSpots(
   map: GameMap,
@@ -243,25 +310,27 @@ export function scanNearbyBuildSpots(
   ownerId = 1,
   maxSpots = 36,
 ): Array<{ x: number; y: number; cap: TileBuildCapability }> {
-  const spots: Array<{ x: number; y: number; cap: TileBuildCapability; distSq: number }> = [];
   const cx = Math.round(centerX);
   const cy = Math.round(centerY);
   const step = radius > 6 ? 2 : 1;
+  const raw = scanBuildSpotsInBounds(
+    map,
+    buildings,
+    kind,
+    cx - radius,
+    cx + radius,
+    cy - radius,
+    cy + radius,
+    ownerId,
+    step,
+  );
+  const rSq = radius * radius;
+  const within = raw
+    .map((s) => ({ ...s, distSq: (s.x - cx) * (s.x - cx) + (s.y - cy) * (s.y - cy) }))
+    .filter((s) => s.distSq <= rSq);
 
-  for (let dy = -radius; dy <= radius; dy += step) {
-    for (let dx = -radius; dx <= radius; dx += step) {
-      const distSq = dx * dx + dy * dy;
-      if (distSq > radius * radius) continue;
-      const tx = cx + dx;
-      const ty = cy + dy;
-      if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId)) continue;
-      const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId, kind);
-      spots.push({ x: tx, y: ty, cap, distSq });
-    }
-  }
-
-  spots.sort((a, b) => a.distSq - b.distSq);
-  return spots.slice(0, maxSpots).map(({ x, y, cap }) => ({ x, y, cap }));
+  within.sort((a, b) => a.distSq - b.distSq);
+  return within.slice(0, maxSpots).map(({ x, y, cap }) => ({ x, y, cap }));
 }
 
 /**
