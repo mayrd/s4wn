@@ -220,6 +220,14 @@ export class IsoGameSession {
             duration: 0.65,
             kind: wev.kind ?? 'wood',
           });
+        } else if (wev.type === 'produce') {
+          this.workBursts.push({
+            x: wev.x,
+            y: wev.y,
+            age: 0,
+            duration: 0.75,
+            kind: 'produce',
+          });
         }
       }
 

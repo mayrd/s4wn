@@ -34,6 +34,12 @@ export interface BuildingData {
   workerInside?: boolean;
   /** Countdown ticks while the front door is swinging open for a worker entering/exiting. */
   doorOpenTimer?: number;
+  /** Continuous door opening fraction [0..1] while a worker enters/exits (0 = closed, 1 = open). */
+  doorOpenProgress?: number;
+  /** True strictly while the assigned worker is actively performing workshop/field work. */
+  activelyProducing?: boolean;
+  /** True when WorkerActivity drives this building's physical production cycle (prevents passive double-production). */
+  workerDriven?: boolean;
   /** Optional player-relocated work-area center for Woodcutter/Forester/Stonecutter/Farm/Fisherman. */
   workCenterX?: number;
   workCenterY?: number;
@@ -718,8 +724,23 @@ export class Economy {
         }
       }
 
-      // Without an assigned worker or required input materials, never advance production.
-      if (!hasSettler || !canProduce) {
+      // Clear workerDriven & production flags when unstaffed
+      if (!hasSettler) {
+        building.workerDriven = false;
+        building.activelyProducing = false;
+        building.workerInside = false;
+        building.productionCounter = 0;
+        building.productionProgress = 0;
+        continue;
+      }
+
+      // WorkerActivity drives physical door/pickup/work/drop cycles for assigned workers
+      if (building.workerDriven) {
+        continue;
+      }
+
+      // Without required input materials, never advance passive production.
+      if (!canProduce) {
         building.productionCounter = 0;
         building.productionProgress = 0;
         continue;
@@ -850,7 +871,7 @@ export class Economy {
   }
 
   /** Get productionInterval from nation.json overrides or fallback to hardcoded defaults */
-  private getProductionInterval(kind: BuildingType): number {
+  public getProductionInterval(kind: BuildingType): number {
     if (this.nationManifest?.buildings?.overrides) {
       const buildingName = this.buildingTypeToName(kind);
       const override = this.nationManifest.buildings.overrides[buildingName];
@@ -862,7 +883,7 @@ export class Economy {
   }
 
   /** Get requiresSettler from nation.json overrides or fallback to hardcoded defaults */
-  private getRequiresSettler(kind: BuildingType): boolean {
+  public getRequiresSettler(kind: BuildingType): boolean {
     if (this.nationManifest?.buildings?.overrides) {
       const buildingName = this.buildingTypeToName(kind);
       const override = this.nationManifest.buildings.overrides[buildingName];
@@ -875,7 +896,7 @@ export class Economy {
   }
 
   /** Get building inputs from nation.json overrides or fallback to hardcoded defaults */
-  private getBuildingInputs(kind: BuildingType): ProdIO[] {
+  public getBuildingInputs(kind: BuildingType): ProdIO[] {
     if (this.nationManifest?.buildings?.overrides) {
       const buildingName = this.buildingTypeToName(kind);
       const override = this.nationManifest.buildings.overrides[buildingName];
@@ -890,7 +911,7 @@ export class Economy {
   }
 
   /** Get building outputs from nation.json overrides or fallback to hardcoded defaults */
-  private getBuildingOutputs(kind: BuildingType): ProdIO[] {
+  public getBuildingOutputs(kind: BuildingType): ProdIO[] {
     if (this.nationManifest?.buildings?.overrides) {
       const buildingName = this.buildingTypeToName(kind);
       const override = this.nationManifest.buildings.overrides[buildingName];

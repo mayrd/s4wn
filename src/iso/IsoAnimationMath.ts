@@ -8,7 +8,7 @@
 
 import { BuildingType } from '../economy/types';
 import type { BuildingData } from '../game/Economy';
-import { UnitState } from '../game/types';
+import { UnitKind, UnitState } from '../game/types';
 import { velocityToIsoFacing } from './IsoProjection';
 
 /** Calm animation clock multiplier at 1× speed so visual loops match the relaxed 2.5 Hz simulation pace. */
@@ -133,6 +133,7 @@ export interface BuildingAnimState {
   isProducing: boolean;
   windowLit: boolean;
   doorOpen: boolean;
+  doorOpenProgress: number;
   productionProgress: number;
 }
 
@@ -498,6 +499,9 @@ export function computeBuildingAnimationState(
     | 'productionProgress'
     | 'workerInside'
     | 'doorOpenTimer'
+    | 'doorOpenProgress'
+    | 'activelyProducing'
+    | 'workerDriven'
   >,
   hasActiveBuilder = false,
 ): BuildingAnimState {
@@ -508,6 +512,7 @@ export function computeBuildingAnimationState(
       isProducing: hasActiveBuilder,
       windowLit: false,
       doorOpen: false,
+      doorOpenProgress: 0,
       productionProgress: building.constructionProgress,
     };
   }
@@ -519,6 +524,8 @@ export function computeBuildingAnimationState(
   let isProducing = false;
   if (mechanismKind === 'residence') {
     isProducing = true;
+  } else if (building.workerDriven) {
+    isProducing = canOperate && Boolean(building.activelyProducing);
   } else if (INDOOR_WORKSHOP_KINDS.has(mechanismKind)) {
     isProducing =
       canOperate &&
@@ -529,14 +536,68 @@ export function computeBuildingAnimationState(
     isProducing = canOperate;
   }
 
+  const doorOpenProgress =
+    building.doorOpenProgress !== undefined
+      ? Math.max(0, Math.min(1, building.doorOpenProgress))
+      : building.doorOpenTimer && building.doorOpenTimer > 0
+        ? Math.min(1, building.doorOpenTimer / 4)
+        : 0;
+
   return {
     mechanismKind,
     isConstructing: false,
     isProducing,
     windowLit: Boolean(building.workerInside && building.isActive && !building.targetPaused),
-    doorOpen: Boolean(building.doorOpenTimer && building.doorOpenTimer > 0),
+    doorOpen: doorOpenProgress > 0.01,
+    doorOpenProgress,
     productionProgress: Math.max(0, Math.min(1, building.productionProgress)),
   };
+}
+
+/** Resolve animated atlas frame key for any unit, includingSettler workers holding active tools. */
+export function resolveUnitSpriteKey(
+  kind: UnitKind,
+  state: UnitState,
+  carrying: boolean,
+  workTool: string | null | undefined,
+  isBackFacing: boolean,
+  walkFrame: number,
+  idleFrame = 0,
+  workFrame = 0,
+): string {
+  const wf = ((walkFrame % 6) + 6) % 6;
+  const af = ((idleFrame % 4) + 4) % 4;
+  const kf = ((workFrame % 4) + 4) % 4;
+  const dir = isBackFacing ? 'back' : 'front';
+
+  if (kind === UnitKind.Swordsman || kind === UnitKind.SquadLeader) {
+    if (state === UnitState.Fighting) return `swordsman_work_${kf}`;
+    return state === UnitState.Moving ? `swordsman_${dir}_${wf}` : `swordsman_idle_${dir}_${af}`;
+  }
+  if (kind === UnitKind.Bowman) {
+    if (state === UnitState.Fighting) return `archer_work_${kf}`;
+    return state === UnitState.Moving ? `archer_${dir}_${wf}` : `archer_idle_${dir}_${af}`;
+  }
+  if (kind === UnitKind.Geologist) {
+    if (state === UnitState.Working) return `geologist_work_${kf}`;
+    return state === UnitState.Moving ? `geologist_${dir}_${wf}` : `geologist_idle_${dir}_${af}`;
+  }
+  if (carrying) {
+    return state === UnitState.Moving ? `settler_carry_${dir}_${wf}` : `settler_carry_idle_${dir}_${af}`;
+  }
+  if (kind === UnitKind.Worker || Boolean(workTool)) {
+    const role =
+      workTool === 'axe'
+        ? 'woodcutter'
+        : workTool === 'pickaxe'
+          ? 'miner'
+          : workTool === 'scythe' || workTool === 'rod'
+            ? 'farmer'
+            : 'builder';
+    if (state === UnitState.Working) return `${role}_work_${kf}`;
+    return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
+  }
+  return state === UnitState.Moving ? `settler_${dir}_${wf}` : `settler_idle_${dir}_${af}`;
 }
 
 export function pickAllowedBuildingIdleVariants(

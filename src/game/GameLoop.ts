@@ -205,11 +205,22 @@ export class GameLoop {
 
     // Apply Geologist discovered mountain vein bonus (+50%) & finite extraction to active Mines
     if (isFullTick && Array.isArray(this.economy.buildings)) {
+      const aliveUnits = typeof this.unitManager?.getAliveUnits === 'function' ? this.unitManager.getAliveUnits() : [];
       for (const b of this.economy.buildings) {
-        if (b.constructionProgress < 1.0 || !b.isActive || b.productionCounter <= 0) continue;
+        const isActiveWork = b.productionCounter > 0 || Boolean(b.workerDriven && b.activelyProducing);
+        if (b.constructionProgress < 1.0 || !b.isActive || !isActiveWork) continue;
         const mult = this.geologist.getMineBonusMultiplier(b.kind, b.x, b.y);
         if (mult > 1.0) {
-          b.productionCounter += 2;
+          if (b.workerDriven) {
+            const miner = aliveUnits.find(
+              (u) => u.assignedBuilding === b.index && u.workPhase === 'working' && u.workTimer > 1,
+            );
+            if (miner) {
+              miner.workTimer = Math.max(1, miner.workTimer - 2);
+            }
+          } else {
+            b.productionCounter += 2;
+          }
           if (this.state.ticks % 20 === 0) {
             const ext = this.geologist.extractFromMine(b.kind, b.x, b.y, 1);
             if (ext.depletedNow && b.ownerId === 1) {

@@ -130,6 +130,22 @@ const UNIT_STATS: Record<UnitKind, UnitStats> = {
   },
 };
 
+export type WorkPhase =
+  | 'idle'
+  | 'inside'
+  | 'opening_door_out'
+  | 'exiting_door'
+  | 'fetching_input'
+  | 'walking_to_station'
+  | 'walking_to_site'
+  | 'working'
+  | 'carrying_output'
+  | 'returning'
+  | 'depositing'
+  | 'walking_to_door'
+  | 'entering_door'
+  | 'closing_door_in';
+
 export class Unit {
   id: number;
   kind: UnitKind;
@@ -184,14 +200,26 @@ export class Unit {
   /** True while the worker is inside their assigned hut (hidden outside, window light ON). */
   isInsideBuilding: boolean = false;
   /** Visible hand tool while walking to work site or working. */
-  workTool: 'axe' | 'pickaxe' | 'scythe' | 'rod' | 'hammer' | null = null;
+  workTool: 'axe' | 'pickaxe' | 'scythe' | 'rod' | 'hammer' | 'saw' | null = null;
   /** Current Settlers-style worker loop phase. */
-  workPhase: 'idle' | 'inside' | 'walking_to_site' | 'working' | 'returning' | 'depositing' = 'idle';
+  workPhase: WorkPhase = 'idle';
   /** Remaining simulation ticks in current workPhase. */
   workTimer: number = 0;
-  /** World tile coordinates of the active field work site (e.g. target forest tree). */
+  /** World tile coordinates of the active field work site (e.g. target forest tree or workstation aim). */
   workTargetX: number | null = null;
   workTargetY: number | null = null;
+  /** Passable standing tile next to Mountain/Water for field harvest, or null when standing on target tile. */
+  workStandX: number | null = null;
+  workStandY: number | null = null;
+  /** Last harvested world tile so gatherers advance to neighboring items. */
+  lastHarvestX: number | null = null;
+  lastHarvestY: number | null = null;
+  /** Inputs consumed for an active workshop cycle (refunded if aborted/paused mid-cycle). */
+  pendingWorkshopInputs: Array<{ resource: EconomyResourceType; amount: number }> | null = null;
+  /** Finished outputs queued during an active workshop cycle. */
+  pendingWorkshopOutputs: Array<{ resource: EconomyResourceType; amount: number }> | null = null;
+  /** True while an enclosed indoor workshop (Mill/Mine) is processing inside with inputs loaded. */
+  workshopIndoorWork: boolean = false;
 
   constructor(id: number, kind: UnitKind, x: number, y: number) {
     this.id = id;
@@ -273,6 +301,17 @@ export class Unit {
 
   unassign(): void {
     this.assignedBuilding = null;
+    this.isInsideBuilding = false;
+    this.workPhase = 'idle';
+    this.workTool = null;
+    this.workTimer = 0;
+    this.workTargetX = null;
+    this.workTargetY = null;
+    this.workStandX = null;
+    this.workStandY = null;
+    this.pendingWorkshopInputs = null;
+    this.pendingWorkshopOutputs = null;
+    this.workshopIndoorWork = false;
   }
 
   moveAlong(path: Path): void {

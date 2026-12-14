@@ -1,13 +1,14 @@
 import { BuildingType } from '../../economy/types';
 import { GameLoop } from '../../game/GameLoop';
 import { Map as GameMap } from '../../game/Map';
-import { UnitState } from '../../game/types';
+import { UnitKind, UnitState } from '../../game/types';
 import {
   BASE_ANIM_PACE,
   computeBuildingAnimationState,
   computeFallingTreePose,
   computeSproutSaplingScale,
   createUnitMotionTrack,
+  resolveUnitSpriteKey,
   stepUnitMotionTrack,
 } from '../IsoAnimationMath';
 
@@ -302,5 +303,53 @@ describe('IsoAnimationMath', () => {
     const activeReset = stepBuildingIdleTrack(track, 70, 'bakery', BuildingType.Bakery, true);
     expect(activeReset.variant).toBe('calm');
     expect(activeReset.progress).toBe(0);
+  });
+
+  test('workerDriven workshops gate isProducing strictly on activelyProducing and expose doorOpenProgress', () => {
+    const walking = computeBuildingAnimationState({
+      kind: BuildingType.Sawmill,
+      constructionProgress: 1.0,
+      isActive: true,
+      targetPaused: false,
+      assignedSettlers: [1],
+      productionCounter: 0,
+      productionProgress: 0,
+      workerInside: false,
+      doorOpenTimer: 2,
+      doorOpenProgress: 0.5,
+      workerDriven: true,
+      activelyProducing: false,
+    });
+    expect(walking.isProducing).toBe(false);
+    expect(walking.doorOpen).toBe(true);
+    expect(walking.doorOpenProgress).toBeCloseTo(0.5, 5);
+
+    const working = computeBuildingAnimationState({
+      kind: BuildingType.Sawmill,
+      constructionProgress: 1.0,
+      isActive: true,
+      targetPaused: false,
+      assignedSettlers: [1],
+      productionCounter: 0,
+      productionProgress: 0.4,
+      workerInside: false,
+      doorOpenTimer: 0,
+      doorOpenProgress: 0,
+      workerDriven: true,
+      activelyProducing: true,
+    });
+    expect(working.isProducing).toBe(true);
+    expect(working.doorOpen).toBe(false);
+    expect(working.doorOpenProgress).toBe(0);
+  });
+
+  test('resolveUnitSpriteKey equips assigned Settlers with active tool work sprites and carry sprites', () => {
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'axe', false, 0, 0, 2)).toBe('woodcutter_work_2');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'pickaxe', false, 0, 0, 1)).toBe('miner_work_1');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'saw', false, 0, 0, 3)).toBe('builder_work_3');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'hammer', false, 0, 0, 0)).toBe('builder_work_0');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'scythe', false, 0, 0, 2)).toBe('farmer_work_2');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Moving, true, 'saw', true, 4, 0, 0)).toBe('settler_carry_back_4');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, false, null, false, 0, 1, 0)).toBe('settler_idle_front_1');
   });
 });
