@@ -60,6 +60,15 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('btn-cancel-mode').click();
     await expect(page.getByTestId('placement-bar')).not.toBeVisible();
 
+    // 5b. Select Player Castle -> starts garrisoned (2/6); Deploy -1 drops to 1/6 and Garrison +1 restores 2/6
+    await page.mouse.click(195, 422);
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
+    await page.getByTestId('btn-ungarrison').click();
+    await expect(page.getByTestId('selection-sheet')).toContainText('1/6');
+    await page.getByTestId('btn-garrison').click();
+    await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
+
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();

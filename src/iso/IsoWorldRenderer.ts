@@ -47,6 +47,7 @@ import {
   isMineBuilding,
   isBuildingCompatibleWithTile,
   hasDecorationBuildingClearance,
+  shouldDisplayGarrisonBanner,
 } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
 import { FOOTPATH_VISIBLE_WEAR, PACKED_ROAD_WEAR_THRESHOLD } from '../game/RoadNetwork';
@@ -573,13 +574,8 @@ export class IsoWorldRenderer {
           this.renderBuildingIdleFx(b, pos, loop, animState, idlePose);
         }
 
-        // Waving player-colored faction banner on Castle, GuardTower, Fortress, Barracks
-        if (
-          b.kind === BuildingType.Castle ||
-          b.kind === BuildingType.GuardTower ||
-          b.kind === BuildingType.Fortress ||
-          b.kind === BuildingType.Barracks
-        ) {
+        // Waving player-colored faction banner on Barracks and occupied Castles / Towers / Fortresses
+        if (shouldDisplayGarrisonBanner(b)) {
           const bnF = Math.floor(this.simElapsed * 3.8 + b.index) % 3;
           const bnSp = this.worldPool.acquire(this.sprites.get(`anim_banner_${bnF}`));
           bnSp.anchor.set(0.25, 0.9);

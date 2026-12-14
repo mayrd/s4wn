@@ -15,9 +15,22 @@ describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
       ],
     });
 
-    // 4 Castles placed (one per seat)
+    // 4 Castles placed (one per seat), each starting garrisoned with 2 defenders (2/6)
     const castles = loop.economy.buildings.filter((b) => b.kind === BuildingType.Castle);
     expect(castles).toHaveLength(4);
+    for (const c of castles) {
+      expect(c.garrisonUnitIds).toHaveLength(2);
+      for (const uid of c.garrisonUnitIds ?? []) {
+        expect(loop.unitManager.getUnit(uid)?.isGarrisoned()).toBe(true);
+      }
+    }
+
+    // Each AI starting GuardTower also starts garrisoned with 1 defender
+    const aiTowers = loop.economy.buildings.filter((b) => b.kind === BuildingType.GuardTower);
+    expect(aiTowers).toHaveLength(2);
+    for (const tw of aiTowers) {
+      expect(tw.garrisonUnitIds).toHaveLength(1);
+    }
 
     // 2 independent AI controllers for seats 3 & 4
     expect(loop.aiControllers).toHaveLength(2);

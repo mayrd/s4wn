@@ -18,8 +18,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
     const isComplete = b.constructionProgress >= 1.0;
     const hasWorkArea = isOwn && isComplete && getBuildingInfluenceRadius(b.kind) > 0;
     const isBarracks = isOwn && isComplete && b.kind === BuildingType.Barracks;
-    const isTower =
-      isOwn && isComplete && (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress);
+    const canGarrison = isOwn && isComplete && b.garrisonCap > 0;
     const canDemolish = isOwn && b.kind !== BuildingType.Castle;
     const hpPct = Math.round((b.hp / Math.max(1, b.maxHp)) * 100);
 
@@ -103,13 +102,24 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 🏹 {t('m.sel.trainBow')}
               </button>
             )}
-            {isTower && b.garrisonCount < b.garrisonCap && (
+            {canGarrison && b.garrisonCount < b.garrisonCap && (
               <button
                 type="button"
                 class="m-action-btn primary"
+                data-testid="btn-garrison"
                 onClick={() => store.commands.garrisonSelectedTower()}
               >
                 🛡 {t('m.sel.garrison')}
+              </button>
+            )}
+            {canGarrison && b.garrisonCount > 0 && (
+              <button
+                type="button"
+                class="m-action-btn"
+                data-testid="btn-ungarrison"
+                onClick={() => store.commands.ungarrisonSelectedTower()}
+              >
+                🚪 {t('m.sel.ungarrison')}
               </button>
             )}
             {canDemolish && (

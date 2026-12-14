@@ -552,8 +552,10 @@ export class GameLoop {
           if (b.ownerId !== 1) continue;
           const garrisonCount = b.garrisonUnitIds?.length ?? 0;
           const canFire =
-            b.kind === BuildingType.Castle ||
-            ((b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) && garrisonCount >= 1);
+            (b.kind === BuildingType.Castle ||
+              b.kind === BuildingType.GuardTower ||
+              b.kind === BuildingType.Fortress) &&
+            garrisonCount >= 1;
           if (!canFire) continue;
 
           let target = null;

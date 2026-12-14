@@ -15,6 +15,8 @@ describe('SkirmishSetup & Core Fixes', () => {
 
     const p1Castle = p1Buildings[0];
     const p2Castle = p2Buildings[0];
+    expect(p1Castle.garrisonUnitIds).toHaveLength(2);
+    expect(p2Castle.garrisonUnitIds).toHaveLength(2);
     expect(loop.map.get(p1Castle.x, p1Castle.y)?.territory).toBe(PLAYER_ID);
     expect(loop.map.get(p2Castle.x, p2Castle.y)?.territory).toBe(ENEMY_ID);
     expect(checkMatchOutcome(loop)).toBe('playing');

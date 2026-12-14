@@ -131,6 +131,7 @@ export interface GameCommands {
   startSetWorkArea: () => void;
   recruitFromSelected: (kind: 'swordsman' | 'archer' | 'geologist') => void;
   garrisonSelectedTower: () => void;
+  ungarrisonSelectedTower: () => void;
   demolishSelectedBuilding: () => void;
 
   // Settlers & Army actions

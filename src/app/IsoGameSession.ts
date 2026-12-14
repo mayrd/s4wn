@@ -27,6 +27,7 @@ import {
   isBuildingCompatibleWithTile,
 } from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
+import { resolveDoorwayDropTile } from '../game/WorkerActivity';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { SaveManager } from '../core/SaveManager';
@@ -517,12 +518,16 @@ export class IsoGameSession {
         if (!b || b.ownerId !== ownerId) break;
         const cap = garrisonCapacity(b.kind);
         if ((b.garrisonUnitIds?.length ?? 0) >= cap) break;
-        const soldier = this.loop.unitManager
+        const candidates = this.loop.unitManager
           .getAliveUnits()
-          .find((u) => u.ownerId === ownerId && u.canFight() && !u.isGarrisoned());
-        if (soldier) {
-          soldier.garrisonBuildingIndex = b.index;
-          b.garrisonUnitIds = [...(b.garrisonUnitIds ?? []), soldier.id];
+          .filter((u) => u.ownerId === ownerId && u.canFight() && !u.isGarrisoned());
+        candidates.sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y));
+        const soldier = candidates[0];
+        if (soldier && this.loop.economy.garrisonUnit(b.index, soldier.id)) {
+          soldier.garrison(b.index);
+          soldier.x = b.x;
+          soldier.y = b.y;
+          this.loop.territoryManager.updateTerritory();
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('select', 0.5);
             this.store.showToast(i18n.t('m.toast.garrisoned'));
@@ -530,6 +535,29 @@ export class IsoGameSession {
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
           this.store.showToast(i18n.t('m.toast.noFreeSoldier'));
+        }
+        break;
+      }
+      case 'ungarrison_tower': {
+        const b = this.loop.economy.getBuilding(Number(p.buildingIndex));
+        if (!b || b.ownerId !== ownerId) break;
+        const ids = b.garrisonUnitIds ?? [];
+        const unitId = ids[ids.length - 1];
+        if (unitId === undefined) break;
+        if (this.loop.economy.ungarrisonUnit(b.index, unitId)) {
+          const soldier = this.loop.unitManager.getUnit(unitId);
+          if (soldier && soldier.isAlive()) {
+            soldier.ungarrison();
+            const drop = resolveDoorwayDropTile(this.loop.map, b.x, b.y);
+            soldier.x = drop.x;
+            soldier.y = drop.y;
+            soldier.state = UnitState.Idle;
+          }
+          this.loop.territoryManager.updateTerritory();
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('select', 0.5);
+            this.store.showToast(i18n.t('m.toast.ungarrisoned'));
+          }
         }
         break;
       }
@@ -845,6 +873,11 @@ export class IsoGameSession {
     this.dispatchCommand({ type: 'garrison_tower', payload: { buildingIndex: this.selectedBuildingIndex } });
   }
 
+  ungarrisonSelectedTower(): void {
+    if (this.selectedBuildingIndex === null) return;
+    this.dispatchCommand({ type: 'ungarrison_tower', payload: { buildingIndex: this.selectedBuildingIndex } });
+  }
+
   demolishSelectedBuilding(): void {
     if (this.selectedBuildingIndex === null) return;
     this.dispatchCommand({ type: 'demolish_building', payload: { buildingIndex: this.selectedBuildingIndex } });
@@ -939,7 +972,15 @@ export class IsoGameSession {
     if (this.selectedBuildingIndex !== null) {
       const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
       if (b && b.hp > 0) {
-        const status = evaluateBuildingStatus(b, this.loop.economy.getResource(ResourceType.Tools, localId));
+        const outputPileCount = this.loop.economy.logistics
+          .getItems()
+          .filter((it) => !it.isReserved && Math.hypot(it.x - b.x, it.y - b.y) <= 2.5).length;
+        const status = evaluateBuildingStatus(
+          b,
+          outputPileCount,
+          8,
+          this.loop.economy.getResource(ResourceType.Tools, localId),
+        );
         const vein = this.loop.geologist.getNearestVeinForMine(b.kind, b.x, b.y);
         selectedBuilding = {
           index: b.index,

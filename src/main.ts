@@ -210,6 +210,7 @@ store.commands = {
   startSetWorkArea: () => session?.startSetWorkArea(),
   recruitFromSelected: (role) => session?.recruitUnit(role),
   garrisonSelectedTower: () => session?.garrisonSelectedTower(),
+  ungarrisonSelectedTower: () => session?.ungarrisonSelectedTower(),
   demolishSelectedBuilding: () => session?.demolishSelectedBuilding(),
 
   selectUnitGroup: (group) => session?.selectUnitGroup(group),
