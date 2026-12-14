@@ -198,6 +198,60 @@ describe('Widelands-inspired gameplay systems', () => {
       expect(getBuildingInfluenceRadius(BuildingType.GuardTower)).toBe(10);
     });
 
+    it('blocks all buildings on Forest tiles and keeps build-help icons world-locked while scrolling', async () => {
+      const { scanBuildSpotsInBounds } = await import('../BuildCapabilities');
+      const map = makeFlatMap(32, 32, 1);
+      // Paint a forest grove and a mountain edge
+      for (let y = 10; y <= 14; y++) {
+        for (let x = 10; x <= 14; x++) {
+          map.get(x, y)!.terrain = Terrain.Forest;
+        }
+      }
+      map.get(20, 12)!.terrain = Terrain.Mountain;
+
+      // Buildings (including Woodcutter, House, and Mine) cannot be placed directly on Forest tiles
+      expect(evaluateTileCapability(map, [], 12, 12, 1, BuildingType.Woodcutter)).toBe('none');
+      expect(isBuildingCompatibleWithTile(BuildingType.Woodcutter, map, [], 12, 12, 1)).toBe(false);
+      expect(isBuildingCompatibleWithTile(BuildingType.SmallResidence, map, [], 12, 12, 1)).toBe(false);
+      expect(isBuildingCompatibleWithTile(BuildingType.CoalMine, map, [], 12, 12, 1)).toBe(false);
+
+      const eco = new Economy();
+      eco.addResource(ResourceType.Planks, 40);
+      eco.addResource(ResourceType.Stone, 40);
+      expect(eco.tryPlaceBuilding(BuildingType.Woodcutter, 12, 12, map, 1)).toBeNull();
+      // Grass right next to the forest IS buildable for a Woodcutter
+      expect(isBuildingCompatibleWithTile(BuildingType.Woodcutter, map, [], 9, 12, 1)).toBe(true);
+      expect(eco.tryPlaceBuilding(BuildingType.Woodcutter, 9, 12, map, 1)).not.toBeNull();
+
+      // Scrolling the viewport by 1 tile (even -> odd bounds) must NEVER shift any overlapping build-help icon
+      const viewA = scanBuildSpotsInBounds(map, [], BuildingType.SmallResidence, 4, 24, 4, 24, 1, 2);
+      const viewB = scanBuildSpotsInBounds(map, [], BuildingType.SmallResidence, 5, 25, 5, 25, 1, 2);
+
+      // No icon may ever appear on a Forest tile
+      for (const s of [...viewA, ...viewB]) {
+        expect(map.get(s.x, s.y)!.terrain).not.toBe(Terrain.Forest);
+      }
+
+      // Every icon inside the overlapping interior [6..22] × [6..22] must have IDENTICAL coordinates
+      const interior = (arr: Array<{ x: number; y: number }>) =>
+        arr
+          .filter((s) => s.x >= 6 && s.x <= 22 && s.y >= 6 && s.y <= 22)
+          .map((s) => `${s.x},${s.y}`)
+          .sort();
+      expect(interior(viewA).length).toBeGreaterThan(10);
+      expect(interior(viewB)).toEqual(interior(viewA));
+
+      // Also verify scanNearbyBuildSpots stays parity-locked when center shifts by 1 tile
+      const nearEven = scanNearbyBuildSpots(map, [], BuildingType.SmallResidence, 16, 16, 10, 1, 80);
+      const nearOdd = scanNearbyBuildSpots(map, [], BuildingType.SmallResidence, 17, 17, 10, 1, 80);
+      const nearInterior = (arr: Array<{ x: number; y: number }>) =>
+        arr
+          .filter((s) => s.x >= 12 && s.x <= 20 && s.y >= 12 && s.y <= 20)
+          .map((s) => `${s.x},${s.y}`)
+          .sort();
+      expect(nearInterior(nearOdd)).toEqual(nearInterior(nearEven));
+    });
+
     it('classifies target_met, full, no_worker, and working building states', () => {
       const base = {
         kind: BuildingType.Sawmill,

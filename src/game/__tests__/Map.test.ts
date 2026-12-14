@@ -37,6 +37,13 @@ describe('Map', () => {
     expect(map.isBuildable(0, 0)).toBe(false);
   });
 
+  test('forest tile is not buildable so forests remain reserved for woodcutters', () => {
+    const map = new Map(10, 10);
+    map.setTerrain(2, 3, Terrain.Forest);
+    expect(map.isBuildable(2, 3)).toBe(false);
+    expect(map.isPassable(2, 3)).toBe(true);
+  });
+
   test('grass tile is passable', () => {
     const map = new Map(10, 10);
     expect(map.isPassable(0, 0)).toBe(true);

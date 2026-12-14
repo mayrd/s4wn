@@ -146,8 +146,13 @@ export class Map {
     const tile = this.get(x, y);
     if (!tile) return false;
     const terrain = tile.terrain;
-    // Water, DeepWater, and Swamp are not buildable
-    return terrain !== Terrain.Water && terrain !== Terrain.DeepWater && terrain !== Terrain.Swamp;
+    // Water, DeepWater, Swamp, and Forest are not buildable (Forest is for Woodcutters)
+    return (
+      terrain !== Terrain.Water &&
+      terrain !== Terrain.DeepWater &&
+      terrain !== Terrain.Swamp &&
+      terrain !== Terrain.Forest
+    );
   }
 
   isPassable(x: number, y: number): boolean {

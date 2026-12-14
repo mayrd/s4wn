@@ -18,7 +18,11 @@ import { GameLoop } from '../game/GameLoop';
 import { BuildingType, ResourceType, buildingInputs } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { MINE_FOODS, isFoodMine } from '../game/Economy';
-import { getBuildingWorkLayout, type BuildingSpriteNation } from '../game/WorkerActivity';
+import {
+  getBuildingWorkLayout,
+  getForestTreeInfo,
+  type BuildingSpriteNation,
+} from '../game/WorkerActivity';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
@@ -28,6 +32,7 @@ import {
   type BuildingIdleTrack,
   CARRIED_WARE_SCALE,
   GROUND_WARE_SCALE,
+  GROUND_WARE_VISUAL_CENTER_DY,
   UNIT_WORLD_SCALE,
   type UnitMotionTrack,
   type UnitVisualPose,
@@ -39,6 +44,7 @@ import {
   computeSproutSaplingScale,
   createBuildingIdleTrack,
   createUnitMotionTrack,
+  getGroundWareSlotOffset,
   getSettlerRoleSpec,
   resolveSettlerRole,
   stepBuildingIdleTrack,
@@ -48,7 +54,12 @@ import { IsoCamera } from './IsoCamera';
 import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
 import {
-  scanNearbyBuildSpots,
+  computeConstructionVisuals,
+  getBuildingSilhouette,
+  sampleSilhouetteSpan,
+} from './BuildingSilhouettes';
+import {
+  scanBuildSpotsInBounds,
   getBuildingInfluenceRadius,
   isMineBuilding,
   isBuildingCompatibleWithTile,
@@ -336,6 +347,10 @@ export class IsoWorldRenderer {
 
     const map = loop.map;
     const localPlayerId = loop.localPlayerId;
+    const fallingTreeTiles = new Set<string>();
+    for (const ft of overlay.fallingTrees ?? []) {
+      fallingTreeTiles.add(`${Math.round(ft.x)},${Math.round(ft.y)}`);
+    }
 
     // ── 1. Seamless Terrain, Shoreline Blends, Roads, Territory & Nature ──
     for (let ty = bounds.minY; ty <= bounds.maxY; ty++) {
@@ -486,16 +501,16 @@ export class IsoWorldRenderer {
           const hash = Math.abs((tx * 73 + ty * 31) ^ (tx * 17)) & 31;
 
           if (tile.terrain === Terrain.Forest) {
-            if (hash < 19) {
-              const treeKind = hash < 7 ? 'oak' : hash < 13 ? 'pine' : hash < 17 ? 'birch' : 'palm';
-              const fIdx = (swayFrame + ((tx + ty) & 3)) & 3;
-              const treeSp = this.worldPool.acquire(this.sprites.get(`${treeKind}_${fIdx}`));
-              treeSp.anchor.set(0.5, 0.87);
-              const jx = ((tx * 19 + ty * 7) % 11) - 5;
-              const jy = ((tx * 13 + ty * 23) % 7) - 3;
-              treeSp.position.set(pos.x + jx, pos.y + jy);
-              treeSp.zIndex = isoDepth(tx, ty, 6);
-              if (!visible) treeSp.tint = 0x8ea0b2;
+            const treeInfo = getForestTreeInfo(tx, ty);
+            if (treeInfo) {
+              if (!fallingTreeTiles.has(`${tx},${ty}`)) {
+                const fIdx = (swayFrame + ((tx + ty) & 3)) & 3;
+                const treeSp = this.worldPool.acquire(this.sprites.get(`${treeInfo.kind}_${fIdx}`));
+                treeSp.anchor.set(0.5, 0.87);
+                treeSp.position.set(pos.x + treeInfo.jitterX, pos.y + treeInfo.jitterY);
+                treeSp.zIndex = isoDepth(tx, ty, 6);
+                if (!visible) treeSp.tint = 0x8ea0b2;
+              }
             } else if (hash < 24) {
               const propKey = hash < 21 ? `tuft_fern_${(swayFrame + tx) & 1}` : 'fallen_log';
               const pSp = this.worldPool.acquire(this.sprites.get(propKey));
@@ -592,11 +607,15 @@ export class IsoWorldRenderer {
       sp.zIndex = isoDepth(tile.x, tile.y, 11);
     }
 
-    // Collect active building sites currently being hammered by assigned builders
+    // Collect active building sites currently being leveled or hammered by assigned diggers/builders
     const activeBuildingSites = new Set<number>();
     for (const u of loop.unitManager.getAliveUnits()) {
-      if (u.assignedBuilding !== null && u.state === UnitState.Working) {
+      if (u.state !== UnitState.Working) continue;
+      if (u.assignedBuilding !== null) {
         activeBuildingSites.add(u.assignedBuilding);
+      }
+      if (u.constructionTargetSite !== null) {
+        activeBuildingSites.add(u.constructionTargetSite);
       }
     }
 
@@ -614,12 +633,6 @@ export class IsoWorldRenderer {
       const elev = tile?.elevation ?? 0;
       const pos = tileToIso(b.x, b.y, elev);
       const seatNation = spriteNationKey(loop.seatNations[b.ownerId] ?? 'romans');
-      const bTex = this.sprites.buildingTexture(b.kind, seatNation, b.constructionProgress);
-      const bSp = this.worldPool.acquire(bTex);
-      bSp.anchor.set(0.5, 0.78);
-      bSp.position.set(pos.x, pos.y);
-      bSp.zIndex = isoDepth(b.x, b.y, 21);
-      if (!visible) bSp.tint = 0x9aa8b8;
 
       const isSelected = overlay.selectedBuildingIndex === b.index;
       if (isSelected) {
@@ -641,15 +654,21 @@ export class IsoWorldRenderer {
       }
 
       const animState = computeBuildingAnimationState(b, activeBuildingSites.has(b.index));
-      const prevDoor = this.doorVisualOpen.get(b.index) ?? animState.doorOpenProgress;
-      const doorBlend = Math.min(1, Math.max(0.18, dt * 12));
-      const rawDoorP = animState.isConstructing
-        ? 0
-        : prevDoor + (animState.doorOpenProgress - prevDoor) * doorBlend;
-      const doorP = rawDoorP < 0.005 && animState.doorOpenProgress === 0 ? 0 : rawDoorP;
-      this.doorVisualOpen.set(b.index, doorP);
 
       if (!animState.isConstructing) {
+        const bTex = this.sprites.buildingTexture(b.kind, seatNation, b.constructionProgress);
+        const bSp = this.worldPool.acquire(bTex);
+        bSp.anchor.set(0.5, 0.78);
+        bSp.position.set(pos.x, pos.y);
+        bSp.zIndex = isoDepth(b.x, b.y, 21);
+        if (!visible) bSp.tint = 0x9aa8b8;
+
+        const prevDoor = this.doorVisualOpen.get(b.index) ?? animState.doorOpenProgress;
+        const doorBlend = Math.min(1, Math.max(0.18, dt * 12));
+        const rawDoorP = prevDoor + (animState.doorOpenProgress - prevDoor) * doorBlend;
+        const doorP = rawDoorP < 0.005 && animState.doorOpenProgress === 0 ? 0 : rawDoorP;
+        this.doorVisualOpen.set(b.index, doorP);
+
         let bTrack = this.buildingIdleTracks.get(b.index);
         if (!bTrack) {
           bTrack = createBuildingIdleTrack(b.index, this.idleSessionSalt ^ (b.index * 104729));
@@ -704,15 +723,7 @@ export class IsoWorldRenderer {
           }
         }
       } else {
-        // Active builder hammer sparks + progress bar on construction site
-        if (animState.isProducing) {
-          this.drawWorkshopFleck(pos.x, pos.y - 14, 0xf7d26c, b.index);
-        }
-        const bw = 36;
-        const bx = pos.x - bw / 2;
-        const by = pos.y - 62;
-        this.fxGfx.roundRect(bx, by, bw, 5, 2).fill({ color: 0x151a20, alpha: 0.85 });
-        this.fxGfx.roundRect(bx + 1, by + 1, Math.max(2, (bw - 2) * b.constructionProgress), 3, 1.5).fill({ color: 0xf4c44e });
+        this.renderBuildingUnderConstruction(b, pos, loop, seatNation, animState, visible);
       }
 
       if (b.hp < b.maxHp) {
@@ -767,11 +778,10 @@ export class IsoWorldRenderer {
 
       const elev = map.get(Math.round(item.x), Math.round(item.y))?.elevation ?? 0;
       const pos = tileToIso(item.x, item.y, elev);
-      const col = stackIdx % 3;
-      const row = Math.floor(stackIdx / 3);
+      const slot = getGroundWareSlotOffset(stackIdx);
       const sp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(item.type)));
       sp.anchor.set(0.5, 0.7);
-      sp.position.set(pos.x + (col - 1) * 7, pos.y + 3 - row * 5.5);
+      sp.position.set(pos.x + slot.ox, pos.y + slot.oy);
       sp.scale.set(GROUND_WARE_SCALE);
       sp.zIndex = isoDepth(item.x, item.y, 14 + stackIdx * 0.1);
     }
@@ -860,8 +870,13 @@ export class IsoWorldRenderer {
           aimX = tb.x;
           aimY = tb.y;
         }
-      } else if (aimX === null && u.assignedBuilding !== null && u.state === UnitState.Working) {
-        const ab = loop.economy.getBuilding(u.assignedBuilding);
+      } else if (
+        aimX === null &&
+        (u.assignedBuilding !== null || u.constructionTargetSite !== null) &&
+        u.state === UnitState.Working
+      ) {
+        const siteIdx = u.assignedBuilding ?? u.constructionTargetSite;
+        const ab = siteIdx !== null ? loop.economy.getBuilding(siteIdx) : undefined;
         if (ab) {
           aimX = ab.x;
           aimY = ab.y;
@@ -874,7 +889,14 @@ export class IsoWorldRenderer {
         activeCue !== 'none'
           ? Math.max(0, Math.min(1, (cueDuration - u.actionCueTimer + tickAlpha) / cueDuration))
           : 0;
-      const unitRole = resolveSettlerRole(u.kind, Boolean(u.carrying), u.workTool);
+      const effectiveTool =
+        u.workTool ??
+        (u.constructionRole === 'builder' && u.state === UnitState.Working
+          ? 'hammer'
+          : u.constructionRole === 'digger' && u.state === UnitState.Working
+            ? 'pickaxe'
+            : null);
+      const unitRole = resolveSettlerRole(u.kind, Boolean(u.carrying), effectiveTool);
 
       const pose = stepUnitMotionTrack(
         track,
@@ -888,7 +910,7 @@ export class IsoWorldRenderer {
         aimX,
         aimY,
         unitRole,
-        u.workTool,
+        effectiveTool,
         activeCue,
         cueProgress,
       );
@@ -934,7 +956,7 @@ export class IsoWorldRenderer {
         u.kind,
         u.state,
         visualCarrying,
-        u.workTool,
+        effectiveTool,
         pose.backFacing,
         pose.walkFrame,
         pose.idleFrame,
@@ -985,13 +1007,13 @@ export class IsoWorldRenderer {
           );
         } else if (u.state === UnitState.Working) {
           const arcColor =
-            u.workTool === 'axe'
+            effectiveTool === 'axe'
               ? 0xf5e2b8
-              : u.workTool === 'pickaxe'
+              : effectiveTool === 'pickaxe'
                 ? 0xdce6f2
-                : u.workTool === 'saw'
+                : effectiveTool === 'saw'
                   ? 0xeaf3ff
-                  : u.workTool === 'scythe'
+                  : effectiveTool === 'scythe'
                     ? 0xfff0a0
                     : 0xf4c44e;
           this.drawToolGlintArc(
@@ -1002,33 +1024,69 @@ export class IsoWorldRenderer {
             pose.workFrame,
           );
           const sparkColor =
-            u.workTool === 'axe' || u.workTool === 'saw'
+            effectiveTool === 'axe' || effectiveTool === 'saw'
               ? 0xdca862
-              : u.workTool === 'pickaxe'
+              : effectiveTool === 'pickaxe'
                 ? 0xd8dce4
-                : u.workTool === 'scythe'
+                : effectiveTool === 'scythe'
                   ? 0xf4d862
                   : 0xf7d26c;
           this.drawWorkshopFleck(pos.x + (pose.facingFlip ? -6 : 6), pos.y - 6.5, sparkColor, u.id);
         }
       }
 
-      // Visible carried ware held in front of carrier, smoothly lifted/lowered along crouch hand arc
+      // Visible carried ware held in front of carrier, smoothly lifted/lowered onto the exact ground slot
+      const depositAlreadyReleased =
+        u.workPhase === 'depositing' &&
+        !u.carrying &&
+        (!u.pendingWorkshopOutputs || u.pendingWorkshopOutputs.length === 0);
       const visibleWareRes =
         activeCue !== 'none'
-          ? pose.wareVisibleDuringAction
+          ? pose.wareVisibleDuringAction && !depositAlreadyReleased
             ? (u.actionCueResource ?? u.carrying?.resource ?? null)
             : null
           : (u.carrying?.resource ?? null);
       if (!isDying && visibleWareRes !== null) {
         const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(visibleWareRes)));
         wareSp.anchor.set(0.5, 0.5);
-        wareSp.scale.set(CARRIED_WARE_SCALE);
         const roleSpec = getSettlerRoleSpec(pose.role);
-        wareSp.position.set(
-          pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x) + pose.wareOffsetX * UNIT_WORLD_SCALE,
-          pos.y + roleSpec.handOffsetPx.y + pose.wareOffsetY * UNIT_WORLD_SCALE,
-        );
+        const handX = pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x);
+        const handY = pos.y + roleSpec.handOffsetPx.y;
+        let wareX = handX + pose.wareOffsetX * UNIT_WORLD_SCALE;
+        let wareY = handY + pose.wareOffsetY * UNIT_WORLD_SCALE;
+        let wareScale = CARRIED_WARE_SCALE;
+
+        if (
+          (activeCue === 'put_down' || activeCue === 'pick_up') &&
+          u.actionCueX !== null &&
+          u.actionCueY !== null &&
+          Math.hypot(u.actionCueX - u.x, u.actionCueY - u.y) <= 0.85
+        ) {
+          const gx = Math.round(u.actionCueX);
+          const gy = Math.round(u.actionCueY);
+          const targetElev = map.get(gx, gy)?.elevation ?? elev;
+          const targetPos = tileToIso(u.actionCueX, u.actionCueY, targetElev);
+          const slotIdx = Math.min(5, pileCounts.get(`${gx},${gy}`) ?? 0);
+          const slot = getGroundWareSlotOffset(slotIdx);
+          const destX = targetPos.x + slot.ox;
+          const destY = targetPos.y + slot.oy + GROUND_WARE_VISUAL_CENTER_DY;
+          if (activeCue === 'put_down') {
+            const dropT = Math.max(0, Math.min(1, cueProgress / 0.5));
+            const eased = dropT * dropT * (3 - 2 * dropT);
+            wareX = handX + (destX - handX) * eased;
+            wareY = handY + (destY - handY) * eased;
+            wareScale = CARRIED_WARE_SCALE + (GROUND_WARE_SCALE - CARRIED_WARE_SCALE) * eased;
+          } else {
+            const liftT = Math.max(0, Math.min(1, (cueProgress - 0.42) / 0.48));
+            const eased = liftT * liftT * (3 - 2 * liftT);
+            wareX = destX + (handX - destX) * eased;
+            wareY = destY + (handY - destY) * eased;
+            wareScale = GROUND_WARE_SCALE + (CARRIED_WARE_SCALE - GROUND_WARE_SCALE) * eased;
+          }
+        }
+
+        wareSp.scale.set(wareScale);
+        wareSp.position.set(wareX, wareY);
         wareSp.zIndex = unitZ + (pose.backFacing ? -1 : 1);
       }
 
@@ -1098,20 +1156,25 @@ export class IsoWorldRenderer {
 
     if (overlay.placingBuilding !== null) {
       const isMine = isMineBuilding(overlay.placingBuilding);
-      const cacheKey = `${overlay.placingBuilding}:${loop.economy.buildings.length}:${Math.floor(this.elapsed * 2)}:${bounds.minX},${bounds.minY}`;
+      // Quantize viewport bounds outward to world-fixed 4-tile chunks so build-help icons
+      // stay pinned to exact world coordinates and never jump or pop when scrolling.
+      const cMinX = Math.max(0, Math.floor((bounds.minX - 2) / 4) * 4);
+      const cMaxX = Math.min(map.width - 1, Math.ceil((bounds.maxX + 2) / 4) * 4);
+      const cMinY = Math.max(0, Math.floor((bounds.minY - 2) / 4) * 4);
+      const cMaxY = Math.min(map.height - 1, Math.ceil((bounds.maxY + 2) / 4) * 4);
+      const cacheKey = `${overlay.placingBuilding}:${localPlayerId}:${loop.economy.buildings.length}:${cMinX},${cMaxX},${cMinY},${cMaxY}:${Math.floor(loop.state.ticks / 4)}`;
       if (cacheKey !== this.cachedBuildKey) {
         this.cachedBuildKey = cacheKey;
-        const cx = Math.floor((bounds.minX + bounds.maxX) * 0.5);
-        const cy = Math.floor((bounds.minY + bounds.maxY) * 0.5);
-        const spots = scanNearbyBuildSpots(
+        const spots = scanBuildSpotsInBounds(
           map,
           loop.economy.buildings,
           overlay.placingBuilding,
-          cx,
-          cy,
-          16,
+          cMinX,
+          cMaxX,
+          cMinY,
+          cMaxY,
           localPlayerId,
-          48,
+          2,
         );
         this.cachedBuildSpots = spots.map((s) => ({
           x: s.x,
@@ -1122,6 +1185,7 @@ export class IsoWorldRenderer {
 
       const pulse = 0.85 + Math.sin(this.elapsed * 5) * 0.1;
       for (const s of this.cachedBuildSpots) {
+        if (s.x < bounds.minX - 1 || s.x > bounds.maxX + 1 || s.y < bounds.minY - 1 || s.y > bounds.maxY + 1) continue;
         const elev = map.get(s.x, s.y)?.elevation ?? 0;
         const pos = tileToIso(s.x, s.y, elev);
         const hSp = this.helpPool.acquire(this.sprites.get(`help_${s.kind}`));
@@ -1880,10 +1944,13 @@ export class IsoWorldRenderer {
 
     // Falling timber trees felled by woodcutters
     for (const ft of overlay.fallingTrees ?? []) {
-      const elev = map.get(Math.round(ft.x), Math.round(ft.y))?.elevation ?? 0;
+      const ix = Math.round(ft.x);
+      const iy = Math.round(ft.y);
+      const elev = map.get(ix, iy)?.elevation ?? 0;
       const pos = tileToIso(ft.x, ft.y, elev);
       const { angleRad, alpha, impactProgress } = computeFallingTreePose(ft.age, ft.duration);
-      const sp = this.worldPool.acquire(this.sprites.get('oak_0'));
+      const treeKind = getForestTreeInfo(ix, iy)?.kind ?? 'oak';
+      const sp = this.worldPool.acquire(this.sprites.get(`${treeKind}_0`));
       sp.anchor.set(0.5, 0.87);
       sp.position.set(pos.x, pos.y);
       sp.rotation = ft.dir * angleRad;
@@ -1967,6 +2034,246 @@ export class IsoWorldRenderer {
       bSp.position.set(pos.x, pos.y - 16 - Math.sin(ping.age * 7) * 4);
       bSp.tint = col;
     }
+  }
+
+  private renderBuildingUnderConstruction(
+    b: GameLoop['economy']['buildings'][number],
+    pos: { x: number; y: number },
+    loop: GameLoop,
+    seatNation: BuildingSpriteNation,
+    animState: BuildingAnimState,
+    visible: boolean,
+  ): void {
+    this.doorVisualOpen.set(b.index, 0);
+
+    const bKey = this.sprites.buildingKey(b.kind, seatNation);
+    const sil = getBuildingSilhouette(bKey);
+    const site = loop.constructionManager.sites.get(b.index);
+    const vis = computeConstructionVisuals(
+      sil,
+      b.constructionProgress,
+      site?.phase,
+      site?.diggingProgress,
+    );
+
+    // 1. Scaled ground excavation pad (`construct_0`) matching this building's footprint width
+    if (vis.groundPadAlpha > 0.02) {
+      const padSp = this.worldPool.acquire(this.sprites.get('construct_0'));
+      padSp.anchor.set(0.5, 0.78);
+      padSp.position.set(pos.x, pos.y);
+      padSp.scale.set(vis.groundPadScaleX, vis.groundPadScaleY);
+      padSp.alpha = vis.groundPadAlpha;
+      padSp.tint = visible ? 0xffffff : 0x9aa8b8;
+      padSp.zIndex = isoDepth(b.x, b.y, 20.4);
+    }
+
+    // 2. Faint architectural silhouette blueprint using the target building's own finished sprite
+    const targetTex = this.sprites.get(bKey);
+    if (vis.blueprintAlpha > 0.02 && targetTex !== Texture.EMPTY) {
+      const ghostSp = this.worldPool.acquire(targetTex);
+      ghostSp.anchor.set(0.5, 0.78);
+      ghostSp.position.set(pos.x, pos.y);
+      ghostSp.alpha = vis.blueprintAlpha;
+      ghostSp.tint = visible ? 0x9fc4ea : 0x6b829c;
+      ghostSp.zIndex = isoDepth(b.x, b.y, 20.7);
+    }
+
+    // 3. Bottom-up progressive masonry/roof slice of the finished building
+    if (vis.revealFrac > 0.005) {
+      const sliceTex = this.sprites.buildingConstructionSlice(bKey, vis.cropTopPx);
+      if (sliceTex !== Texture.EMPTY) {
+        const bSp = this.worldPool.acquire(sliceTex);
+        bSp.anchor.set(0.5, 0.78);
+        bSp.position.set(pos.x, pos.y);
+        bSp.tint = visible ? vis.builtTint : 0x9aa8b8;
+        bSp.zIndex = isoDepth(b.x, b.y, 21);
+      }
+    }
+
+    // 4. Delivered construction materials (planks / stone crates) stacked around the perimeter
+    if (site) {
+      let colIdx = 0;
+      const consumeFactor =
+        site.phase === 'materials' || site.phase === 'digging'
+          ? 1
+          : Math.max(0, 1 - b.constructionProgress / 0.85);
+      for (const req of site.requiredMaterials) {
+        const delivered = site.deliveredMaterials[req.resource] ?? 0;
+        const shown = Math.min(4, Math.ceil(delivered * consumeFactor));
+        if (shown <= 0) continue;
+        const sideX =
+          req.resource === ResourceType.Planks ? vis.baseLeftX * 0.58 : vis.baseRightX * 0.58;
+        const stackX = pos.x + sideX + (colIdx % 2 === 0 ? -4 : 4);
+        const stackY = pos.y + vis.baseRelY * 0.22 + 4;
+        for (let i = 0; i < shown; i++) {
+          const wSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(req.resource)));
+          wSp.anchor.set(0.5, 0.7);
+          wSp.position.set(stackX + (i % 2) * 3.5, stackY - Math.floor(i / 2) * 3.5);
+          wSp.scale.set(GROUND_WARE_SCALE);
+          wSp.tint = visible ? 0xffffff : 0x9aa8b8;
+          wSp.zIndex = isoDepth(b.x, b.y, 21.3);
+        }
+        colIdx++;
+      }
+    }
+
+    // 5. Silhouette-fitted survey stakes, scaffolding poles, deck, ladder & active crest / roof rafters
+    const sGfx = this.doorPool.acquire();
+    sGfx.zIndex = isoDepth(b.x, b.y, 21.5);
+    const timberCol = visible ? 0x8b5d33 : 0x5c4024;
+    const timberLight = visible ? 0xba8852 : 0x7c5b37;
+    const timberDark = visible ? 0x4b2f19 : 0x332012;
+    const masonryCol = visible ? 0xb8ad9c : 0x7b7469;
+
+    const baseY = pos.y + vis.baseRelY * 0.28 + 3;
+    if (vis.groundPadAlpha > 0.15) {
+      const stakePts: Array<[number, number]> = [
+        [pos.x + vis.baseLeftX * 0.85, baseY - 3],
+        [pos.x, baseY + 5],
+        [pos.x + vis.baseRightX * 0.85, baseY - 3],
+      ];
+      sGfx
+        .moveTo(stakePts[0][0], stakePts[0][1] - 4)
+        .lineTo(stakePts[1][0], stakePts[1][1] - 4)
+        .lineTo(stakePts[2][0], stakePts[2][1] - 4)
+        .stroke({ color: 0xe3cc97, width: 0.9, alpha: 0.55 * vis.groundPadAlpha });
+      for (const [sx, sy] of stakePts) {
+        sGfx
+          .rect(sx - 1, sy - 6, 2, 7)
+          .fill({ color: timberDark, alpha: 0.9 * vis.groundPadAlpha });
+        sGfx
+          .rect(sx - 0.8, sy - 6.5, 1.6, 1.5)
+          .fill({ color: timberLight, alpha: 0.9 * vis.groundPadAlpha });
+      }
+    }
+
+    const deckY = pos.y + vis.buildLineRelY;
+    const deckL = pos.x + vis.activeLeftX - 3;
+    const deckR = pos.x + vis.activeRightX + 3;
+    if (vis.scaffoldAlpha > 0.03) {
+      const sa = vis.scaffoldAlpha;
+      const f0 = 0.08;
+      const f1 = Math.min(0.88, Math.max(0.28, vis.revealFrac + 0.16));
+      const tiers = 3;
+      const leftPts: Array<{ x: number; y: number }> = [];
+      const rightPts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i <= tiers; i++) {
+        const f = f0 + ((f1 - f0) * i) / tiers;
+        const sp = sampleSilhouetteSpan(sil, f);
+        leftPts.push({ x: pos.x + sp.leftX - 2.5, y: pos.y + sp.relY });
+        rightPts.push({ x: pos.x + sp.rightX + 2.5, y: pos.y + sp.relY });
+      }
+
+      for (let i = 0; i < tiers; i++) {
+        sGfx
+          .moveTo(leftPts[i].x, leftPts[i].y)
+          .lineTo(leftPts[i + 1].x, leftPts[i + 1].y)
+          .moveTo(rightPts[i].x, rightPts[i].y)
+          .lineTo(rightPts[i + 1].x, rightPts[i + 1].y)
+          .stroke({ color: timberCol, width: 1.9, alpha: 0.92 * sa });
+        if (i < tiers - 1) {
+          sGfx
+            .moveTo(leftPts[i].x, leftPts[i].y)
+            .lineTo(rightPts[i + 1].x, rightPts[i + 1].y)
+            .stroke({ color: timberDark, width: 0.9, alpha: 0.42 * sa });
+        }
+        sGfx
+          .moveTo(leftPts[i + 1].x, leftPts[i + 1].y)
+          .lineTo(rightPts[i + 1].x, rightPts[i + 1].y)
+          .stroke({ color: timberLight, width: 1.25, alpha: 0.72 * sa });
+      }
+
+      // Active plank deck & leaning front ladder
+      sGfx
+        .roundRect(deckL, deckY - 1.2, Math.max(8, deckR - deckL), 2.8, 1)
+        .fill({ color: timberLight, alpha: 0.88 * sa })
+        .stroke({ color: timberDark, width: 0.8, alpha: 0.78 * sa });
+
+      const ladBX = pos.x + vis.baseRightX * 0.48;
+      const ladBY = baseY + 1;
+      const ladTX = pos.x + vis.activeRightX * 0.44;
+      const ladTY = deckY - 1;
+      const ladOff = 3.2;
+      sGfx
+        .moveTo(ladBX - ladOff, ladBY)
+        .lineTo(ladTX - ladOff, ladTY)
+        .moveTo(ladBX + ladOff, ladBY)
+        .lineTo(ladTX + ladOff, ladTY)
+        .stroke({ color: timberCol, width: 1.35, alpha: 0.92 * sa });
+      const rungs = 5;
+      for (let r = 1; r <= rungs; r++) {
+        const rt = r / (rungs + 1);
+        const rx = ladBX + (ladTX - ladBX) * rt;
+        const ry = ladBY + (ladTY - ladBY) * rt;
+        sGfx
+          .moveTo(rx - ladOff, ry)
+          .lineTo(rx + ladOff, ry)
+          .stroke({ color: timberLight, width: 1.0, alpha: 0.88 * sa });
+      }
+
+      if (!vis.roofPhase && vis.revealFrac > 0.04) {
+        const spanW = Math.max(10, vis.activeRightX - vis.activeLeftX);
+        const blocks = Math.max(3, Math.min(7, Math.floor(spanW / 14)));
+        const stepW = spanW / blocks;
+        for (let bi = 0; bi < blocks; bi++) {
+          if ((bi + b.index) % 2 === 0) continue;
+          const bx = pos.x + vis.activeLeftX + bi * stepW + 1;
+          const bw = Math.max(4, stepW - 2.5);
+          sGfx
+            .rect(bx, deckY - 3.6, bw, 3.2)
+            .fill({ color: masonryCol, alpha: 0.9 * sa })
+            .stroke({ color: timberDark, width: 0.7, alpha: 0.65 * sa });
+        }
+      } else if (vis.roofPhase && vis.revealFrac < 0.97) {
+        const peakSpan = sampleSilhouetteSpan(sil, 0.96);
+        const peakX = pos.x + (peakSpan.leftX + peakSpan.rightX) * 0.5;
+        const peakY = pos.y + vis.peakRelY;
+        sGfx
+          .moveTo(deckL + 2, deckY)
+          .lineTo(peakX, peakY)
+          .lineTo(deckR - 2, deckY)
+          .stroke({ color: timberLight, width: 1.75, alpha: 0.92 * sa });
+        for (const frac of [0.33, 0.67]) {
+          const rx = deckL + 2 + (deckR - deckL - 4) * frac;
+          sGfx
+            .moveTo(rx, deckY)
+            .lineTo(peakX, peakY)
+            .stroke({ color: timberCol, width: 1.15, alpha: 0.78 * sa });
+        }
+        sGfx
+          .moveTo((deckL + 2 + peakX) * 0.5, (deckY + peakY) * 0.5)
+          .lineTo((deckR - 2 + peakX) * 0.5, (deckY + peakY) * 0.5)
+          .stroke({ color: timberLight, width: 1.15, alpha: 0.8 * sa });
+      }
+    }
+
+    // 6. Active site dust / hammer sparks + peak-aligned progress bar
+    if (animState.isProducing) {
+      const midActiveX = pos.x + (vis.activeLeftX + vis.activeRightX) * 0.5;
+      if (vis.stage === 'digging') {
+        this.drawWorkshopFleck(
+          midActiveX + Math.sin(this.simElapsed * 6 + b.index) * 8,
+          pos.y + 1,
+          0xc4b08b,
+          b.index,
+        );
+      } else {
+        this.drawWorkshopFleck(
+          midActiveX + Math.cos(this.simElapsed * 5.5 + b.index) * 8,
+          deckY - 1,
+          0xf7d26c,
+          b.index,
+        );
+      }
+    }
+
+    const barW = 36;
+    const barX = pos.x - barW / 2;
+    const barY = pos.y + Math.min(-34, vis.peakRelY - 8);
+    this.fxGfx.roundRect(barX, barY, barW, 5, 2).fill({ color: 0x151a20, alpha: 0.85 });
+    this.fxGfx
+      .roundRect(barX + 1, barY + 1, Math.max(2, (barW - 2) * b.constructionProgress), 3, 1.5)
+      .fill({ color: 0xf4c44e });
   }
 
   private drawIsoDiamond(

@@ -205,7 +205,7 @@ export class IsoGameSession {
             y: wev.y,
             age: 0,
             duration: 1.4,
-            dir: (Math.round(wev.x + wev.y) & 1) === 0 ? 1 : -1,
+            dir: wev.fallDir ?? ((Math.round(wev.x + wev.y) & 1) === 0 ? 1 : -1),
           });
         } else if (wev.type === 'tree_plant') {
           this.sound.playSpatial('sapling_plant', wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.48);
