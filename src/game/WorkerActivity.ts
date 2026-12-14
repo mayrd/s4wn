@@ -25,6 +25,7 @@ import { Map as GameMap } from './Map';
 import { Terrain, UnitState } from './types';
 import { BuildingType, ResourceType, buildingOutputs, productionInterval, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
+import type { BuildingHealthStatus } from './BuildCapabilities';
 
 export interface WorkerVisualEvent {
   type: 'tree_fall' | 'tree_plant' | 'work_chips' | 'produce';
@@ -1282,4 +1283,505 @@ export function tickWorkerActivity(
   // Safety reset for any unrecognized phase
   unit.workPhase = 'idle';
   return true;
+}
+
+export type ProductionActivityState = 'producing' | 'idle' | 'paused' | 'stalled';
+
+export interface ProductionSlotInfo {
+  resource: ResourceType;
+  stored: number;
+  capacity: number;
+  requiredPerCycle: number;
+}
+
+export interface BuildingProductionInfo {
+  activityState: ProductionActivityState;
+  status: BuildingHealthStatus;
+  /** Cycle completion in [0..1] (0 when idle/paused/stalled). */
+  progress: number;
+  /** Estimated real-time seconds until next output is placed out front, or null when idle/paused/stalled. */
+  nextReadySeconds: number | null;
+  inputs: ProductionSlotInfo[];
+  outputs: ProductionSlotInfo[];
+  outputLimit: number;
+  outputTotalStored: number;
+}
+
+function localWalkTicksEstimate(ax: number, ay: number, bx: number, by: number): number {
+  const dist = Math.hypot(bx - ax, by - ay);
+  return dist <= 0.14 ? 1 : Math.max(1, Math.ceil(dist / LOCAL_WALK_STEP));
+}
+
+/**
+ * Compute live production telemetry (input storage, output storage, active vs. idle/stalled state,
+ * cycle progress, and estimated seconds until the next product is deposited out front).
+ * Returns null for non-production buildings or buildings still under construction.
+ */
+export function computeBuildingProductionInfo(
+  building: BuildingData,
+  economy: Economy,
+  map: GameMap,
+  units: ReadonlyArray<Unit>,
+  status: BuildingHealthStatus,
+  secondsPerTick: number,
+  gamePaused = false,
+): BuildingProductionInfo | null {
+  if (building.constructionProgress < 1.0 || !isWorkerActivityBuilding(building.kind)) {
+    return null;
+  }
+
+  const reqInputs = economy.getBuildingInputs(building.kind);
+  const reqOutputs = economy.getBuildingOutputs(building.kind);
+
+  // Build input storage slots (food mines accept any MINE_FOODS with favorite capped at 2)
+  const inputs: ProductionSlotInfo[] = [];
+  if (isFoodMine(building.kind)) {
+    const fav = getMineFavoriteFood(building.kind);
+    inputs.push({
+      resource: fav,
+      stored: building.inputBuffer[fav as number] ?? 0,
+      capacity: 2,
+      requiredPerCycle: 1,
+    });
+    for (const alt of MINE_FOODS) {
+      if (alt === fav) continue;
+      const altStored = building.inputBuffer[alt as number] ?? 0;
+      if (altStored > 0) {
+        inputs.push({
+          resource: alt,
+          stored: altStored,
+          capacity: 2,
+          requiredPerCycle: 1,
+        });
+      }
+    }
+  } else {
+    for (const inp of reqInputs) {
+      inputs.push({
+        resource: inp.resource,
+        stored: building.inputBuffer[inp.resource as number] ?? 0,
+        capacity: Math.max(inp.amount, 2),
+        requiredPerCycle: inp.amount,
+      });
+    }
+  }
+
+  // Build output storage slots (front ground items within 2.5 tiles + buffered output)
+  const allItems = economy.logistics.getItems();
+  const outputs: ProductionSlotInfo[] = reqOutputs.map((out) => {
+    let nearCount = 0;
+    for (const it of allItems) {
+      if (it.type === out.resource && Math.hypot(it.x - building.x, it.y - building.y) <= 2.5) {
+        nearCount++;
+      }
+    }
+    const buffered = building.outputBuffer[out.resource as number] ?? 0;
+    return {
+      resource: out.resource,
+      stored: nearCount + buffered,
+      capacity: Economy.BUILDING_OUTPUT_LIMIT,
+      requiredPerCycle: out.amount,
+    };
+  });
+  const outputTotalStored = outputs.reduce((sum, slot) => sum + slot.stored, 0);
+
+  if (!building.isActive || status === 'paused') {
+    return {
+      activityState: 'paused',
+      status: 'paused',
+      progress: 0,
+      nextReadySeconds: null,
+      inputs,
+      outputs,
+      outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+      outputTotalStored,
+    };
+  }
+
+  if (status === 'target_met') {
+    return {
+      activityState: 'stalled',
+      status: 'target_met',
+      progress: 0,
+      nextReadySeconds: null,
+      inputs,
+      outputs,
+      outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+      outputTotalStored,
+    };
+  }
+
+  const workers = units.filter((u) => building.assignedSettlers.includes(u.id) && u.hp > 0);
+  const worker =
+    workers.find(
+      (u) =>
+        u.workPhase !== 'inside' &&
+        u.workPhase !== 'idle' &&
+        u.workPhase !== 'walking_to_door' &&
+        u.workPhase !== 'entering_door' &&
+        u.workPhase !== 'closing_door_in',
+    ) ??
+    workers.find((u) => u.workPhase !== 'idle') ??
+    workers[0] ??
+    null;
+
+  const job = FIELD_JOBS[building.kind];
+  const layout = getBuildingWorkLayout(building.kind);
+  const slotIdx = worker ? Math.max(0, building.assignedSettlers.indexOf(worker.id)) : 0;
+  const slotOffX = slotIdx * 0.14;
+  const slotOffY = slotIdx * 0.10;
+  const doorThresholdX = building.x + layout.doorThreshold.dx;
+  const doorThresholdY = building.y + layout.doorThreshold.dy;
+  const doorFrontX = building.x + layout.doorFront.dx;
+  const doorFrontY = building.y + layout.doorFront.dy;
+  const inputX = building.x + layout.inputPile.dx + slotOffX;
+  const inputY = building.y + layout.inputPile.dy + slotOffY;
+  const dropTile = resolveDoorwayDropTile(map, building.x, building.y);
+
+  const safeSecPerTick = Math.max(0.05, secondsPerTick);
+  const toSeconds = (ticks: number): number | null =>
+    gamePaused ? null : Math.max(0, Math.round(ticks * safeSecPerTick));
+
+  if (worker) {
+    if (job) {
+      const startTile = findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
+      const hasAssignedStand =
+        worker.workStandX !== null &&
+        worker.workStandY !== null &&
+        (worker.workPhase === 'opening_door_out' ||
+          worker.workPhase === 'exiting_door' ||
+          worker.workPhase === 'walking_to_site' ||
+          worker.workPhase === 'working' ||
+          worker.workPhase === 'returning');
+      const site = hasAssignedStand
+        ? { standX: worker.workStandX!, standY: worker.workStandY! }
+        : findNearestFieldWorkSite(
+            map,
+            building.workCenterX ?? building.x,
+            building.workCenterY ?? building.y,
+            startTile.x,
+            startTile.y,
+            job.targetTerrain,
+            job.searchRadius,
+            null,
+            null,
+          );
+
+      const speedPerTick = Math.max(0.05, worker.getSpeed() * 0.1);
+      const exitStep = localWalkTicksEstimate(doorThresholdX, doorThresholdY, doorFrontX, doorFrontY);
+      const standX = site ? site.standX : building.x;
+      const standY = site ? site.standY : building.y;
+      const toSiteTicks = Math.ceil(Math.hypot(standX - startTile.x, standY - startTile.y) / speedPerTick);
+      const workTicks = job.workTicks + 1;
+      const returnTicks = job.plantsTree
+        ? 0
+        : Math.ceil(Math.hypot(dropTile.x - standX, dropTile.y - standY) / speedPerTick) + 1;
+      const fullCycleTicks = DOOR_ANIM_TICKS + exitStep + toSiteTicks + workTicks + returnTicks;
+
+      const phase = worker.workPhase;
+      let midRem: number | null = null;
+      if (phase === 'opening_door_out') {
+        midRem = Math.max(1, worker.workTimer) + exitStep + toSiteTicks + workTicks + returnTicks;
+      } else if (phase === 'exiting_door') {
+        midRem =
+          localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY) +
+          toSiteTicks +
+          workTicks +
+          returnTicks;
+      } else if (phase === 'walking_to_site') {
+        const remDist =
+          worker.path && !worker.path.isEmpty()
+            ? Math.max(1, worker.path.len())
+            : Math.hypot(standX - worker.x, standY - worker.y);
+        midRem = Math.ceil(remDist / speedPerTick) + workTicks + returnTicks;
+      } else if (phase === 'working') {
+        midRem = worker.workTimer + 1 + returnTicks;
+      } else if (phase === 'returning' && (worker.carrying !== null || job.plantsTree)) {
+        if (job.plantsTree) {
+          midRem = null;
+        } else {
+          const retDist =
+            worker.path && !worker.path.isEmpty()
+              ? Math.max(1, worker.path.len())
+              : Math.hypot(dropTile.x - worker.x, dropTile.y - worker.y);
+          midRem = Math.max(1, Math.ceil(retDist / speedPerTick)) + 1;
+        }
+      } else if (phase === 'depositing' && worker.carrying !== null) {
+        midRem = 1;
+      }
+
+      if (midRem !== null) {
+        const progress = Math.max(0.02, Math.min(1, 1 - midRem / Math.max(1, fullCycleTicks)));
+        return {
+          activityState: 'producing',
+          status: 'working',
+          progress,
+          nextReadySeconds: toSeconds(midRem),
+          inputs,
+          outputs,
+          outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+          outputTotalStored,
+        };
+      }
+
+      if (status !== 'working') {
+        return {
+          activityState: 'stalled',
+          status,
+          progress: 0,
+          nextReadySeconds: null,
+          inputs,
+          outputs,
+          outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+          outputTotalStored,
+        };
+      }
+
+      if (!site || phase === 'idle' || (phase === 'returning' && !worker.carrying)) {
+        return {
+          activityState: 'idle',
+          status: 'working',
+          progress: 0,
+          nextReadySeconds: null,
+          inputs,
+          outputs,
+          outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+          outputTotalStored,
+        };
+      }
+
+      // Worker is in post-deposit return or inside resting while harvestable sites exist
+      let untilStartTicks = worker.workTimer + 1;
+      const doorInStep = localWalkTicksEstimate(doorFrontX, doorFrontY, doorThresholdX, doorThresholdY);
+      if (phase === 'depositing') {
+        untilStartTicks =
+          worker.workTimer +
+          1 +
+          localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY) +
+          DOOR_ANIM_TICKS +
+          doorInStep +
+          DOOR_ANIM_TICKS +
+          layout.restTicks +
+          1;
+      } else if (phase === 'walking_to_door') {
+        untilStartTicks =
+          localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY) +
+          Math.max(0, worker.workTimer) +
+          doorInStep +
+          DOOR_ANIM_TICKS +
+          layout.restTicks +
+          1;
+      } else if (phase === 'entering_door') {
+        untilStartTicks =
+          localWalkTicksEstimate(worker.x, worker.y, doorThresholdX, doorThresholdY) +
+          DOOR_ANIM_TICKS +
+          layout.restTicks +
+          1;
+      } else if (phase === 'closing_door_in') {
+        untilStartTicks = Math.max(0, worker.workTimer) + layout.restTicks + 1;
+      }
+
+      return {
+        activityState: 'producing',
+        status: 'working',
+        progress: 0,
+        nextReadySeconds: toSeconds(untilStartTicks + fullCycleTicks),
+        inputs,
+        outputs,
+        outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+        outputTotalStored,
+      };
+    }
+
+    // ── Workshop / Mine ─────────────────────────────────────────────────────
+    const hasInputs = reqInputs.length > 0 || isFoodMine(building.kind);
+    const hasPlanReady = inspectWorkshopInputs(building, economy) !== null;
+    const exitStep = localWalkTicksEstimate(doorThresholdX, doorThresholdY, doorFrontX, doorFrontY);
+    const fetchTicks = hasInputs
+      ? localWalkTicksEstimate(doorFrontX, doorFrontY, inputX, inputY) + 3
+      : 0;
+    const afterFetchX = hasInputs ? inputX : doorFrontX;
+    const afterFetchY = hasInputs ? inputY : doorFrontY;
+    const stX = layout.station !== null ? building.x + layout.station.dx + slotOffX : doorFrontX;
+    const stY = layout.station !== null ? building.y + layout.station.dy + slotOffY : doorFrontY;
+    const doorInStep = localWalkTicksEstimate(doorFrontX, doorFrontY, doorThresholdX, doorThresholdY);
+    const toStationTicks =
+      layout.station !== null
+        ? localWalkTicksEstimate(afterFetchX, afterFetchY, stX, stY)
+        : localWalkTicksEstimate(afterFetchX, afterFetchY, doorFrontX, doorFrontY) +
+          DOOR_ANIM_TICKS +
+          doorInStep;
+    const workTicks = layout.workTicks + 1;
+    const carryFromStationTicks =
+      layout.station !== null
+        ? localWalkTicksEstimate(stX, stY, dropTile.x, dropTile.y) + 1
+        : DOOR_ANIM_TICKS +
+          exitStep +
+          localWalkTicksEstimate(doorFrontX, doorFrontY, dropTile.x, dropTile.y) +
+          1;
+    const fullCycleTicks =
+      DOOR_ANIM_TICKS + exitStep + fetchTicks + toStationTicks + workTicks + carryFromStationTicks;
+
+    const phase = worker.workPhase;
+    const hasPendingOutputs = Boolean(worker.pendingWorkshopOutputs && worker.pendingWorkshopOutputs.length > 0);
+    const hasPendingInputs = Boolean(worker.pendingWorkshopInputs && worker.pendingWorkshopInputs.length > 0);
+    let midRem: number | null = null;
+
+    if (phase === 'opening_door_out') {
+      if (hasPendingOutputs) {
+        midRem =
+          Math.max(1, worker.workTimer) +
+          exitStep +
+          localWalkTicksEstimate(doorFrontX, doorFrontY, dropTile.x, dropTile.y) +
+          1;
+      } else if (hasPlanReady) {
+        midRem =
+          Math.max(1, worker.workTimer) +
+          exitStep +
+          fetchTicks +
+          toStationTicks +
+          workTicks +
+          carryFromStationTicks;
+      }
+    } else if (phase === 'exiting_door') {
+      const toFront = localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY);
+      if (hasPendingOutputs) {
+        midRem = toFront + localWalkTicksEstimate(doorFrontX, doorFrontY, dropTile.x, dropTile.y) + 1;
+      } else if (hasPlanReady || !hasInputs) {
+        midRem = toFront + fetchTicks + toStationTicks + workTicks + carryFromStationTicks;
+      }
+    } else if (phase === 'fetching_input' && hasPlanReady) {
+      midRem =
+        localWalkTicksEstimate(worker.x, worker.y, inputX, inputY) +
+        worker.workTimer +
+        1 +
+        toStationTicks +
+        workTicks +
+        carryFromStationTicks;
+    } else if (phase === 'walking_to_station' && (hasPendingInputs || hasPendingOutputs || !hasInputs)) {
+      if (layout.station !== null && !worker.workshopIndoorWork) {
+        midRem =
+          localWalkTicksEstimate(worker.x, worker.y, stX, stY) + workTicks + carryFromStationTicks;
+      } else {
+        const atFront = Math.hypot(worker.x - doorFrontX, worker.y - doorFrontY) <= 0.14;
+        const toFront = atFront ? 0 : localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY);
+        midRem =
+          toFront +
+          Math.max(0, worker.workTimer) +
+          doorInStep +
+          workTicks +
+          carryFromStationTicks;
+      }
+    } else if (phase === 'working') {
+      midRem = worker.workTimer + 1 + carryFromStationTicks;
+    } else if (phase === 'carrying_output') {
+      midRem = localWalkTicksEstimate(worker.x, worker.y, dropTile.x, dropTile.y) + 1;
+    } else if (phase === 'depositing' && (worker.carrying !== null || hasPendingOutputs)) {
+      midRem = 1;
+    }
+
+    if (midRem !== null) {
+      const progress = Math.max(0.02, Math.min(1, 1 - midRem / Math.max(1, fullCycleTicks)));
+      return {
+        activityState: 'producing',
+        status: 'working',
+        progress,
+        nextReadySeconds: toSeconds(midRem),
+        inputs,
+        outputs,
+        outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+        outputTotalStored,
+      };
+    }
+
+    if (status !== 'working') {
+      return {
+        activityState: 'stalled',
+        status,
+        progress: 0,
+        nextReadySeconds: null,
+        inputs,
+        outputs,
+        outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+        outputTotalStored,
+      };
+    }
+
+    if (phase === 'idle') {
+      return {
+        activityState: 'idle',
+        status: 'working',
+        progress: 0,
+        nextReadySeconds: null,
+        inputs,
+        outputs,
+        outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+        outputTotalStored,
+      };
+    }
+
+    let untilStartTicks = worker.workTimer + 1;
+    if (phase === 'depositing') {
+      untilStartTicks =
+        worker.workTimer +
+        1 +
+        localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY) +
+        DOOR_ANIM_TICKS +
+        doorInStep +
+        DOOR_ANIM_TICKS +
+        layout.restTicks +
+        1;
+    } else if (phase === 'walking_to_door') {
+      untilStartTicks =
+        localWalkTicksEstimate(worker.x, worker.y, doorFrontX, doorFrontY) +
+        Math.max(0, worker.workTimer) +
+        doorInStep +
+        DOOR_ANIM_TICKS +
+        layout.restTicks +
+        1;
+    } else if (phase === 'entering_door') {
+      untilStartTicks =
+        localWalkTicksEstimate(worker.x, worker.y, doorThresholdX, doorThresholdY) +
+        DOOR_ANIM_TICKS +
+        layout.restTicks +
+        1;
+    } else if (phase === 'closing_door_in') {
+      untilStartTicks = Math.max(0, worker.workTimer) + layout.restTicks + 1;
+    }
+
+    return {
+      activityState: 'producing',
+      status: 'working',
+      progress: 0,
+      nextReadySeconds: toSeconds(untilStartTicks + fullCycleTicks),
+      inputs,
+      outputs,
+      outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+      outputTotalStored,
+    };
+  }
+
+  if (status !== 'working') {
+    return {
+      activityState: 'stalled',
+      status,
+      progress: 0,
+      nextReadySeconds: null,
+      inputs,
+      outputs,
+      outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+      outputTotalStored,
+    };
+  }
+
+  return {
+    activityState: 'idle',
+    status: 'working',
+    progress: 0,
+    nextReadySeconds: null,
+    inputs,
+    outputs,
+    outputLimit: Economy.BUILDING_OUTPUT_LIMIT,
+    outputTotalStored,
+  };
 }

@@ -5,7 +5,8 @@ import { UnitManager } from '../UnitManager';
 import { WorkerAI } from '../WorkerAI';
 import { Terrain, UnitKind } from '../types';
 import { BuildingType, ResourceType } from '../../economy/types';
-import { tickWorkerActivity, WorkerVisualEvent } from '../WorkerActivity';
+import { computeBuildingProductionInfo, tickWorkerActivity, WorkerVisualEvent } from '../WorkerActivity';
+import { evaluateBuildingStatus } from '../BuildCapabilities';
 
 function createFlatGrassMap(size = 28): GameMap {
   const map = new GameMap(size, size);
@@ -378,5 +379,110 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
     expect(nearStone.firstTick).toBeGreaterThan(0);
     expect(farStone.firstTick).toBeGreaterThan(nearStone.firstTick);
     expect(nearStone.totalStone).toBeGreaterThan(farStone.totalStone);
+  });
+
+  test('computeBuildingProductionInfo reports input/output storage, active/idle/paused/full state, and ETA scaling', () => {
+    const map = createFlatGrassMap(28);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 30);
+    economy.addResource(ResourceType.Stone, 30);
+    economy.addResource(ResourceType.Tools, 5);
+
+    const castle = economy.tryPlaceBuilding(BuildingType.Castle, 4, 4, map, 1)!;
+    castle.constructionProgress = 1.0;
+    expect(
+      computeBuildingProductionInfo(castle, economy, map, [], 'working', 0.4),
+    ).toBeNull();
+
+    const sawmill = economy.tryPlaceBuilding(BuildingType.Sawmill, 10, 10, map, 1)!;
+    sawmill.constructionProgress = 1.0;
+    sawmill.isActive = true;
+
+    const unit = new Unit(10, UnitKind.Settler, 10, 10.6);
+    unit.ownerId = 1;
+    unit.assignTo(sawmill.index);
+    unit.workPhase = 'inside';
+    unit.workTimer = 0;
+    sawmill.assignedSettlers.push(unit.id);
+
+    // No wood in inputBuffer while idle inside -> stalled / no_inputs
+    const noInputStatus = evaluateBuildingStatus(sawmill, 0, 8, 5);
+    const stalledInfo = computeBuildingProductionInfo(sawmill, economy, map, [unit], noInputStatus, 0.4);
+    expect(stalledInfo).not.toBeNull();
+    expect(stalledInfo!.activityState).toBe('stalled');
+    expect(stalledInfo!.status).toBe('no_inputs');
+    expect(stalledInfo!.nextReadySeconds).toBeNull();
+    expect(stalledInfo!.inputs[0]).toMatchObject({ resource: ResourceType.Wood, stored: 0, capacity: 2 });
+
+    // Deliver 2 wood (1 plank cycle requirement) and advance until worker picks it up into working phase (inputBuffer drops to 0 mid-cycle)
+    sawmill.inputBuffer[ResourceType.Wood] = 2;
+    const events: WorkerVisualEvent[] = [];
+    for (let t = 0; t < 40; t++) {
+      tickWorkerActivity(unit, sawmill, economy, map, events, t);
+      if ((unit.workPhase as string) === 'working') break;
+    }
+    expect(unit.workPhase).toBe('working');
+    expect(sawmill.inputBuffer[ResourceType.Wood]).toBe(0);
+
+    const rawMidStatus = evaluateBuildingStatus(sawmill, 0, 8, 5);
+    const active1x = computeBuildingProductionInfo(sawmill, economy, map, [unit], rawMidStatus, 0.4);
+    const active2x = computeBuildingProductionInfo(sawmill, economy, map, [unit], rawMidStatus, 0.2);
+    expect(active1x!.activityState).toBe('producing');
+    expect(active1x!.status).toBe('working');
+    expect(active1x!.progress).toBeGreaterThan(0);
+    expect(active1x!.nextReadySeconds!).toBeGreaterThan(0);
+    expect(active2x!.nextReadySeconds!).toBeLessThan(active1x!.nextReadySeconds!);
+
+    // Pause pauses telemetry immediately
+    sawmill.isActive = false;
+    const pausedInfo = computeBuildingProductionInfo(sawmill, economy, map, [unit], 'paused', 0.4);
+    expect(pausedInfo!.activityState).toBe('paused');
+    expect(pausedInfo!.nextReadySeconds).toBeNull();
+
+    // Full output pile (8 planks) stops production when idle inside
+    sawmill.isActive = true;
+    unit.workPhase = 'inside';
+    unit.pendingWorkshopInputs = null;
+    unit.pendingWorkshopOutputs = null;
+    for (let i = 0; i < 8; i++) {
+      economy.logistics.spawnItem(ResourceType.Planks, sawmill.x + 0.3, sawmill.y + 0.9);
+    }
+    const fullInfo = computeBuildingProductionInfo(sawmill, economy, map, [unit], 'full', 0.4);
+    expect(fullInfo!.activityState).toBe('stalled');
+    expect(fullInfo!.status).toBe('full');
+    expect(fullInfo!.outputs[0].stored).toBe(8);
+    expect(fullInfo!.outputTotalStored).toBe(8);
+    expect(fullInfo!.nextReadySeconds).toBeNull();
+
+    // Woodcutter near vs far forest ETA + cleared forest idle
+    const makeWoodcutterScenario = (forestX: number | null) => {
+      const wMap = createFlatGrassMap(26);
+      const wEcon = new Economy();
+      wEcon.addResource(ResourceType.Planks, 30);
+      wEcon.addResource(ResourceType.Stone, 30);
+      if (forestX !== null) {
+        wMap.get(forestX, 8)!.terrain = Terrain.Forest;
+      }
+      const wc = wEcon.tryPlaceBuilding(BuildingType.Woodcutter, 6, 8, wMap, 1)!;
+      wc.constructionProgress = 1.0;
+      wc.isActive = true;
+      const lj = new Unit(20, UnitKind.Settler, 6, 8.6);
+      lj.ownerId = 1;
+      lj.assignTo(wc.index);
+      lj.workPhase = 'inside';
+      lj.workTimer = 0;
+      wc.assignedSettlers.push(lj.id);
+      return computeBuildingProductionInfo(wc, wEcon, wMap, [lj], 'working', 0.4)!;
+    };
+
+    const nearWc = makeWoodcutterScenario(8);
+    const farWc = makeWoodcutterScenario(15);
+    const emptyWc = makeWoodcutterScenario(null);
+    expect(nearWc.activityState).toBe('producing');
+    expect(farWc.activityState).toBe('producing');
+    expect(farWc.nextReadySeconds!).toBeGreaterThan(nearWc.nextReadySeconds!);
+    expect(emptyWc.activityState).toBe('idle');
+    expect(emptyWc.progress).toBe(0);
+    expect(emptyWc.nextReadySeconds).toBeNull();
   });
 });

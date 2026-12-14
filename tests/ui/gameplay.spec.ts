@@ -159,6 +159,119 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     expect(siegeResult.aggressiveCount).toBe(siegeResult.assignedCount);
     expect(siegeResult.hpAfter < targetTowerHpBefore || siegeResult.ownerAfter === 1).toBe(true);
 
+    // 5d. Select a local Sawmill with inputs, output stack, and active worker -> production telemetry renders accurately
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          clearSelection: () => void;
+          loop: {
+            map: { width: number; height: number; get: (x: number, y: number) => { territory: number } | undefined };
+            update: (dt: number) => void;
+            economy: {
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+                isActive: boolean;
+                targetPaused?: boolean;
+                inputBuffer: number[];
+                assignedSettlers: number[];
+              }>;
+              addResource: (res: number, amt: number, ownerId?: number) => void;
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => {
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+                isActive: boolean;
+                targetPaused?: boolean;
+                inputBuffer: number[];
+                assignedSettlers: number[];
+              } | null;
+              logistics: {
+                spawnItem: (res: number, x: number, y: number) => void;
+              };
+            };
+            unitManager: {
+              spawnUnit: (kind: number, x: number, y: number) => {
+                id: number;
+                ownerId: number;
+                assignTo: (idx: number) => void;
+                workPhase: string;
+                workTimer: number;
+              };
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const econ = s.loop.economy;
+      let sm = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 1 && b.hp > 0) ?? null;
+      if (!sm) {
+        econ.addResource(11, 20, 1);
+        econ.addResource(4, 20, 1);
+        const castle = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+        const cx = castle ? castle.x : 18;
+        const cy = castle ? castle.y : 18;
+        outer: for (let r = 3; r <= 14; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const tx = Math.round(cx + dx);
+              const ty = Math.round(cy + dy);
+              if (s.loop.map.get(tx, ty)?.territory !== 1) continue;
+              const placed = econ.tryPlaceBuilding(1, tx, ty, s.loop.map, 1);
+              if (placed) {
+                sm = placed;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+      if (!sm) throw new Error('Failed to place/locate Sawmill for production telemetry E2E check');
+      sm.constructionProgress = 1.0;
+      sm.isComplete = true;
+      sm.isActive = true;
+      sm.targetPaused = false;
+      sm.inputBuffer[0] = Math.max(sm.inputBuffer[0] ?? 0, 2);
+      if (sm.assignedSettlers.length === 0) {
+        const w = s.loop.unitManager.spawnUnit(0, sm.x, sm.y + 0.6);
+        w.ownerId = 1;
+        w.assignTo(sm.index);
+        w.workPhase = 'inside';
+        w.workTimer = 0;
+        sm.assignedSettlers.push(w.id);
+      }
+      econ.logistics.spawnItem(11, sm.x, sm.y + 1);
+      for (let t = 0; t < 3; t++) {
+        s.loop.update(0.4);
+      }
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = sm.index;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('prod-info')).toBeVisible();
+    await expect(page.getByTestId('prod-state')).toContainText(/Producing/);
+    await expect(page.getByTestId('prod-eta')).toContainText(/Next:\s*\d+s/);
+    await expect(page.getByTestId('prod-inputs')).toContainText(/\d+\/2/);
+    await expect(page.getByTestId('prod-outputs')).toContainText(/\d+\/8/);
+    await page.evaluate(() => {
+      (window as unknown as { s4wnSession?: { clearSelection: () => void } }).s4wnSession?.clearSelection();
+    });
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
+
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();

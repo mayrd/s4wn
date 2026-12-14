@@ -7,6 +7,7 @@
 import { BuildingType, RESOURCE_COUNT } from '../economy/types';
 import { GameAlert } from '../game/AlertInbox';
 import type { BuildingHealthStatus } from '../game/BuildCapabilities';
+import type { BuildingProductionInfo } from '../game/WorkerActivity';
 import { DecorationTier } from '../game/Decorations';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { Terrain } from '../game/types';
@@ -39,6 +40,7 @@ export interface SelectedBuildingSnapshot {
   statusLabel: string;
   veinRemaining: number | null;
   veinMax: number | null;
+  production: BuildingProductionInfo | null;
 }
 
 export interface SelectedUnitsSnapshot {

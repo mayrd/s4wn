@@ -3,7 +3,8 @@ import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType } from '../economy/types';
 import { getBuildingInfluenceRadius } from '../game/BuildCapabilities';
 import { useTranslation } from '../i18n/i18n';
-import { tBuildingName, tBuildingStatus } from '../i18n/gameNames';
+import { tBuildingName, tBuildingStatus, tResourceName } from '../i18n/gameNames';
+import { ResourceIcon } from './ResourceIcon';
 
 export function SelectionPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
@@ -24,6 +25,14 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
     const canGarrison = isOwn && isComplete && b.garrisonCap > 0;
     const canDemolish = isOwn && b.kind !== BuildingType.Castle;
     const hpPct = Math.round((b.hp / Math.max(1, b.maxHp)) * 100);
+    const prod = isOwn ? b.production : null;
+    const prodStateLabel = prod
+      ? prod.activityState === 'producing'
+        ? t('m.sel.prodProducing')
+        : prod.activityState === 'idle'
+          ? t('m.sel.prodIdle')
+          : tBuildingStatus(prod.status, locale)
+      : null;
 
     return (
       <section class="m-context-sheet" data-testid="selection-sheet">
@@ -32,7 +41,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             <strong class="m-sheet-title">{tBuildingName(b.kind, locale)}</strong>
             <span class="m-status-pill">
               {isComplete
-                ? tBuildingStatus(b.status, locale)
+                ? prodStateLabel ?? tBuildingStatus(b.status, locale)
                 : t('m.sel.buildingPct', { pct: Math.round(b.constructionProgress * 100) })}
             </span>
           </div>
@@ -40,6 +49,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             type="button"
             class="m-close-btn"
             data-testid="btn-close-selection"
+            aria-label={t('m.sel.close')}
             onClick={() => {
               setConfirmDemolish(false);
               store.commands.clearSelection();
@@ -67,6 +77,65 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             </small>
           )}
         </div>
+
+        {prod && (
+          <div class="m-prod-card" data-testid="prod-info">
+            <div class="m-prod-top">
+              <span class={`m-prod-state is-${prod.activityState}`} data-testid="prod-state">
+                {prodStateLabel}
+              </span>
+              <span class="m-prod-eta" data-testid="prod-eta">
+                {prod.nextReadySeconds !== null
+                  ? t('m.sel.nextReady', { sec: prod.nextReadySeconds })
+                  : '—'}
+              </span>
+            </div>
+            <div class="m-prod-track">
+              <div
+                class={`m-prod-fill is-${prod.activityState}`}
+                style={{ width: `${Math.round(prod.progress * 100)}%` }}
+              />
+            </div>
+            {(prod.inputs.length > 0 || prod.outputs.length > 0) && (
+              <div class="m-prod-stores">
+                {prod.inputs.length > 0 && (
+                  <div class="m-prod-store" data-testid="prod-inputs">
+                    <span class="m-prod-lbl">{t('m.sel.inputStorage')}:</span>
+                    {prod.inputs.map((slot) => (
+                      <span
+                        key={slot.resource}
+                        class="m-prod-chip"
+                        title={tResourceName(slot.resource, locale)}
+                      >
+                        <ResourceIcon resource={slot.resource} size={13} />
+                        <b>
+                          {slot.stored}/{slot.capacity}
+                        </b>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {prod.outputs.length > 0 && (
+                  <div class="m-prod-store" data-testid="prod-outputs">
+                    <span class="m-prod-lbl">{t('m.sel.outputStorage')}:</span>
+                    {prod.outputs.map((slot) => (
+                      <span
+                        key={slot.resource}
+                        class="m-prod-chip"
+                        title={tResourceName(slot.resource, locale)}
+                      >
+                        <ResourceIcon resource={slot.resource} size={13} />
+                        <b>
+                          {slot.stored}/{slot.capacity}
+                        </b>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {isOwn && (
           <div class="m-action-row">

@@ -27,7 +27,7 @@ import {
   isBuildingCompatibleWithTile,
 } from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
-import { resolveDoorwayDropTile } from '../game/WorkerActivity';
+import { computeBuildingProductionInfo, resolveDoorwayDropTile } from '../game/WorkerActivity';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { SaveManager } from '../core/SaveManager';
@@ -1195,6 +1195,21 @@ export class IsoGameSession {
           8,
           this.loop.economy.getResource(ResourceType.Tools, localId),
         );
+        const secondsPerTick =
+          GameLoop.BASE_TICK_INTERVAL / Math.max(0.25, this.loop.state.gameSpeed);
+        const production =
+          b.ownerId === localId
+            ? computeBuildingProductionInfo(
+                b,
+                this.loop.economy,
+                this.loop.map,
+                this.loop.unitManager.getAliveUnits(),
+                status,
+                secondsPerTick,
+                this.loop.state.isPaused,
+              )
+            : null;
+        const effectiveStatus = production ? production.status : status;
         const vein = this.loop.geologist.getNearestVeinForMine(b.kind, b.x, b.y);
         selectedBuilding = {
           index: b.index,
@@ -1216,10 +1231,11 @@ export class IsoGameSession {
             b.workCenterX !== undefined && b.workCenterY !== undefined
               ? { x: b.workCenterX, y: b.workCenterY }
               : null,
-          status,
-          statusLabel: tBuildingStatus(status),
+          status: effectiveStatus,
+          statusLabel: tBuildingStatus(effectiveStatus),
           veinRemaining: vein ? vein.remaining : null,
           veinMax: vein ? vein.maxAmount : null,
+          production,
         };
       } else {
         this.selectedBuildingIndex = null;
