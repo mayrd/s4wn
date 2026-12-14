@@ -43,7 +43,7 @@ describe('Calm GameLoop Base Speed (2.5 Hz)', () => {
 });
 
 describe('IsoAnimationMath', () => {
-  test('stepUnitMotionTrack interpolates smoothly across ticks, steps 6 walk frames, and emits footfalls', () => {
+  test('stepUnitMotionTrack interpolates smoothly across ticks, steps 8 walk frames without double-bounce, and emits footfalls', () => {
     const track = createUnitMotionTrack(10, 10, 1);
 
     // Same tick midpoint stays cleanly at initial position
@@ -58,8 +58,9 @@ describe('IsoAnimationMath', () => {
     expect(mid.renderX).toBeCloseTo(10.5, 4);
     expect(mid.renderY).toBeCloseTo(10.5, 4);
     expect(mid.walkFrame).toBeGreaterThanOrEqual(0);
-    expect(mid.walkFrame).toBeLessThan(6);
-    expect(mid.bobY).toBeLessThanOrEqual(0);
+    expect(mid.walkFrame).toBeLessThan(8);
+    // Atlas already encodes stride bob; runtime bobY stays calm without double-bouncing
+    expect(Math.abs(mid.bobY)).toBeLessThanOrEqual(0.5);
 
     // Advance sub-tick alpha across stride threshold -> should emit footstep event cleanly
     let sawFootstep = mid.steppedNow;
@@ -73,17 +74,20 @@ describe('IsoAnimationMath', () => {
     expect(sawFootstep).toBe(true);
   });
 
-  test('stepUnitMotionTrack computes 4-frame work/combat cycles and faces aim targets', () => {
+  test('stepUnitMotionTrack computes 6-frame work/combat cycles and smoothly turns toward aim targets', () => {
     const track = createUnitMotionTrack(10, 10, 1);
     // Target to upper-left NW (8, 10): sx = -2 < 0, sy = -2 < 0 -> backFacing & facingFlip
-    const nw = stepUnitMotionTrack(track, 10, 10, UnitState.Working, 1, 0, 0.4, 0, 8, 10);
+    const nw = stepUnitMotionTrack(track, 10, 10, UnitState.Working, 1, 0, 0.4, 0, 8, 10, 'woodcutter', 'axe');
     expect(nw.backFacing).toBe(true);
     expect(nw.facingFlip).toBe(true);
     expect(nw.workFrame).toBeGreaterThanOrEqual(0);
-    expect(nw.workFrame).toBeLessThan(4);
+    expect(nw.workFrame).toBeLessThan(6);
 
-    // Target to lower-left SW (10, 12): sx = -2 < 0, sy = +2 >= 0 -> front + facingFlip
-    const sw = stepUnitMotionTrack(track, 10, 10, UnitState.Fighting, 1, 0, 0.6, 0, 10, 12);
+    // Turn smoothly over time toward lower-left SW (10, 12): sx = -2 < 0, sy = +2 >= 0 -> front + facingFlip
+    let sw = nw;
+    for (let i = 1; i <= 12; i++) {
+      sw = stepUnitMotionTrack(track, 10, 10, UnitState.Fighting, 1, 0, 0.4 + i * 0.05, 0, 10, 12, 'swordsman');
+    }
     expect(sw.backFacing).toBe(false);
     expect(sw.facingFlip).toBe(true);
   });
@@ -197,31 +201,25 @@ describe('IsoAnimationMath', () => {
     expect(WILDLIFE_BIRD_SCALE).toBeLessThan(0.7);
   });
 
-  test('idle settlers cycle randomly across all 5 quirks without immediate repeats and reset on move', async () => {
-    const { SETTLER_IDLE_QUIRKS } = await import('../IsoAnimationMath');
+  test('idle settlers cycle randomly across classic Settlers IV vignettes without immediate repeats and reset on move', async () => {
+    const { SETTLER_IDLE_QUIRKS, getSettlerRoleSpec } = await import('../IsoAnimationMath');
     const seenVariants = new Set<string>();
     const seenFx = new Set<string>();
     const seenIdleFrames = new Set<number>();
     let sawRotation = false;
 
-    for (let u = 1; u <= 8; u++) {
+    // Sample across civilian settler + builder so all 9 idle quirks (including inspect_gear & rope_jumping) are exercised
+    for (let u = 1; u <= 16; u++) {
+      const role = u <= 10 ? 'settler' : 'builder';
       const track = createUnitMotionTrack(5 + u, 8, 1, u * 997);
-      let prevQuirk: string | null = null;
       let t = 0;
-      for (let step = 0; step < 180; step++) {
+      for (let step = 0; step < 320; step++) {
         t += 0.25;
-        const pose = stepUnitMotionTrack(track, 5 + u, 8, UnitState.Idle, 1, 0, t, u);
+        const pose = stepUnitMotionTrack(track, 5 + u, 8, UnitState.Idle, 1, 0, t, u, null, null, role);
         seenVariants.add(pose.idleVariant);
         seenIdleFrames.add(pose.idleFrame);
         if (pose.idleFx !== 'none') seenFx.add(pose.idleFx);
         if (Math.abs(pose.rotationRad) > 0.01) sawRotation = true;
-        if (pose.idleVariant !== 'breathe') {
-          if (prevQuirk !== null && prevQuirk !== pose.idleVariant) {
-            expect(pose.idleVariant).not.toBe(prevQuirk);
-          }
-          // Check when entering a new quirk right after breathe (track switches cleanly)
-          prevQuirk = pose.idleVariant;
-        }
       }
     }
 
@@ -229,16 +227,29 @@ describe('IsoAnimationMath', () => {
       expect(seenVariants.has(q)).toBe(true);
     }
     expect(seenVariants.has('breathe')).toBe(true);
-    expect(seenIdleFrames.size).toBeGreaterThanOrEqual(4);
-    expect(seenFx.size).toBeGreaterThanOrEqual(2);
+    expect(seenIdleFrames.size).toBe(2);
+    expect(seenFx.has('bubblegum')).toBe(true);
+    expect(seenFx.has('book')).toBe(true);
+    expect(seenFx.has('jumprope')).toBe(true);
+    expect(seenFx.has('whistle')).toBe(true);
+    expect(seenFx.has('pebble')).toBe(true);
+    expect(seenFx.has('sweat')).toBe(true);
     expect(sawRotation).toBe(true);
+
+    // Armored swordsmen use their disciplined military idle pool (no jump rope)
+    expect(getSettlerRoleSpec('swordsman').idlePool).not.toContain('rope_jumping');
+    expect(getSettlerRoleSpec('settler').idlePool).toContain('rope_jumping');
+    expect(getSettlerRoleSpec('settler').idlePool).toContain('chewing_gum');
+    expect(getSettlerRoleSpec('settler').idlePool).toContain('reading_book');
+    expect(getSettlerRoleSpec('settler').idlePool).toContain('whistling');
+    expect(getSettlerRoleSpec('settler').idlePool).toContain('loitering');
 
     // Explicitly verify a single unit never triggers the exact same quirk twice in consecutive quirk transitions
     const single = createUnitMotionTrack(12, 12, 1, 42);
     const quirkSequence: string[] = [];
     let wasBreathe = true;
-    for (let step = 1; step <= 260; step++) {
-      const pose = stepUnitMotionTrack(single, 12, 12, UnitState.Idle, 1, 0, step * 0.2, 1);
+    for (let step = 1; step <= 420; step++) {
+      const pose = stepUnitMotionTrack(single, 12, 12, UnitState.Idle, 1, 0, step * 0.2, 1, null, null, 'settler');
       if (pose.idleVariant !== 'breathe' && wasBreathe) {
         quirkSequence.push(pose.idleVariant);
         wasBreathe = false;
@@ -251,10 +262,13 @@ describe('IsoAnimationMath', () => {
       expect(quirkSequence[i]).not.toBe(quirkSequence[i - 1]);
     }
 
-    // Switching to Moving immediately resets back to neutral breathe & zero rotation
-    const movingPose = stepUnitMotionTrack(single, 13, 12, UnitState.Moving, 2, 0.5, 53, 1);
+    // Switching to Moving resets back to neutral breathe & smoothly damps rotation toward 0
+    let movingPose = stepUnitMotionTrack(single, 13, 12, UnitState.Moving, 2, 0.5, 85, 1, null, null, 'settler');
+    for (let k = 1; k <= 8; k++) {
+      movingPose = stepUnitMotionTrack(single, 13 + k * 0.1, 12, UnitState.Moving, 2, 0.5, 85 + k * 0.08, 1, null, null, 'settler');
+    }
     expect(movingPose.idleVariant).toBe('breathe');
-    expect(movingPose.rotationRad).toBe(0);
+    expect(Math.abs(movingPose.rotationRad)).toBeLessThan(0.01);
     expect(movingPose.idleFx).toBe('none');
   });
 
@@ -343,13 +357,97 @@ describe('IsoAnimationMath', () => {
     expect(working.doorOpenProgress).toBe(0);
   });
 
-  test('resolveUnitSpriteKey equips assigned Settlers with active tool work sprites and carry sprites', () => {
-    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'axe', false, 0, 0, 2)).toBe('woodcutter_work_2');
-    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'pickaxe', false, 0, 0, 1)).toBe('miner_work_1');
+  test('resolveUnitSpriteKey equips assigned Settlers with active tool work, crouch, and carry sprites', () => {
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'axe', false, 0, 0, 4)).toBe('woodcutter_work_4');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'pickaxe', false, 0, 0, 5)).toBe('miner_work_5');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'saw', false, 0, 0, 3)).toBe('builder_work_3');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'hammer', false, 0, 0, 0)).toBe('builder_work_0');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'scythe', false, 0, 0, 2)).toBe('farmer_work_2');
-    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Moving, true, 'saw', true, 4, 0, 0)).toBe('settler_carry_back_4');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Moving, true, 'saw', true, 7, 0, 0)).toBe('settler_carry_back_7');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, false, null, false, 0, 1, 0)).toBe('settler_idle_front_1');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, false, null, false, 0, 0, 0, 3)).toBe('settler_crouch_front_3');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, true, null, true, 0, 0, 0, 2)).toBe('settler_carry_crouch_back_2');
+  });
+
+  test('pick_up & put_down crouch choreography bends smoothly down and hands off carried ware along curved hand arc', () => {
+    const track = createUnitMotionTrack(10, 10, 1);
+
+    // Pick-up sequence: bends empty-handed (0..0.4), lifts ware from ground to chest (0.45..1.0)
+    const reachDown = stepUnitMotionTrack(track, 10, 10, UnitState.Idle, 1, 0, 0.1, 5, 11, 10, 'settler', null, 'pick_up', 0.25);
+    expect(reachDown.crouchFrame).toBeGreaterThanOrEqual(1);
+    expect(reachDown.wareVisibleDuringAction).toBe(false);
+
+    const grabBottom = stepUnitMotionTrack(track, 10, 10, UnitState.Idle, 1, 0, 0.2, 5, 11, 10, 'settler', null, 'pick_up', 0.50);
+    expect(grabBottom.crouchFrame).toBe(3);
+    expect(grabBottom.wareVisibleDuringAction).toBe(true);
+    expect(grabBottom.wareOffsetY).toBeGreaterThan(4); // Near ground
+
+    const standUp = stepUnitMotionTrack(track, 10, 10, UnitState.Idle, 1, 0, 0.45, 5, 11, 10, 'settler', null, 'pick_up', 0.95);
+    expect(standUp.crouchFrame).toBeLessThanOrEqual(1);
+    expect(standUp.wareVisibleDuringAction).toBe(true);
+    expect(standUp.wareOffsetY).toBeLessThan(grabBottom.wareOffsetY); // Lifted toward chest
+
+    // Put-down sequence: lowers ware toward ground then rises empty-handed
+    const lowerStart = stepUnitMotionTrack(track, 10, 10, UnitState.Idle, 2, 0, 0.6, 5, 11, 10, 'settler_carry', null, 'put_down', 0.15);
+    expect(lowerStart.wareVisibleDuringAction).toBe(true);
+    const setDown = stepUnitMotionTrack(track, 10, 10, UnitState.Idle, 2, 0, 0.8, 5, 11, 10, 'settler_carry', null, 'put_down', 0.52);
+    expect(setDown.crouchFrame).toBe(3);
+    expect(setDown.wareVisibleDuringAction).toBe(true);
+    expect(setDown.wareOffsetY).toBeGreaterThan(lowerStart.wareOffsetY);
+
+    const riseEmpty = stepUnitMotionTrack(track, 10, 10, UnitState.Idle, 2, 0, 1.0, 5, 11, 10, 'settler_carry', null, 'put_down', 0.90);
+    expect(riseEmpty.wareVisibleDuringAction).toBe(false);
+    expect(riseEmpty.crouchFrame).toBeLessThanOrEqual(1);
+  });
+
+  test('continuous turning smoothly rotates headingRad with foreshortening instead of abrupt 1-frame flips', () => {
+    const track = createUnitMotionTrack(10, 10, 1);
+    // Start moving SE (+1, +1) -> heading = +PI/2 (downward)
+    const p0 = stepUnitMotionTrack(track, 11, 11, UnitState.Moving, 2, 1, 0.1, 9, null, null, 'settler');
+    const h0 = p0.headingRad;
+
+    // Suddenly reverse NW (-1, -1) -> heading rotates gradually over ~0.35s, foreshortening during turn
+    const p1 = stepUnitMotionTrack(track, 10, 10, UnitState.Moving, 3, 0.2, 0.14, 9, null, null, 'settler');
+    expect(Math.abs(p1.headingRad - h0)).toBeGreaterThan(0.1);
+    expect(Math.abs(p1.headingRad - h0)).toBeLessThan(Math.PI * 0.6);
+    expect(p1.scaleX).toBeLessThan(0.99);
+  });
+
+  test('Pathfinder.trimStart prevents walking backwards to integer start tile & units_atlas satisfies all 9 role plans', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const { Path, Pathfinder } = await import('../../game/Pathfinder');
+    const { SETTLER_ROLE_SPECS } = await import('../SettlerAnimationSpecs');
+
+    // Unit at (10.7, 10.8) heading to (12, 11): tiles[0]=(10,10) must be trimmed
+    const raw = new Path([{ x: 10, y: 10 }, { x: 11, y: 11 }, { x: 12, y: 11 }]);
+    const trimmed = Pathfinder.trimStart(raw, 10.7, 10.8);
+    expect(trimmed.start()).toEqual({ x: 11, y: 11 });
+
+    // Verify generated units_atlas.json & settler_plans.json contain every frame referenced by SettlerAnimationSpecs
+    const atlasPath = path.resolve(__dirname, '../../../assets/sprites/units_atlas.json');
+    const plansPath = path.resolve(__dirname, '../../../scripts/iso_sprites/settler_plans.json');
+    const atlas = JSON.parse(fs.readFileSync(atlasPath, 'utf8'));
+    const plans = JSON.parse(fs.readFileSync(plansPath, 'utf8'));
+
+    for (const [role, spec] of Object.entries(SETTLER_ROLE_SPECS)) {
+      expect(plans.roles[role]).toBeDefined();
+      for (const dir of ['front', 'back']) {
+        for (let f = 0; f < 8; f++) {
+          expect(atlas.frames[`${role}_${dir}_${f}`]).toBeDefined();
+        }
+        for (let f = 0; f < 2; f++) {
+          expect(atlas.frames[`${role}_idle_${dir}_${f}`]).toBeDefined();
+        }
+        for (let f = 0; f < 4; f++) {
+          expect(atlas.frames[`${role}_crouch_${dir}_${f}`]).toBeDefined();
+        }
+      }
+      if (spec.hasWorkCycle) {
+        for (let f = 0; f < 6; f++) {
+          expect(atlas.frames[`${role}_work_${f}`]).toBeDefined();
+        }
+      }
+    }
   });
 });

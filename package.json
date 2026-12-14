@@ -14,6 +14,8 @@
     "test:watch": "jest --watch",
     "test:ui": "playwright test -c tests/playwright.config.ts",
     "generate": "python3 scripts/iso_sprites/build_painted_atlases.py",
+    "plan:settlers": "python3 scripts/iso_sprites/settler_choreography.py",
+    "generate:settlers": "python3 scripts/iso_sprites/settler_choreography.py && python3 scripts/iso_sprites/animate_settlers.py && python3 scripts/iso_sprites/build_painted_atlases.py",
     "generate:audio": "python3 scripts/audio_pipeline/build_all.py",
     "typecheck": "tsc --noEmit",
     "validate:assets": "node scripts/validate_assets.mjs",

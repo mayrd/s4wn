@@ -1,15 +1,40 @@
 /**
  * S4WN — Pure Isometric Unit & Production Animation Kinematics
  *
- * Strictly zero PixiJS/DOM dependencies so all interpolation, footfall timing,
- * workshop production gating, foliage physics, and randomized settler/building
- * idle variants are 100% Jest-testable.
+ * Strictly zero PixiJS/DOM dependencies so all interpolation, continuous turning,
+ * crouch pickup/put-down choreography, profession job cycles, footfall timing,
+ * workshop production gating, foliage physics, and classic Settlers IV idle
+ * vignettes are 100% Jest-testable.
  */
 
 import { BuildingType } from '../economy/types';
 import type { BuildingData } from '../game/Economy';
+import type { UnitActionCue } from '../game/Unit';
 import { UnitKind, UnitState } from '../game/types';
 import { velocityToIsoFacing } from './IsoProjection';
+import {
+  CROUCH_FRAME_COUNT,
+  IDLE_FRAME_COUNT,
+  IDLE_QUIRK_DURATIONS,
+  SETTLER_IDLE_QUIRKS,
+  SettlerIdleVariant,
+  SettlerSpriteRole,
+  WALK_FRAME_COUNT,
+  WORK_FRAME_COUNT,
+  getSettlerRoleSpec,
+  resolveSettlerRole,
+} from './SettlerAnimationSpecs';
+
+export {
+  SETTLER_IDLE_QUIRKS,
+  getSettlerRoleSpec,
+  resolveSettlerRole,
+  WALK_FRAME_COUNT,
+  IDLE_FRAME_COUNT,
+  CROUCH_FRAME_COUNT,
+  WORK_FRAME_COUNT,
+};
+export type { SettlerIdleVariant, SettlerSpriteRole };
 
 /** Calm animation clock multiplier at 1× speed so visual loops match the relaxed 2.5 Hz simulation pace. */
 export const BASE_ANIM_PACE = 0.6;
@@ -22,23 +47,17 @@ export const WILDLIFE_GRAZER_SCALE = 0.54;
 export const WILDLIFE_BUTTERFLY_SCALE = 0.38;
 export const WILDLIFE_BIRD_SCALE = 0.52;
 
-export type SettlerIdleVariant =
-  | 'breathe'
-  | 'look_around'
-  | 'stretch'
-  | 'weight_shift'
-  | 'cheer_hop'
-  | 'inspect_gear';
-
-export const SETTLER_IDLE_QUIRKS: readonly Exclude<SettlerIdleVariant, 'breathe'>[] = [
-  'look_around',
-  'stretch',
-  'weight_shift',
-  'cheer_hop',
-  'inspect_gear',
-];
-
-export type SettlerIdleFx = 'none' | 'sigh' | 'glint' | 'dust';
+export type SettlerIdleFx =
+  | 'none'
+  | 'sigh'
+  | 'glint'
+  | 'dust'
+  | 'bubblegum'
+  | 'book'
+  | 'jumprope'
+  | 'whistle'
+  | 'pebble'
+  | 'sweat';
 
 export type BuildingIdleVariant =
   | 'calm'
@@ -81,8 +100,19 @@ export interface UnitMotionTrack {
   renderY: number;
   walkDist: number;
   lastStepHalf: number;
+  headingRad: number;
+  targetHeadingRad: number;
+  hasHeading: boolean;
   facingFlip: boolean;
   backFacing: boolean;
+  speedBlend: number;
+  smoothBobY: number;
+  smoothScaleX: number;
+  smoothScaleY: number;
+  smoothRotRad: number;
+  smoothWareX: number;
+  smoothWareY: number;
+  workPhaseAcc: number;
   lastSimTick: number;
   idleVariant: SettlerIdleVariant;
   lastIdleQuirk: SettlerIdleVariant;
@@ -97,19 +127,24 @@ export interface UnitVisualPose {
   renderY: number;
   facingFlip: boolean;
   backFacing: boolean;
-  walkFrame: number; // 0..5
-  idleFrame: number; // 0..3
-  workFrame: number; // 0..3
+  headingRad: number;
+  walkFrame: number; // 0..7
+  idleFrame: number; // 0..1
+  crouchFrame: number | null; // 0..3 while picking up / putting down
+  workFrame: number; // 0..5
   bobY: number;
   scaleX: number;
   scaleY: number;
   rotationRad: number;
   wareOffsetX: number;
   wareOffsetY: number;
+  wareVisibleDuringAction: boolean;
   steppedNow: boolean;
   isStrikeApex: boolean;
   idleVariant: SettlerIdleVariant;
+  idleProgress: number; // 0..1
   idleFx: SettlerIdleFx;
+  role: SettlerSpriteRole;
 }
 
 export type BuildingMechanismKind =
@@ -142,6 +177,24 @@ function nextIdleRand(state: number): { value: number; nextState: number } {
   return { value: nextState / 0x100000000, nextState };
 }
 
+function wrapAngleRad(a: number): number {
+  let out = a;
+  while (out > Math.PI) out -= Math.PI * 2;
+  while (out <= -Math.PI) out += Math.PI * 2;
+  return out;
+}
+
+function isoVectorToHeadingRad(dx: number, dy: number): number {
+  // Screen-space isometric vector: sx = dx - dy, sy = dx + dy
+  return Math.atan2(dx + dy, dx - dy);
+}
+
+function damp(current: number, target: number, lambda: number, dt: number): number {
+  if (dt <= 0) return target;
+  const f = 1 - Math.exp(-lambda * dt);
+  return current + (target - current) * f;
+}
+
 export function resolveTargetFacing(
   dx: number,
   dy: number,
@@ -162,6 +215,7 @@ export function createUnitMotionTrack(
   const seed =
     ((Math.imul(Math.floor(x * 73 + y * 131 + simTick * 17), 2654435761) ^ salt) >>> 0) || 1;
   const r0 = nextIdleRand(seed);
+  const initialHeading = Math.PI * 0.25; // SE front-right
   return {
     prevX: x,
     prevY: y,
@@ -171,13 +225,24 @@ export function createUnitMotionTrack(
     renderY: y,
     walkDist: 0,
     lastStepHalf: 0,
+    headingRad: initialHeading,
+    targetHeadingRad: initialHeading,
+    hasHeading: false,
     facingFlip: false,
     backFacing: false,
+    speedBlend: 0,
+    smoothBobY: 0,
+    smoothScaleX: 1,
+    smoothScaleY: 1,
+    smoothRotRad: 0,
+    smoothWareX: 0,
+    smoothWareY: 0,
+    workPhaseAcc: r0.value * WORK_FRAME_COUNT,
     lastSimTick: simTick,
     idleVariant: 'breathe',
     lastIdleQuirk: 'breathe',
     idleTimer: 0,
-    idleDuration: 0.5 + r0.value * 3.0,
+    idleDuration: 0.5 + r0.value * 2.8,
     idleRngState: r0.nextState,
     lastElapsed: -1,
   };
@@ -194,7 +259,13 @@ export function stepUnitMotionTrack(
   unitId: number,
   targetX?: number | null,
   targetY?: number | null,
+  role: SettlerSpriteRole = 'settler',
+  workTool?: string | null,
+  actionCue: UnitActionCue = 'none',
+  actionCueProgress = 0,
 ): UnitVisualPose {
+  const spec = getSettlerRoleSpec(role);
+
   if (simTick !== track.lastSimTick) {
     const jumpDist = Math.hypot(unitX - track.currX, unitY - track.currY);
     if (jumpDist > 2.5) {
@@ -209,7 +280,7 @@ export function stepUnitMotionTrack(
     track.lastSimTick = simTick;
   }
 
-  const dt = track.lastElapsed >= 0 ? Math.max(0, Math.min(0.5, elapsedSec - track.lastElapsed)) : 0;
+  const dt = track.lastElapsed >= 0 ? Math.max(0, Math.min(0.25, elapsedSec - track.lastElapsed)) : 0;
   track.lastElapsed = elapsedSec;
 
   const alpha = Math.max(0, Math.min(1, tickAlpha));
@@ -225,8 +296,13 @@ export function stepUnitMotionTrack(
   track.renderX = renderX;
   track.renderY = renderY;
 
+  const isActionCrouch = actionCue === 'pick_up' || actionCue === 'put_down';
+  const isMoving = !isActionCrouch && (state === UnitState.Moving || moveStepDist > 0.0025);
+
+  // ── 1. Continuous Heading & Hysteresis-Damped Turning ────────────────────
+  let desiredHeading: number | null = null;
   if (
-    (state === UnitState.Working || state === UnitState.Fighting) &&
+    (isActionCrouch || state === UnitState.Working || state === UnitState.Fighting) &&
     targetX !== null &&
     targetX !== undefined &&
     targetY !== null &&
@@ -235,74 +311,179 @@ export function stepUnitMotionTrack(
     const tdx = targetX - renderX;
     const tdy = targetY - renderY;
     if (Math.hypot(tdx, tdy) > 0.08) {
-      const f = resolveTargetFacing(tdx, tdy);
-      track.facingFlip = f.facingFlip;
-      track.backFacing = f.backFacing;
+      desiredHeading = isoVectorToHeadingRad(tdx, tdy);
     }
   } else if (moveStepDist > 0.002) {
-    const f = resolveTargetFacing(moveDx, moveDy);
-    track.facingFlip = f.facingFlip;
-    track.backFacing = f.backFacing;
+    desiredHeading = isoVectorToHeadingRad(moveDx, moveDy);
   } else if (state === UnitState.Moving && Math.hypot(simDx, simDy) > 0.01) {
-    const f = resolveTargetFacing(simDx, simDy);
-    track.facingFlip = f.facingFlip;
-    track.backFacing = f.backFacing;
+    desiredHeading = isoVectorToHeadingRad(simDx, simDy);
   }
 
+  let turnSquashX = 1;
+  if (desiredHeading !== null) {
+    track.targetHeadingRad = desiredHeading;
+    if (!track.hasHeading || dt <= 0) {
+      track.headingRad = desiredHeading;
+      track.hasHeading = true;
+      const sx = Math.cos(desiredHeading);
+      const sy = Math.sin(desiredHeading);
+      track.facingFlip = sx < 0;
+      track.backFacing = sy < 0;
+    } else {
+      const diff = wrapAngleRad(desiredHeading - track.headingRad);
+      const maxStep = spec.turnRateRadS * dt;
+      if (Math.abs(diff) <= maxStep) {
+        track.headingRad = desiredHeading;
+      } else {
+        track.headingRad = wrapAngleRad(track.headingRad + Math.sign(diff) * maxStep);
+      }
+      // Subtle horizontal foreshortening while pivoting across left<->right or front<->back
+      const turnIntensity = Math.min(1, Math.abs(diff) / (Math.PI * 0.45));
+      const crossFactor = 1 - Math.abs(Math.cos(track.headingRad));
+      turnSquashX = 1 - (1 - spec.turnSquashMin) * turnIntensity * (0.45 + 0.55 * crossFactor);
+
+      // Apply quadrant hysteresis so diagonal paths never flicker facing
+      const h = spec.hysteresisRad;
+      const cosH = Math.cos(track.headingRad);
+      const sinH = Math.sin(track.headingRad);
+      const hystSin = Math.sin(h);
+      if (track.facingFlip && cosH > hystSin) track.facingFlip = false;
+      else if (!track.facingFlip && cosH < -hystSin) track.facingFlip = true;
+      if (track.backFacing && sinH > hystSin) track.backFacing = false;
+      else if (!track.backFacing && sinH < -hystSin) track.backFacing = true;
+    }
+  }
+
+  // Smooth start/stop velocity blend
+  track.speedBlend = damp(track.speedBlend, isMoving ? 1 : 0, isMoving ? 10 : 8, dt);
+
   let facingFlipOut = track.facingFlip;
-  let walkFrame = 1;
+  let walkFrame = 0;
   let idleFrame = 0;
+  let crouchFrame: number | null = null;
   let workFrame = 0;
-  let bobY = 0;
-  let scaleX = 1;
-  let scaleY = 1;
-  let rotationRad = 0;
-  let wareOffsetX = 0;
-  let wareOffsetY = 0;
+  let targetBobY = 0;
+  let targetScaleX = turnSquashX;
+  let targetScaleY = 1;
+  let targetRotRad = 0;
+  let targetWareX = 0;
+  let targetWareY = 0;
+  let wareVisibleDuringAction = false;
   let steppedNow = false;
   let isStrikeApex = false;
   let idleVariant: SettlerIdleVariant = 'breathe';
+  let idleProgress = 0;
   let idleFx: SettlerIdleFx = 'none';
 
-  if (state === UnitState.Moving || moveStepDist > 0.003) {
+  // ── 2. Active Bend-Down Pickup / Put-Down Choreography ───────────────────
+  if (isActionCrouch) {
     track.idleVariant = 'breathe';
     track.idleTimer = 0;
-    if (track.idleDuration < 0.8) track.idleDuration = 1.4;
+    const p = Math.max(0, Math.min(1, actionCueProgress));
+    // Smooth bell curve: upright (0) -> crouched reach (1) -> upright (0)
+    const bend = Math.sin(p * Math.PI);
+    crouchFrame = Math.min(CROUCH_FRAME_COUNT - 1, Math.round(bend * (CROUCH_FRAME_COUNT - 1)));
+    const forwardSign = facingFlipOut ? -1 : 1;
 
-    track.walkDist += moveStepDist > 0.0005 ? moveStepDist : 0.025;
-    walkFrame = Math.floor(track.walkDist * 9.0) % 6;
+    if (actionCue === 'pick_up') {
+      // Reach down empty-handed (0..0.44), grasp crate at ground and hoist smoothly to chest (0.44..1.0)
+      if (p >= 0.42) {
+        wareVisibleDuringAction = true;
+        const liftT = Math.min(1, (p - 0.42) / 0.48);
+        const easedLift = liftT * liftT * (3 - 2 * liftT);
+        targetWareY = (1 - easedLift) * 11.5;
+        targetWareX = forwardSign * (1 - easedLift) * 2.5;
+      }
+    } else {
+      // Lower crate smoothly from chest to ground (0..0.56), release and stand back up (0.56..1.0)
+      if (p <= 0.62) {
+        wareVisibleDuringAction = true;
+        const dropT = Math.min(1, p / 0.55);
+        const easedDrop = dropT * dropT * (3 - 2 * dropT);
+        targetWareY = easedDrop * 11.5;
+        targetWareX = forwardSign * easedDrop * 2.5;
+      }
+    }
+    targetBobY = 0;
+    targetScaleX = turnSquashX;
+    targetScaleY = 1;
+  } else if (isMoving) {
+    // ── 3. Smooth 8-Frame Periodic Walk Gait (Zero Double-Bounce!) ─────────
+    track.idleVariant = 'breathe';
+    track.idleTimer = 0;
+    if (track.idleDuration < 1.2) track.idleDuration = 1.8;
 
-    const halfIdx = Math.floor(track.walkDist * 6.0);
+    track.walkDist += moveStepDist > 0.0005 ? moveStepDist : Math.max(0.012, dt * 0.28);
+    const cyclePos = track.walkDist * spec.cyclesPerTile;
+    walkFrame = Math.floor(cyclePos * WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+
+    // Exactly 2 footfalls per stride cycle (frames 0 & 4)
+    const halfIdx = Math.floor(cyclePos * 2.0);
     if (halfIdx !== track.lastStepHalf) {
       steppedNow = true;
       track.lastStepHalf = halfIdx;
     }
 
-    const strideWave = Math.sin(track.walkDist * Math.PI * 3.0);
-    const bounce = Math.abs(strideWave);
-    bobY = -bounce * 2.4;
-    scaleY = 1 + (bounce - 0.5) * 0.036;
-    scaleX = 1 - (bounce - 0.5) * 0.022;
-    wareOffsetX = strideWave * 1.25;
-    wareOffsetY = -bounce * 1.8;
+    // Atlas frames already carry the anatomical boot stride & natural bob;
+    // keep runtime overlay ultra-clean so sprites never double-bounce!
+    const strideWave = Math.sin(cyclePos * Math.PI * 2.0);
+    targetBobY = 0;
+    targetScaleX = turnSquashX;
+    targetScaleY = 1;
+    targetRotRad = 0;
+    targetWareX = strideWave * (spec.carryMode ? 0.85 : 1.0);
+    targetWareY = -Math.abs(strideWave) * (spec.carryMode ? 0.7 : 0.9);
   } else if (state === UnitState.Working || state === UnitState.Fighting) {
+    // ── 4. Profession-Specific 6-Frame Work & Combat Choreography ──────────
     track.idleVariant = 'breathe';
     track.idleTimer = 0;
-    if (track.idleDuration < 0.8) track.idleDuration = 1.4;
+    if (track.idleDuration < 1.2) track.idleDuration = 1.8;
 
-    const rate = state === UnitState.Fighting ? 4.4 : 2.8;
-    const phase = (elapsedSec * rate + (unitId % 17) * 0.37) % 4;
-    workFrame = Math.floor(phase) % 4;
-    isStrikeApex = workFrame === 1 || workFrame === 2;
-    bobY = workFrame === 1 ? -1.8 : workFrame === 2 ? 0.9 : 0;
-    scaleY = workFrame === 2 ? 0.96 : workFrame === 1 ? 1.03 : 1.0;
-    scaleX = workFrame === 2 ? 1.04 : 1.0;
-    wareOffsetY = bobY * 0.6;
+    const isFishing = workTool === 'rod' && state === UnitState.Working;
+    const isSawing = workTool === 'saw' && state === UnitState.Working;
+
+    const effectiveRate = isFishing
+      ? spec.workRateHz * 0.55
+      : isSawing
+        ? spec.workRateHz * 1.1
+        : spec.workRateHz;
+
+    if (dt > 0) {
+      track.workPhaseAcc = (track.workPhaseAcc + dt * effectiveRate) % WORK_FRAME_COUNT;
+    } else {
+      track.workPhaseAcc = (elapsedSec * effectiveRate + (unitId % 17) * 0.37) % WORK_FRAME_COUNT;
+    }
+
+    if (isFishing) {
+      // Calm cast (0..1) -> serene rod bobbing (2..3) -> gentle tug (4..5)
+      workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
+      isStrikeApex = workFrame === 4;
+      targetRotRad = Math.sin((track.workPhaseAcc / WORK_FRAME_COUNT) * Math.PI * 2) * 0.025;
+    } else if (isSawing) {
+      // Reciprocating smooth sawmill push-pull rhythm
+      const sawWave = Math.sin((track.workPhaseAcc / WORK_FRAME_COUNT) * Math.PI * 2);
+      workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
+      isStrikeApex = workFrame === 2 || workFrame === 4;
+      targetRotRad = sawWave * 0.045 * (facingFlipOut ? -1 : 1);
+      targetBobY = Math.abs(sawWave) * 0.4;
+    } else {
+      workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
+      isStrikeApex = spec.strikeApexFrames.includes(workFrame);
+      // Atlas work frames already encode the full swing & dip; keep runtime transform steady!
+      targetBobY = 0;
+      targetScaleX = turnSquashX;
+      targetScaleY = 1;
+      targetRotRad = 0;
+    }
+    targetWareY = targetBobY * 0.4;
   } else {
+    // ── 5. Rich Classic Settlers IV Idle Vignettes (Role-Curated & Smooth) ─
     track.idleTimer += dt;
     if (track.idleTimer >= track.idleDuration) {
       if (track.idleVariant === 'breathe') {
-        const pool = SETTLER_IDLE_QUIRKS.filter((q) => q !== track.lastIdleQuirk);
+        const basePool = spec.idlePool;
+        const pool =
+          basePool.length > 1 ? basePool.filter((q) => q !== track.lastIdleQuirk) : basePool;
         const rPick = nextIdleRand(track.idleRngState);
         const chosen = pool[Math.min(pool.length - 1, Math.floor(rPick.value * pool.length))];
         const rDur = nextIdleRand(rPick.nextState);
@@ -310,127 +491,191 @@ export function stepUnitMotionTrack(
         track.idleVariant = chosen;
         track.lastIdleQuirk = chosen;
         track.idleTimer = 0;
-        track.idleDuration =
-          chosen === 'look_around'
-            ? 1.9 + rDur.value * 0.6
-            : chosen === 'stretch'
-              ? 1.7 + rDur.value * 0.5
-              : chosen === 'weight_shift'
-                ? 1.9 + rDur.value * 0.6
-                : chosen === 'cheer_hop'
-                  ? 1.15 + rDur.value * 0.25
-                  : 1.8 + rDur.value * 0.5;
+        const [minD, maxD] = IDLE_QUIRK_DURATIONS[chosen];
+        track.idleDuration = minD + rDur.value * (maxD - minD);
       } else {
         const rDur = nextIdleRand(track.idleRngState);
         track.idleRngState = rDur.nextState;
         track.idleVariant = 'breathe';
         track.idleTimer = 0;
-        track.idleDuration = 2.0 + rDur.value * 3.2;
+        track.idleDuration = 2.4 + rDur.value * 3.4;
       }
     }
 
     idleVariant = track.idleVariant;
     const p = Math.max(0, Math.min(1, track.idleTimer / Math.max(0.01, track.idleDuration)));
+    idleProgress = p;
+    // Smooth C1 fade-in/out envelope so every idle vignette begins and ends seamlessly
+    const env = Math.sin(Math.min(1, p / 0.16) * (Math.PI * 0.5)) *
+      Math.sin(Math.min(1, (1 - p) / 0.16) * (Math.PI * 0.5));
+    const dirSign = track.facingFlip ? -1 : 1;
 
     switch (idleVariant) {
-      case 'look_around': {
-        if (p >= 0.18 && p < 0.56) {
-          facingFlipOut = !track.facingFlip;
-        } else if (p >= 0.62 && p < 0.88) {
-          facingFlipOut = track.facingFlip;
+      case 'chewing_gum': {
+        // Rhythmic jaw munch -> inflate glossy pink bubble -> POP! with tiny head recoil
+        const chew = Math.sin(p * Math.PI * 10);
+        idleFrame = chew >= 0 ? 1 : 0;
+        if (p < 0.78) {
+          targetScaleY = 1 + chew * 0.012 * env;
+          targetRotRad = -0.025 * env * dirSign;
+        } else if (p < 0.86) {
+          // Surprised tiny recoil right on bubble pop
+          const popT = (p - 0.78) / 0.08;
+          targetRotRad = -0.065 * Math.sin(popT * Math.PI) * dirSign;
+          targetScaleY = 1 + 0.025 * Math.sin(popT * Math.PI);
+        } else {
+          // Chuckle settle
+          targetRotRad = Math.sin((p - 0.86) * Math.PI * 6) * 0.02 * env;
         }
-        idleFrame = p > 0.2 && p < 0.8 ? 1 : 0;
-        rotationRad = (p < 0.56 ? -1 : 1) * Math.sin(p * Math.PI) * 0.075;
-        scaleY = 1 + Math.sin(p * Math.PI) * 0.015;
+        idleFx = 'bubblegum';
+        break;
+      }
+      case 'reading_book': {
+        // Tilt gently downward reading an open miniature tome with page turns
+        const pageNod = Math.sin(p * Math.PI * 4) * 0.02;
+        idleFrame = Math.sin(p * Math.PI * 2) >= 0 ? 1 : 0;
+        targetRotRad = (0.055 + pageNod) * env * dirSign;
+        targetBobY = 0.55 * env;
+        targetScaleY = 1 - 0.015 * env;
+        idleFx = 'book';
+        break;
+      }
+      case 'rope_jumping': {
+        // 4 rhythmic light jump-rope skips synced with a 3D swinging rope arc
+        const skips = 4;
+        const activeStart = 0.12;
+        const activeEnd = 0.88;
+        if (p >= activeStart && p <= activeEnd) {
+          const lp = ((p - activeStart) / (activeEnd - activeStart)) * skips;
+          const frac = lp - Math.floor(lp);
+          const hop = Math.sin(frac * Math.PI);
+          targetBobY = -hop * 3.8;
+          targetScaleY = 1 + (hop - 0.35) * 0.045;
+          targetScaleX = turnSquashX * (1 - (hop - 0.35) * 0.03);
+          idleFrame = hop > 0.45 ? 1 : 0;
+          if (frac > 0.88) steppedNow = true;
+        } else {
+          idleFrame = 0;
+        }
+        idleFx = 'jumprope';
+        break;
+      }
+      case 'whistling': {
+        // Jaunty relaxed head-sway while musical notes float up
+        const sway = Math.sin(p * Math.PI * 4);
+        idleFrame = sway >= 0 ? 1 : 0;
+        targetRotRad = (-0.04 + sway * 0.045) * env * dirSign;
+        targetBobY = -Math.abs(sway) * 0.55 * env;
+        targetScaleY = 1 + 0.014 * env;
+        idleFx = 'whistle';
+        break;
+      }
+      case 'loitering': {
+        // Casual slouch lean + impatient weight shift + kicking a little pebble
+        const sway = Math.sin(p * Math.PI * 2);
+        idleFrame = Math.abs(sway) > 0.5 ? 1 : 0;
+        targetRotRad = (-0.03 + sway * 0.065) * env;
+        targetBobY = Math.abs(sway) * 0.45 * env;
+        targetScaleX = turnSquashX * (1 + Math.abs(sway) * 0.018 * env);
+        targetScaleY = 1 - Math.abs(sway) * 0.016 * env;
+        idleFx = 'pebble';
+        break;
+      }
+      case 'wipe_brow': {
+        // Lean slightly back & wipe forehead with glistening sweat flick
+        const arc = Math.sin(p * Math.PI);
+        idleFrame = arc > 0.45 ? 1 : 0;
+        targetRotRad = -0.055 * arc * dirSign;
+        targetScaleY = 1 + 0.022 * arc;
+        targetBobY = -0.5 * arc;
+        if (p > 0.32 && p < 0.78) idleFx = 'sweat';
         break;
       }
       case 'stretch': {
+        // Smooth gentle arched back-stretch + soft sigh puff
         const arc = Math.sin(p * Math.PI);
-        idleFrame = arc > 0.45 ? 2 : 1;
-        scaleY = 1 + arc * 0.12;
-        scaleX = 1 - arc * 0.07;
-        bobY = -arc * 2.2;
-        rotationRad = -arc * 0.09;
-        wareOffsetY = bobY * 0.6;
-        if (p > 0.44 && p < 0.64) idleFx = 'sigh';
+        idleFrame = arc > 0.4 ? 1 : 0;
+        targetScaleY = 1 + arc * 0.075;
+        targetScaleX = turnSquashX * (1 - arc * 0.045);
+        targetBobY = -arc * 1.25;
+        targetRotRad = -arc * 0.065 * dirSign;
+        if (p > 0.42 && p < 0.68) idleFx = 'sigh';
         break;
       }
-      case 'weight_shift': {
-        const wave = Math.sin(p * Math.PI * 2);
-        idleFrame = Math.abs(wave) > 0.55 ? 3 : 0;
-        rotationRad = wave * 0.11;
-        bobY = Math.abs(wave) * 0.8;
-        scaleX = 1 + Math.abs(wave) * 0.03;
-        scaleY = 1 - Math.abs(wave) * 0.025;
-        wareOffsetX = Math.sin(rotationRad) * 3.5;
-        wareOffsetY = bobY * 0.6;
-        if ((p > 0.22 && p < 0.30) || (p > 0.72 && p < 0.80)) idleFx = 'dust';
-        break;
-      }
-      case 'cheer_hop': {
-        if (p < 0.22) {
-          scaleY = 0.89;
-          scaleX = 1.09;
-          bobY = 1.1;
-          idleFrame = 3;
-        } else if (p < 0.78) {
-          const hop = Math.sin(((p - 0.22) / 0.56) * Math.PI);
-          bobY = -hop * 5.8;
-          scaleY = 1 + hop * 0.07;
-          scaleX = 1 - hop * 0.04;
-          idleFrame = 2;
-          rotationRad = (p < 0.5 ? -0.05 : 0.05) * hop;
+      case 'look_around': {
+        // Smooth foreshortened glance left and right without abrupt mirror popping
+        const glanceWave = Math.sin(p * Math.PI * 2);
+        const turnCross = Math.abs(glanceWave);
+        if (p >= 0.24 && p < 0.58) {
+          facingFlipOut = !track.facingFlip;
         } else {
-          scaleY = 0.93;
-          scaleX = 1.06;
-          bobY = 0.5;
-          idleFrame = 3;
-          if (p < 0.88) idleFx = 'dust';
+          facingFlipOut = track.facingFlip;
         }
-        wareOffsetY = bobY * 0.6;
+        // Gently foreshorten across the 0.24 and 0.58 flip edges so it reads as a smooth pivot
+        const edgeDist = Math.min(Math.abs(p - 0.24), Math.abs(p - 0.58));
+        const flipForeshorten = edgeDist < 0.07 ? 0.76 + (edgeDist / 0.07) * 0.24 : 1;
+        idleFrame = turnCross > 0.45 ? 1 : 0;
+        targetScaleX = turnSquashX * flipForeshorten;
+        targetRotRad = glanceWave * 0.045 * env;
+        targetScaleY = 1 + 0.01 * env;
         break;
       }
       case 'inspect_gear': {
-        const nod = Math.abs(Math.sin(p * Math.PI * 2));
-        idleFrame = nod > 0.35 ? 3 : 1;
-        rotationRad = (0.04 + nod * 0.08) * (track.facingFlip ? -1 : 1);
-        bobY = nod * 1.1;
-        scaleY = 1 - nod * 0.03;
-        wareOffsetX = Math.sin(rotationRad) * 3.0;
-        wareOffsetY = bobY * 0.6;
-        if (p > 0.32 && p < 0.68) idleFx = 'glint';
+        // Steady downward inspection nod with metallic tool/weapon glint
+        const nod = Math.sin(p * Math.PI);
+        idleFrame = nod > 0.45 ? 1 : 0;
+        targetRotRad = 0.065 * nod * dirSign;
+        targetBobY = nod * 0.65;
+        targetScaleY = 1 - nod * 0.02;
+        if (p > 0.30 && p < 0.70) idleFx = 'glint';
         break;
       }
       case 'breathe':
       default: {
-        const breathe = Math.sin(elapsedSec * 2.1 + (unitId % 23) * 1.13);
+        const breathe = Math.sin(elapsedSec * 1.9 + (unitId % 23) * 1.13);
         idleFrame = breathe >= 0 ? 1 : 0;
-        scaleY = 1 + breathe * 0.018;
-        scaleX = 1 - breathe * 0.008;
-        wareOffsetY = breathe * 0.6;
+        targetScaleY = 1 + breathe * 0.012;
+        targetScaleX = turnSquashX * (1 - breathe * 0.006);
+        targetWareY = breathe * 0.35;
         break;
       }
     }
+    targetWareX = Math.sin(targetRotRad) * 2.2;
+    targetWareY += targetBobY * 0.5;
   }
+
+  // ── 6. Exponential Pose Damping (C1-Smooth Across Every State Change) ────
+  const posLambda = isActionCrouch ? 16 : 14;
+  track.smoothBobY = damp(track.smoothBobY, targetBobY, posLambda, dt);
+  track.smoothScaleX = damp(track.smoothScaleX, targetScaleX, 16, dt);
+  track.smoothScaleY = damp(track.smoothScaleY, targetScaleY, 16, dt);
+  track.smoothRotRad = damp(track.smoothRotRad, targetRotRad, 14, dt);
+  track.smoothWareX = damp(track.smoothWareX, targetWareX, 16, dt);
+  track.smoothWareY = damp(track.smoothWareY, targetWareY, 16, dt);
 
   return {
     renderX,
     renderY,
     facingFlip: facingFlipOut,
     backFacing: track.backFacing,
+    headingRad: track.headingRad,
     walkFrame,
     idleFrame,
+    crouchFrame,
     workFrame,
-    bobY,
-    scaleX,
-    scaleY,
-    rotationRad,
-    wareOffsetX,
-    wareOffsetY,
+    bobY: track.smoothBobY,
+    scaleX: track.smoothScaleX,
+    scaleY: track.smoothScaleY,
+    rotationRad: track.smoothRotRad,
+    wareOffsetX: track.smoothWareX,
+    wareOffsetY: track.smoothWareY,
+    wareVisibleDuringAction,
     steppedNow,
     isStrikeApex,
     idleVariant,
+    idleProgress,
     idleFx,
+    role,
   };
 }
 
@@ -554,7 +799,7 @@ export function computeBuildingAnimationState(
   };
 }
 
-/** Resolve animated atlas frame key for any unit, includingSettler workers holding active tools. */
+/** Resolve animated atlas frame key for any unit, including crouch pickup/put-down & 6-frame job actions. */
 export function resolveUnitSpriteKey(
   kind: UnitKind,
   state: UnitState,
@@ -564,40 +809,28 @@ export function resolveUnitSpriteKey(
   walkFrame: number,
   idleFrame = 0,
   workFrame = 0,
+  crouchFrame: number | null = null,
 ): string {
-  const wf = ((walkFrame % 6) + 6) % 6;
-  const af = ((idleFrame % 4) + 4) % 4;
-  const kf = ((workFrame % 4) + 4) % 4;
+  const wf = ((walkFrame % WALK_FRAME_COUNT) + WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+  const af = ((idleFrame % IDLE_FRAME_COUNT) + IDLE_FRAME_COUNT) % IDLE_FRAME_COUNT;
+  const kf = ((workFrame % WORK_FRAME_COUNT) + WORK_FRAME_COUNT) % WORK_FRAME_COUNT;
   const dir = isBackFacing ? 'back' : 'front';
+  const role = resolveSettlerRole(kind, carrying, workTool);
 
-  if (kind === UnitKind.Swordsman || kind === UnitKind.SquadLeader) {
-    if (state === UnitState.Fighting) return `swordsman_work_${kf}`;
-    return state === UnitState.Moving ? `swordsman_${dir}_${wf}` : `swordsman_idle_${dir}_${af}`;
+  if (crouchFrame !== null && crouchFrame !== undefined) {
+    const cf = ((crouchFrame % CROUCH_FRAME_COUNT) + CROUCH_FRAME_COUNT) % CROUCH_FRAME_COUNT;
+    return `${role}_crouch_${dir}_${cf}`;
   }
-  if (kind === UnitKind.Bowman) {
-    if (state === UnitState.Fighting) return `archer_work_${kf}`;
-    return state === UnitState.Moving ? `archer_${dir}_${wf}` : `archer_idle_${dir}_${af}`;
+
+  if (role === 'swordsman' || role === 'archer') {
+    if (state === UnitState.Fighting) return `${role}_work_${kf}`;
+    return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
   }
-  if (kind === UnitKind.Geologist) {
-    if (state === UnitState.Working) return `geologist_work_${kf}`;
-    return state === UnitState.Moving ? `geologist_${dir}_${wf}` : `geologist_idle_${dir}_${af}`;
-  }
-  if (carrying) {
-    return state === UnitState.Moving ? `settler_carry_${dir}_${wf}` : `settler_carry_idle_${dir}_${af}`;
-  }
-  if (kind === UnitKind.Worker || Boolean(workTool)) {
-    const role =
-      workTool === 'axe'
-        ? 'woodcutter'
-        : workTool === 'pickaxe'
-          ? 'miner'
-          : workTool === 'scythe' || workTool === 'rod'
-            ? 'farmer'
-            : 'builder';
+  if (role === 'geologist' || role === 'woodcutter' || role === 'miner' || role === 'farmer' || role === 'builder') {
     if (state === UnitState.Working) return `${role}_work_${kf}`;
     return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
   }
-  return state === UnitState.Moving ? `settler_${dir}_${wf}` : `settler_idle_${dir}_${af}`;
+  return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
 }
 
 export function pickAllowedBuildingIdleVariants(
