@@ -18,7 +18,7 @@ import { GameLoop } from '../game/GameLoop';
 import { BuildingType, ResourceType, buildingInputs } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { MINE_FOODS, isFoodMine } from '../game/Economy';
-import { getBuildingWorkLayout } from '../game/WorkerActivity';
+import { getBuildingWorkLayout, type BuildingSpriteNation } from '../game/WorkerActivity';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
@@ -659,7 +659,7 @@ export class IsoWorldRenderer {
           b.kind,
           animState.isProducing,
         );
-        this.renderBuildingProductionFx(b, pos, loop, animState, isSelected, doorP);
+        this.renderBuildingProductionFx(b, pos, loop, animState, isSelected, doorP, seatNation);
         if (
           !animState.isProducing ||
           (animState.mechanismKind === 'residence' &&
@@ -932,7 +932,20 @@ export class IsoWorldRenderer {
         uSp.rotation = (pose.facingFlip ? -1 : 1) * dp * 1.15;
         uSp.position.y += dp * 3.5;
       }
-      uSp.zIndex = isoDepth(pose.renderX, pose.renderY, 19);
+      let unitZ = isoDepth(pose.renderX, pose.renderY, 19);
+      if (
+        !isDying &&
+        u.assignedBuilding !== null &&
+        (u.workPhase === 'exiting_door' ||
+          u.workPhase === 'entering_door' ||
+          u.workPhase === 'walking_to_door')
+      ) {
+        const ab = loop.economy.getBuilding(u.assignedBuilding);
+        if (ab && Math.hypot(pose.renderX - ab.x, pose.renderY - ab.y) <= 1.45) {
+          unitZ = Math.max(unitZ, isoDepth(ab.x, ab.y, 24));
+        }
+      }
+      uSp.zIndex = unitZ;
 
       // Subtle idle flourishes (stretch sigh puff & weapon/gear inspection glint)
       if (!isDying && pose.idleFx === 'sigh') {
@@ -1000,7 +1013,7 @@ export class IsoWorldRenderer {
           pos.x + (pose.facingFlip ? -5 : 5) + pose.wareOffsetX * UNIT_WORLD_SCALE,
           pos.y - 11 + pose.wareOffsetY * UNIT_WORLD_SCALE,
         );
-        wareSp.zIndex = isoDepth(pose.renderX, pose.renderY, pose.backFacing ? 18 : 20);
+        wareSp.zIndex = unitZ + (pose.backFacing ? -1 : 1);
       }
 
       // Player-colored HP bar above injured or selected fighting units
@@ -1159,9 +1172,10 @@ export class IsoWorldRenderer {
     animState: BuildingAnimState,
     isSelected: boolean,
     doorP: number,
+    seatNation: BuildingSpriteNation,
   ): void {
     const t = this.simElapsed;
-    const layout = getBuildingWorkLayout(b.kind);
+    const layout = getBuildingWorkLayout(b.kind, seatNation);
 
     // Universal Settlers IV warm lantern window glow when worker is inside (or warm evening cottages)
     const isNightish = loop.state.dayPhase > 0.56 || loop.state.dayPhase < 0.14;
@@ -1174,48 +1188,66 @@ export class IsoWorldRenderer {
       wSp.zIndex = isoDepth(b.x, b.y, 23);
     }
 
-    // Animated hinged oak door + warm doorway threshold spill when worker enters/exits
-    if (doorP > 0.02) {
-      const dx = pos.x + layout.doorPx.x;
-      const dy = pos.y + layout.doorPx.y;
+    // Animated doorway aligned to each faction building's painted entrance (`doorPx.y` = bottom threshold).
+    // Open-air wells & shelters (`style === 'open'`) omit the door graphic; caves/archways (`style === 'arch'`)
+    // render warm interior depth without pasting a wooden leaf over the stone opening.
+    if (doorP > 0.02 && layout.doorPx.style !== 'open') {
+      const { x: ox, y: oy, w, h, side, style } = layout.doorPx;
+      const dx = pos.x + ox;
+      const dy = pos.y + oy;
+      const halfW = w * 0.5;
+      const topY = dy - h;
+      const cornerR = Math.min(2.4, halfW * 0.55);
       const dGfx = this.doorPool.acquire();
       dGfx.zIndex = isoDepth(b.x, b.y, 22);
 
-      // Dark arched interior opening + subtle warm inner hearth spill
-      dGfx.roundRect(dx - 4.5, dy - 11.5, 9, 13.5, 2.2).fill({ color: 0x1b110b, alpha: 0.94 * doorP });
-      dGfx.ellipse(dx, dy - 4.5, 3.4, 5.0).fill({ color: 0xf8bd56, alpha: 0.36 * doorP });
-      dGfx.roundRect(dx - 5, dy - 12, 10, 14.5, 2.4).stroke({ color: 0x4b2f19, width: 1.15, alpha: 0.9 * doorP });
+      // Dark recessed opening + warm hearth/lantern interior spill sized strictly to the painted doorway
+      dGfx
+        .roundRect(dx - halfW, topY, w, h, cornerR)
+        .fill({ color: 0x1b110b, alpha: (style === 'arch' ? 0.58 : 0.92) * doorP });
+      dGfx
+        .ellipse(dx, dy - h * 0.42, halfW * 0.72, h * 0.36)
+        .fill({ color: 0xf8bd56, alpha: (style === 'arch' ? 0.28 : 0.36) * doorP });
 
-      // Hinged oak door leaf swinging outward around doorway hinge edge
-      const swingDir = layout.doorPx.side === 'right' ? -1 : 1;
-      const hingeX = layout.doorPx.side === 'right' ? dx + 4.5 : dx - 4.5;
-      const tipX = hingeX + swingDir * 9 * (1 - doorP * 0.44);
-      const swingY = doorP * 3.8;
-      dGfx
-        .poly([
-          hingeX, dy - 11,
-          tipX, dy - 11 + swingY,
-          tipX, dy + 2 + swingY,
-          hingeX, dy + 2,
-        ])
-        .fill({ color: 0x764925, alpha: 0.96 * doorP })
-        .stroke({ color: 0x3b2312, width: 1, alpha: 0.95 * doorP });
-      dGfx
-        .moveTo(hingeX, dy - 11)
-        .lineTo(tipX, dy - 11 + swingY)
-        .stroke({ color: 0xae7a47, width: 1.1, alpha: 0.9 * doorP });
-      dGfx
-        .moveTo(hingeX, dy - 7)
-        .lineTo(tipX, dy - 7 + swingY * 0.95)
-        .moveTo(hingeX, dy - 2.5)
-        .lineTo(tipX, dy - 2.5 + swingY * 0.95)
-        .stroke({ color: 0x362d26, width: 1.0, alpha: 0.88 * doorP });
+      if (style === 'door') {
+        dGfx
+          .roundRect(dx - halfW - 0.5, topY - 0.5, w + 1, h + 1, cornerR + 0.2)
+          .stroke({ color: 0x4b2f19, width: 1.0, alpha: 0.86 * doorP });
+
+        // Hinged oak door leaf swinging outward around the doorway's hinge edge
+        const swingDir = side === 'right' ? -1 : 1;
+        const hingeX = side === 'right' ? dx + halfW : dx - halfW;
+        const tipX = hingeX + swingDir * w * (1 - doorP * 0.48);
+        const swingY = doorP * 3.2;
+        const leafTop = topY + 0.5;
+        dGfx
+          .poly([
+            hingeX, leafTop,
+            tipX, leafTop + swingY,
+            tipX, dy + swingY,
+            hingeX, dy,
+          ])
+          .fill({ color: 0x764925, alpha: 0.96 * doorP })
+          .stroke({ color: 0x3b2312, width: 0.95, alpha: 0.94 * doorP });
+        dGfx
+          .moveTo(hingeX, leafTop)
+          .lineTo(tipX, leafTop + swingY)
+          .stroke({ color: 0xae7a47, width: 1.0, alpha: 0.88 * doorP });
+        const strap1Y = dy - h * 0.65;
+        const strap2Y = dy - h * 0.28;
+        dGfx
+          .moveTo(hingeX, strap1Y)
+          .lineTo(tipX, strap1Y + swingY * 0.95)
+          .moveTo(hingeX, strap2Y)
+          .lineTo(tipX, strap2Y + swingY * 0.95)
+          .stroke({ color: 0x362d26, width: 0.95, alpha: 0.86 * doorP });
+      }
 
       const dSp = this.worldPool.acquire(this.sprites.get('anim_door_glow'));
       dSp.anchor.set(0.5, 0.5);
-      dSp.position.set(dx, dy + 2);
-      dSp.scale.set(0.55);
-      dSp.alpha = 0.34 * doorP;
+      dSp.position.set(dx, dy - 1);
+      dSp.scale.set(style === 'arch' ? 0.52 : 0.48);
+      dSp.alpha = (style === 'arch' ? 0.26 : 0.30) * doorP;
       dSp.zIndex = isoDepth(b.x, b.y, 23);
     }
 
