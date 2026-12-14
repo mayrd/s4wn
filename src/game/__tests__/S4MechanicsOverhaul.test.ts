@@ -4,6 +4,7 @@ import { UnitManager } from '../UnitManager';
 import { WorkerAI } from '../WorkerAI';
 import { TerritoryManager } from '../TerritoryManager';
 import { evaluateBuildingStatus } from '../BuildCapabilities';
+import { GameLoop } from '../GameLoop';
 import { createRomanSkirmish, recruitPlayerUnit, PLAYER_ID, ENEMY_ID } from '../SkirmishSetup';
 import { DIFFICULTY_TUNING } from '../EnemyAI';
 import { BuildingType, ResourceType, RESOURCE_COUNT, productionInterval } from '../../economy/types';
@@ -289,5 +290,156 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
     expect(DIFFICULTY_TUNING.hard.maxGarrison).toBeGreaterThan(DIFFICULTY_TUNING.easy.maxGarrison);
     expect(DIFFICULTY_TUNING.hard.expandInterval).toBeLessThan(DIFFICULTY_TUNING.easy.expandInterval);
     expect(DIFFICULTY_TUNING.hard.towerDamage).toBeGreaterThan(DIFFICULTY_TUNING.easy.towerDamage);
+  });
+
+  test('auto-garrison dispatches idle soldiers across >8 tiles to occupy newly built GuardTower and claim territory', () => {
+    const map = makeFlatMap(48, 48);
+    for (let y = 0; y < 48; y++) {
+      for (let x = 0; x < 48; x++) {
+        map.get(x, y)!.territory = 0;
+      }
+    }
+    const loop = new GameLoop(map);
+    loop.state.isPaused = false;
+
+    const castle = loop.economy.buildings[loop.economy.buildings.length] = {
+      index: loop.economy.nextBuildingIndex++,
+      kind: BuildingType.Castle,
+      x: 10,
+      y: 24,
+      hp: 500,
+      maxHp: 500,
+      constructionProgress: 1.0,
+      isActive: true,
+      productionProgress: 0,
+      productionCounter: 0,
+      inputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      outputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      assignedSettlers: [],
+      maxSettlers: 0,
+      destructionTimer: null,
+      destructionProgress: null,
+      ownerId: PLAYER_ID,
+      garrisonUnitIds: [],
+    };
+    const castleDefender = loop.unitManager.spawnUnit(UnitKind.Swordsman, castle.x, castle.y);
+    castleDefender.ownerId = PLAYER_ID;
+    loop.economy.garrisonUnit(castle.index, castleDefender.id);
+    castleDefender.garrison(castle.index);
+
+    // Completed empty GuardTower placed 14 tiles east (near Castle's 15-tile territory edge)
+    const tower = {
+      index: loop.economy.nextBuildingIndex++,
+      kind: BuildingType.GuardTower,
+      x: 24,
+      y: 24,
+      hp: 300,
+      maxHp: 300,
+      constructionProgress: 1.0,
+      isActive: true,
+      productionProgress: 0,
+      productionCounter: 0,
+      inputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      outputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      assignedSettlers: [],
+      maxSettlers: 0,
+      destructionTimer: null,
+      destructionProgress: null,
+      ownerId: PLAYER_ID,
+      garrisonUnitIds: [] as number[],
+    };
+    loop.economy.buildings.push(tower);
+
+    // Free idle soldier standing outside the Castle (14 tiles away from the GuardTower)
+    const freeGuard = loop.unitManager.spawnUnit(UnitKind.Swordsman, 10, 26);
+    freeGuard.ownerId = PLAYER_ID;
+    freeGuard.stance = UnitStance.Defensive;
+
+    // Move ViewCuller far away to ensure marching guard is not frozen off-screen
+    loop.viewCuller.setCenter(0, 0);
+    loop.territoryManager.updateTerritory();
+
+    for (let t = 0; t < 200 && tower.garrisonUnitIds.length === 0; t++) {
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
+    }
+
+    expect(tower.garrisonUnitIds).toEqual([freeGuard.id]);
+    expect(freeGuard.isGarrisoned()).toBe(true);
+    expect(freeGuard.garrisonBuildingIndex).toBe(tower.index);
+    expect(freeGuard.garrisonTargetBuildingIndex).toBeNull();
+    // Tower expanded territory 10 tiles east (to x=34) and +1 visibility margin reveals x=35
+    expect(map.get(33, 24)?.territory).toBe(PLAYER_ID);
+    expect(map.get(35, 24)?.visibility).toBeGreaterThan(0);
+    expect(map.isExplored(35, 24)).toBe(true);
+  });
+
+  test('starting Castle defenders never friendly-fire each other or nearby friendly soldiers', () => {
+    const loop = createRomanSkirmish();
+    const p1Castle = loop.economy.buildings.find(
+      (b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle,
+    )!;
+    const p1FightersBefore = loop.unitManager
+      .getAliveUnits()
+      .filter((u) => u.ownerId === PLAYER_ID && u.canFight());
+    expect(p1FightersBefore.length).toBeGreaterThanOrEqual(4);
+
+    for (let t = 0; t < 40; t++) {
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
+    }
+
+    expect(p1Castle.garrisonUnitIds).toHaveLength(2);
+    for (const u of p1FightersBefore) {
+      expect(u.isAlive()).toBe(true);
+      expect(u.hp).toBe(u.getMaxHp());
+      expect(u.attackTargetId).toBeNull();
+    }
+  });
+
+  test('auto-garrison respects cooldown/pause overrides and explicit moveUnitsTo cancels garrison march', () => {
+    const map = makeFlatMap(40, 40);
+    const loop = new GameLoop(map);
+    loop.state.isPaused = false;
+
+    const tower = {
+      index: loop.economy.nextBuildingIndex++,
+      kind: BuildingType.GuardTower,
+      x: 24,
+      y: 20,
+      hp: 300,
+      maxHp: 300,
+      constructionProgress: 1.0,
+      isActive: true,
+      productionProgress: 0,
+      productionCounter: 0,
+      inputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      outputBuffer: new Array(RESOURCE_COUNT).fill(0),
+      assignedSettlers: [],
+      maxSettlers: 0,
+      destructionTimer: null,
+      destructionProgress: null,
+      ownerId: PLAYER_ID,
+      garrisonUnitIds: [] as number[],
+    };
+    loop.economy.buildings.push(tower);
+
+    const soldier = loop.unitManager.spawnUnit(UnitKind.Swordsman, 10, 20);
+    soldier.ownerId = PLAYER_ID;
+
+    // Paused building does not dispatch auto-garrison
+    loop.pauseAutoGarrisonForBuilding(tower.index, 20);
+    for (let t = 0; t < 6; t++) {
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
+    }
+    expect(soldier.garrisonTargetBuildingIndex).toBeNull();
+    expect(tower.garrisonUnitIds).toHaveLength(0);
+
+    // Clearing pause dispatches march, and explicit moveUnitsTo cancels it
+    loop.clearAutoGarrisonPause(tower.index);
+    loop.update(GameLoop.BASE_TICK_INTERVAL);
+    loop.update(GameLoop.BASE_TICK_INTERVAL);
+    expect(soldier.garrisonTargetBuildingIndex).toBe(tower.index);
+
+    loop.unitManager.moveUnitsTo([soldier.id], 5, 20, map);
+    expect(soldier.garrisonTargetBuildingIndex).toBeNull();
   });
 });

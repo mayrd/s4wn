@@ -16,7 +16,7 @@ import { SaveData, SaveExtras, SaveManager } from '../core/SaveManager';
 import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager } from './ConstructionManager';
 import { DifficultyLevel, EnemyAI } from './EnemyAI';
-import { BuildingType, buildingName, ResourceType, resourceName } from '../economy/types';
+import { BuildingType, buildingName, garrisonCapacity, ResourceType, resourceName } from '../economy/types';
 import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem } from './GeologistSystem';
@@ -80,6 +80,17 @@ export class GameLoop {
   private trackedEnemyBuildings = new Set<number>();
   private trackedPlayerUnits = new Set<number>();
   private trackedEnemyUnits = new Set<number>();
+  private autoGarrisonPausedUntil = new Map<number, number>();
+
+  /** Temporarily suppress auto-garrison for a building (e.g. after manually deploying soldiers). */
+  pauseAutoGarrisonForBuilding(buildingIndex: number, ticks = 75): void {
+    this.autoGarrisonPausedUntil.set(buildingIndex, this.state.ticks + ticks);
+  }
+
+  /** Re-enable immediate auto-garrison eligibility for a building. */
+  clearAutoGarrisonPause(buildingIndex: number): void {
+    this.autoGarrisonPausedUntil.delete(buildingIndex);
+  }
 
   /** Drain queued visual events (healing bursts, tower captures) for the renderer. */
   drainCombatVisualEvents(): CombatVisualEvent[] {
@@ -228,7 +239,7 @@ export class GameLoop {
       this.unitManager.tickCulled(this.map, this.viewCuller, roadSpeedAt);
     }
     if (typeof this.unitManager.tickGarrisons === 'function') {
-      this.unitManager.tickGarrisons(this.economy);
+      this.unitManager.tickGarrisons(this.economy, (a, b) => this.diplomacy.isHostile(a, b));
     }
 
     // Record organic Settlers IV footpath/road wear under moving settlers
@@ -524,6 +535,9 @@ export class GameLoop {
   public tickPlayerDefenseAndHealing(): void {
     if (!this.economy?.buildings || typeof this.unitManager.getAliveUnits !== 'function') return;
     const alive = this.unitManager.getAliveUnits();
+    for (const u of alive) {
+      if (u.garrisonCooldownTicks > 0) u.garrisonCooldownTicks--;
+    }
     const completeBuildings = this.economy.buildings.filter(
       (b) => b.hp > 0 && b.constructionProgress >= 1.0,
     );
@@ -581,9 +595,49 @@ export class GameLoop {
       }
     }
 
-    // 3. Auto-garrison empty towers & allow enemy soldiers to capture undefended towers
-    if (this.state.ticks % 10 === 0) {
+    // 3. Auto-garrison empty towers (with full-map march dispatch) & allow enemy capture
+    if (this.state.ticks % 2 === 0) {
       let territoryChanged = false;
+
+      // 3a. Advance / enter soldiers currently marching to garrison an empty tower or fortress
+      for (const u of alive) {
+        if (u.garrisonTargetBuildingIndex === null) continue;
+        const tb = this.economy.getBuilding(u.garrisonTargetBuildingIndex);
+        if (
+          u.isGarrisoned() ||
+          !tb ||
+          tb.hp <= 0 ||
+          tb.destructionTimer !== null ||
+          tb.ownerId !== u.ownerId ||
+          tb.constructionProgress < 1.0 ||
+          (tb.garrisonUnitIds?.length ?? 0) >= garrisonCapacity(tb.kind) ||
+          u.attackTargetId !== null ||
+          u.patrolRoute !== null ||
+          u.attackMoveTarget !== null
+        ) {
+          u.garrisonTargetBuildingIndex = null;
+          continue;
+        }
+
+        const dist = Math.hypot(u.x - tb.x, u.y - tb.y);
+        if (dist <= 2.9) {
+          if (this.economy.garrisonUnit(tb.index, u.id)) {
+            u.garrison(tb.index);
+            u.x = tb.x;
+            u.y = tb.y;
+            territoryChanged = true;
+          } else {
+            u.garrisonTargetBuildingIndex = null;
+          }
+        } else if (!u.path || u.path.isEmpty()) {
+          if (!this.unitManager.moveUnitTo(u.id, tb.x, tb.y, this.map)) {
+            u.garrisonTargetBuildingIndex = null;
+            u.garrisonCooldownTicks = 20;
+          }
+        }
+      }
+
+      // 3b. Capture undefended towers OR dispatch nearest free soldier to fill empty GuardTower / Fortress
       for (const b of completeBuildings) {
         if (b.kind !== BuildingType.GuardTower && b.kind !== BuildingType.Fortress) continue;
         const garrisonCount = b.garrisonUnitIds?.length ?? 0;
@@ -597,6 +651,7 @@ export class GameLoop {
           const capturer = alive.find(
             (u) =>
               u.ownerId !== b.ownerId &&
+              this.diplomacy.isHostile(b.ownerId, u.ownerId) &&
               u.canFight() &&
               !u.isGarrisoned() &&
               Math.hypot(u.x - b.x, u.y - b.y) <= 2.6,
@@ -606,6 +661,8 @@ export class GameLoop {
             b.ownerId = capturer.ownerId;
             this.economy.garrisonUnit(b.index, capturer.id);
             capturer.garrison(b.index);
+            capturer.x = b.x;
+            capturer.y = b.y;
             this.combatVisualEvents.push({ type: 'tower_capture', x: b.x, y: b.y, ownerId: capturer.ownerId });
             territoryChanged = true;
             this.alertInbox.push(
@@ -627,24 +684,47 @@ export class GameLoop {
           }
         }
 
-        // Auto-garrison an idle nearby friendly soldier (within 8 tiles) so new towers claim territory smoothly
-        const idleGuard = alive.find(
-          (u) =>
-            u.ownerId === b.ownerId &&
-            u.canFight() &&
-            !u.isGarrisoned() &&
-            u.isIdle() &&
-            u.attackTargetId === null &&
-            Math.hypot(u.x - b.x, u.y - b.y) <= 8,
+        if ((this.autoGarrisonPausedUntil.get(b.index) ?? 0) > this.state.ticks) continue;
+        const alreadyDispatched = alive.some(
+          (u) => u.ownerId === b.ownerId && u.garrisonTargetBuildingIndex === b.index,
         );
-        if (idleGuard) {
-          this.economy.garrisonUnit(b.index, idleGuard.id);
-          idleGuard.garrison(b.index);
-          territoryChanged = true;
+        if (alreadyDispatched) continue;
+
+        const candidates = alive
+          .filter(
+            (u) =>
+              u.ownerId === b.ownerId &&
+              u.canFight() &&
+              !u.isGarrisoned() &&
+              u.isIdle() &&
+              u.attackTargetId === null &&
+              u.patrolRoute === null &&
+              u.attackMoveTarget === null &&
+              u.garrisonTargetBuildingIndex === null &&
+              u.garrisonCooldownTicks <= 0,
+          )
+          .sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y));
+
+        for (const guard of candidates) {
+          const dist = Math.hypot(guard.x - b.x, guard.y - b.y);
+          if (dist <= 2.9) {
+            if (this.economy.garrisonUnit(b.index, guard.id)) {
+              guard.garrison(b.index);
+              guard.x = b.x;
+              guard.y = b.y;
+              territoryChanged = true;
+              break;
+            }
+          } else if (this.unitManager.moveUnitTo(guard.id, b.x, b.y, this.map)) {
+            guard.garrisonTargetBuildingIndex = b.index;
+            break;
+          }
         }
       }
+
       if (territoryChanged) {
         this.territoryManager.updateTerritory();
+        this.applyTerritoryBorderVisibility();
       }
     }
   }
@@ -956,6 +1036,7 @@ export class GameLoop {
       this.economy.decorationCombatBonus = this.decorations.getTotalCombatBonus(1);
     }
     this.matchStatsSeeded = false;
+    this.autoGarrisonPausedUntil.clear();
     this.tickAccumulator = 0;
     if (this.state.showFullMap) {
       this.map.setAllVisible();

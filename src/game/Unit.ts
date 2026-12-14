@@ -153,6 +153,10 @@ export class Unit {
   projectileTargetY: number | null = null;
   /** If garrisoned, the building index this unit is defending */
   garrisonBuildingIndex: number | null = null;
+  /** Building index this soldier is currently marching to occupy via auto-garrison. */
+  garrisonTargetBuildingIndex: number | null = null;
+  /** Remaining ticks before this soldier may be picked by auto-garrison again. */
+  garrisonCooldownTicks: number = 0;
   /** Active patrol route between two waypoints (cycles continuously until stopped/re-ordered). */
   patrolRoute: {
     fromX: number;
@@ -248,7 +252,12 @@ export class Unit {
   /** Enter a building as a garrison defender */
   garrison(buildingIndex: number): void {
     this.garrisonBuildingIndex = buildingIndex;
+    this.garrisonTargetBuildingIndex = null;
+    this.garrisonCooldownTicks = 0;
     this.path = null;
+    this.attackTargetId = null;
+    this.patrolRoute = null;
+    this.attackMoveTarget = null;
     this.state = UnitState.Idle;
   }
 

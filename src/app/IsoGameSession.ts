@@ -453,6 +453,8 @@ export class IsoGameSession {
         for (let i = 0; i < ids.length; i++) {
           const u = this.loop.unitManager.getUnit(ids[i]);
           if (!u || u.ownerId !== ownerId || !u.isAlive()) continue;
+          u.garrisonTargetBuildingIndex = null;
+          u.garrisonCooldownTicks = 30;
           const ox = (i % 3) - 1;
           const oy = Math.floor(i / 3) - 1;
           const destX = Math.max(1, Math.min(this.loop.map.width - 2, tx + ox));
@@ -474,6 +476,8 @@ export class IsoGameSession {
             u.path = null;
             u.attackTargetId = null;
             u.attackMoveTarget = null;
+            u.garrisonTargetBuildingIndex = null;
+            u.garrisonCooldownTicks = 30;
             u.state = UnitState.Idle;
           }
         }
@@ -534,6 +538,7 @@ export class IsoGameSession {
           soldier.garrison(b.index);
           soldier.x = b.x;
           soldier.y = b.y;
+          this.loop.clearAutoGarrisonPause(b.index);
           this.loop.territoryManager.updateTerritory();
           this.loop.refreshVisibility();
           if (ownerId === this.loop.localPlayerId) {
@@ -560,6 +565,10 @@ export class IsoGameSession {
             soldier.x = drop.x;
             soldier.y = drop.y;
             soldier.state = UnitState.Idle;
+            if (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) {
+              soldier.garrisonCooldownTicks = 60;
+              this.loop.pauseAutoGarrisonForBuilding(b.index, 75);
+            }
           }
           this.loop.territoryManager.updateTerritory();
           this.loop.refreshVisibility();
