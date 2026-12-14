@@ -587,20 +587,23 @@ button:disabled {
 }
 
 .m-subtabs {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
   margin-bottom: 8px;
-  overflow-x: auto;
 }
 
 .m-pill-tab {
-  padding: 6px 11px;
+  padding: 6px 8px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 .m-pill-tab.active {

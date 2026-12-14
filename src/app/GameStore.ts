@@ -14,9 +14,10 @@ import { Terrain } from '../game/types';
 import { CouchNation, CouchSeatConfig, SeatPlayerId } from '../game/CouchMatchSetup';
 import { MatchStatsData } from '../game/MatchStats';
 import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
+import type { BuildSubTab } from '../economy/buildCategories';
 
+export type { BuildSubTab };
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
-export type BuildSubTab = 'raw' | 'food' | 'settlement' | 'decor';
 export type MapSizeOption = 56 | 72 | 88;
 
 export interface SelectedBuildingSnapshot {

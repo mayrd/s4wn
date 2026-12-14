@@ -45,9 +45,21 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('dock-army')).toBeVisible();
     await expect(page.getByTestId('dock-map')).toBeVisible();
 
-    // 5. Open Build Drawer, verify manual road paving button is gone, choose Woodcutter -> placement confirm bar appears
+    // 5. Open Build Drawer, verify separated Food/Smiths and Town/Military categories & no road button, choose Woodcutter
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-drawer')).toBeVisible();
+    await page.getByTestId('build-subtab-food').click();
+    await expect(page.getByTestId('build-btn-7')).toBeVisible(); // BuildingType.Bakery
+    await expect(page.getByTestId('build-btn-4')).toHaveCount(0); // Toolsmith moved to Smiths
+    await page.getByTestId('build-subtab-smiths').click();
+    await expect(page.getByTestId('build-btn-4')).toBeVisible(); // Toolsmith
+    await expect(page.getByTestId('build-btn-5')).toBeVisible(); // Weaponsmith
+    await page.getByTestId('build-subtab-settlement').click();
+    await expect(page.getByTestId('build-btn-82')).toBeVisible(); // SmallResidence
+    await expect(page.getByTestId('build-btn-18')).toHaveCount(0); // GuardTower moved to Military
+    await page.getByTestId('build-subtab-military').click();
+    await expect(page.getByTestId('build-btn-18')).toBeVisible(); // GuardTower
+    await expect(page.getByTestId('build-btn-16')).toBeVisible(); // Barracks
     await page.getByTestId('build-subtab-decor').click();
     await expect(page.getByTestId('build-btn-road')).toHaveCount(0);
     await page.getByTestId('build-subtab-raw').click();
@@ -331,6 +343,11 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
 
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-subtab-raw')).toContainText('Rohstoffe');
+    await expect(page.getByTestId('build-subtab-food')).toContainText('Nahrung');
+    await expect(page.getByTestId('build-subtab-smiths')).toContainText('Schmiede');
+    await expect(page.getByTestId('build-subtab-settlement')).toContainText('Stadt');
+    await expect(page.getByTestId('build-subtab-military')).toContainText('Militär');
+    await expect(page.getByTestId('build-subtab-decor')).toContainText('Deko');
     await expect(page.getByTestId('build-btn-12')).toContainText('Holzfällerhütte');
 
     // Emit a structured settlement alert and verify German alert pill & MapDrawer translation
