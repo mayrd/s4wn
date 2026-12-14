@@ -276,8 +276,9 @@ function paintCircle(
 }
 
 /**
- * Recruit a unit for Player 1 from a completed Castle or Barracks.
- * Swordsman requires 1 Sword; Bowman requires 1 Bow; Worker is free.
+ * Recruit a unit for Player 1.
+ * Military units (Swordsman, Bowman, SquadLeader) strictly require a completed Barracks;
+ * specialists (Geologist, Thief, Gardener) can spawn at Castle or Barracks.
  */
 export function recruitPlayerUnit(
   loop: GameLoop,
@@ -285,13 +286,14 @@ export function recruitPlayerUnit(
 ): { ok: boolean; reason?: string; unitId?: number } {
   const eco = loop.economy;
   const completeOwned = eco.getCompleteBuildings().filter(b => b.ownerId === PLAYER_ID);
-  // Prefer completed Barracks for military recruitment; fall back to Castle
+  const isSoldier =
+    kind === UnitKind.Swordsman || kind === UnitKind.Bowman || kind === UnitKind.SquadLeader;
   const barracks = completeOwned.find(b => b.kind === BuildingType.Barracks);
   const castle = completeOwned.find(b => b.kind === BuildingType.Castle);
-  const spawnBuilding =
-    (kind === UnitKind.Swordsman || kind === UnitKind.Bowman || kind === UnitKind.SquadLeader)
-      ? (barracks ?? castle)
-      : (castle ?? barracks);
+  if (isSoldier && !barracks) {
+    return { ok: false, reason: 'Requires a completed Barracks to recruit soldiers' };
+  }
+  const spawnBuilding = isSoldier ? barracks : (castle ?? barracks);
   if (!spawnBuilding) {
     return { ok: false, reason: 'No completed Castle or Barracks available' };
   }

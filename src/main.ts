@@ -185,6 +185,7 @@ store.commands = {
 
   setZoom: (z) => session?.setZoom(z),
   focusCastle: () => session?.focusCastle(),
+  focusBarracks: () => session?.focusBarracks(),
   focusTile: (x, y) => session?.focusTile(x, y),
   togglePause: () => {
     if (!session) return;

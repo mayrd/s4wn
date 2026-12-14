@@ -293,6 +293,98 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
 
     await page.getByTestId('dock-army').click();
     await expect(page.getByTestId('army-drawer')).toBeVisible();
+    await expect(page.getByTestId('army-need-barracks')).toBeVisible();
+    await expect(page.getByTestId('army-drawer')).not.toContainText('Train Sword');
+    await expect(page.getByTestId('army-drawer')).not.toContainText('Train Archer');
+
+    // Verify direct menu/non-Barracks recruitment is rejected, then place a Barracks & recruit from it
+    const swordsBeforeBarracks = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          recruitUnit: (role: 'swordsman' | 'archer' | 'geologist', buildingIndex?: number) => void;
+          syncStore: () => void;
+          loop: {
+            map: { get: (x: number, y: number) => { territory: number } | undefined };
+            economy: {
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isActive: boolean;
+              }>;
+              addResource: (res: number, amt: number, ownerId?: number) => void;
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => {
+                index: number;
+                constructionProgress: number;
+                isActive: boolean;
+              } | null;
+            };
+            unitManager: {
+              getAliveUnits: () => Array<{ ownerId: number; kind: number }>;
+            };
+          };
+        };
+      }).s4wnSession!;
+      const econ = s.loop.economy;
+      econ.addResource(13, 2, 1); // ResourceType.Weapons = 13
+      const countSwords = () =>
+        s.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === 1 && u.kind === 1).length;
+      const before = countSwords();
+      // Recruiting without a Barracks must fail silently without creating a soldier
+      s.recruitUnit('swordsman', -1);
+      const afterMenuAttempt = countSwords();
+      if (afterMenuAttempt !== before) {
+        throw new Error(`Expected no soldier without Barracks, got ${before} -> ${afterMenuAttempt}`);
+      }
+      // Build a completed Barracks so ArmyDrawer lets player jump to it & recruit inside Barracks
+      econ.addResource(11, 20, 1);
+      econ.addResource(4, 20, 1);
+      const castle = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+      const cx = castle ? castle.x : 18;
+      const cy = castle ? castle.y : 18;
+      let bar: { index: number; constructionProgress: number; isActive: boolean } | null = null;
+      outer: for (let r = 3; r <= 16; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const tx = Math.round(cx + dx);
+            const ty = Math.round(cy + dy);
+            if (s.loop.map.get(tx, ty)?.territory !== 1) continue;
+            const placed = econ.tryPlaceBuilding(16, tx, ty, s.loop.map, 1);
+            if (placed) {
+              bar = placed;
+              break outer;
+            }
+          }
+        }
+      }
+      if (!bar) throw new Error('Failed to place Barracks for E2E recruitment check');
+      bar.constructionProgress = 1.0;
+      bar.isActive = true;
+      s.syncStore();
+      return before;
+    });
+    await expect(page.getByTestId('btn-focus-barracks')).toBeVisible();
+    await page.getByTestId('btn-focus-barracks').click();
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('btn-train-swordsman')).toBeVisible();
+    await expect(page.getByTestId('btn-train-archer')).toBeVisible();
+    await page.getByTestId('btn-train-swordsman').click();
+    const swordsAfterBarracks = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          clearSelection: () => void;
+          loop: { unitManager: { getAliveUnits: () => Array<{ ownerId: number; kind: number }> } };
+        };
+      }).s4wnSession!;
+      const count = s.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === 1 && u.kind === 1).length;
+      s.clearSelection();
+      return count;
+    });
+    expect(swordsAfterBarracks).toBe(swordsBeforeBarracks + 1);
 
     await page.getByTestId('dock-map').click();
     await expect(page.getByTestId('map-drawer')).toBeVisible();

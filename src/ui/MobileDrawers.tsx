@@ -106,7 +106,7 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
 }
 
 export function ArmyDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
   const { army } = state;
   return (
     <section class="m-drawer" data-testid="army-drawer">
@@ -140,21 +140,22 @@ export function ArmyDrawer({ state, store }: { state: GameStoreState; store: Gam
         >
           🏹 {t('m.drawer.selectArchers')} ({army.archers})
         </button>
-        <button
-          type="button"
-          class="m-action-btn"
-          onClick={() => store.commands.recruitQuickUnit('swordsman')}
-        >
-          + {t('m.drawer.trainSwordsman')} (1 ⚔️)
-        </button>
-        <button
-          type="button"
-          class="m-action-btn"
-          onClick={() => store.commands.recruitQuickUnit('archer')}
-        >
-          + {t('m.drawer.trainArcher')} (1 ⚔️)
-        </button>
+        {army.barracksCount > 0 && (
+          <button
+            type="button"
+            class="m-action-btn"
+            data-testid="btn-focus-barracks"
+            onClick={() => store.commands.focusBarracks()}
+          >
+            🛡️ {tBuildingName(BuildingType.Barracks, locale)} ({army.barracksCount})
+          </button>
+        )}
       </div>
+      {army.barracksCount === 0 && (
+        <div class="m-muted" data-testid="army-need-barracks" style={{ marginTop: '6px' }}>
+          🛡️ {t('m.drawer.needBarracks')}
+        </div>
+      )}
     </section>
   );
 }

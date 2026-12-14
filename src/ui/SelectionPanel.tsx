@@ -161,6 +161,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
               <button
                 type="button"
                 class="m-action-btn primary"
+                data-testid="btn-train-swordsman"
                 onClick={() => store.commands.recruitFromSelected('swordsman')}
               >
                 ⚔️ {t('m.sel.trainSword')}
@@ -170,6 +171,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
               <button
                 type="button"
                 class="m-action-btn primary"
+                data-testid="btn-train-archer"
                 onClick={() => store.commands.recruitFromSelected('archer')}
               >
                 🏹 {t('m.sel.trainBow')}
