@@ -22,6 +22,7 @@ export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
   ownerId: number;
+  isHostile: boolean;
   x: number;
   y: number;
   hp: number;
@@ -133,6 +134,7 @@ export interface GameCommands {
   garrisonSelectedTower: () => void;
   ungarrisonSelectedTower: () => void;
   demolishSelectedBuilding: () => void;
+  attackSelectedBuilding: () => void;
   clearSelection: () => void;
 
   // Settlers & Army actions

@@ -78,8 +78,9 @@ export class TerritoryManager {
     const influencePoints: InfluenceSource[] = [...this.claimedAnchors];
     const currentNationId = this.currentNationId;
 
-    // 1. Collect influence from Castles and garrisoned Guard Towers / Fortresses
+    // 1. Collect influence from live Castles and garrisoned Guard Towers / Fortresses
     for (const b of this.economy.getCompleteBuildings()) {
+      if (b.hp <= 0 || b.destructionTimer !== null) continue;
       let radius = 0;
       const garrisonCount = b.garrisonUnitIds?.length ?? 0;
       if (b.kind === BuildingType.Castle) {

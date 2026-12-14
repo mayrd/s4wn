@@ -24,8 +24,9 @@ import { AlertInbox } from './AlertInbox';
 import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
 import { DiplomacyManager } from './Diplomacy';
-import { Terrain, UnitKind, UnitState } from './types';
+import { Terrain, UnitKind, UnitStance, UnitState } from './types';
 import { getBuildingFootprintRadius } from './BuildCapabilities';
+import { findBuildingPerimeterTiles, getBuildingSiegeRange, SiegeHitEvent, tickBuildingSiege } from './BuildingSiege';
 
 export interface GameState {
   gameTime: number;
@@ -75,6 +76,7 @@ export class GameLoop {
   private prevBuildingHp = new Map<number, number>();
   private completedBuildingIds = new Set<number>();
   private combatVisualEvents: CombatVisualEvent[] = [];
+  private siegeHitEvents: SiegeHitEvent[] = [];
   private matchStatsSeeded = false;
   private trackedPlayerBuildings = new Set<number>();
   private trackedEnemyBuildings = new Set<number>();
@@ -97,6 +99,14 @@ export class GameLoop {
     if (this.combatVisualEvents.length === 0) return [];
     const out = this.combatVisualEvents;
     this.combatVisualEvents = [];
+    return out;
+  }
+
+  /** Drain queued building siege hits (sparks, arrows, collapses) for FX & spatial foley. */
+  drainSiegeHitEvents(): SiegeHitEvent[] {
+    if (this.siegeHitEvents.length === 0) return [];
+    const out = this.siegeHitEvents;
+    this.siegeHitEvents = [];
     return out;
   }
 
@@ -270,8 +280,9 @@ export class GameLoop {
     this.workerAI.tick();
     this.workerAI.logisticsTick();
 
-    // Combat AI & All AI Outposts (1..3 AI bots)
+    // Combat AI & Live Building Siege
     this.combatAI.tick();
+    this.tickBuildingCombat();
     const ais = this.aiControllers.length > 0 ? this.aiControllers : [this.enemyAI];
     for (const ai of ais) {
       ai.tick();
@@ -551,6 +562,136 @@ export class GameLoop {
   }
 
   /**
+   * Handle unit marches toward hostile buildings, periodic siege damage,
+   * garrison sally-outs on Guard Towers/Fortresses, and cleanup on destruction.
+   */
+  private tickBuildingCombat(): void {
+    if (!this.economy?.buildings || typeof this.unitManager.getAliveUnits !== 'function') return;
+    const alive = this.unitManager.getAliveUnits();
+
+    // 1. Keep building-attack marches aimed at walkable perimeter slots & clear dead targets
+    for (const u of alive) {
+      if (!u.canFight() || u.isGarrisoned() || u.attackBuildingIndex === null) continue;
+      const tb = this.economy.getBuilding(u.attackBuildingIndex);
+      if (
+        !tb ||
+        tb.hp <= 0 ||
+        tb.destructionTimer !== null ||
+        !this.diplomacy.isHostile(u.ownerId, tb.ownerId)
+      ) {
+        u.attackBuildingIndex = null;
+        u.attackMoveTarget = null;
+        u.projectileTargetX = null;
+        u.projectileTargetY = null;
+        if (u.attackTargetId === null && u.state === UnitState.Fighting) {
+          u.state = UnitState.Idle;
+        }
+        continue;
+      }
+
+      if (
+        u.attackTargetId === null &&
+        (!u.path || u.path.isEmpty()) &&
+        Math.hypot(u.x - tb.x, u.y - tb.y) > getBuildingSiegeRange(u)
+      ) {
+        const slot = findBuildingPerimeterTiles(this.map, tb.x, tb.y, 1, u.x, u.y)[0];
+        this.unitManager.moveUnitTo(u.id, slot.x, slot.y, this.map);
+      }
+    }
+
+    // 2. Apply siege hits every 4 ticks
+    if (this.state.ticks % 4 !== 0) return;
+
+    const hits = tickBuildingSiege(this.economy, this.unitManager, (a, b) => this.diplomacy.isHostile(a, b));
+    const hitAttackers = new Set<number>();
+    let territoryChanged = false;
+
+    for (const hit of hits) {
+      hitAttackers.add(hit.attackerId);
+      if (this.siegeHitEvents.length >= 64) {
+        this.siegeHitEvents.shift();
+      }
+      this.siegeHitEvents.push(hit);
+
+      const b = this.economy.getBuilding(hit.buildingIndex);
+      if (!b) continue;
+
+      if (hit.destroyed) {
+        const drop = findBuildingPerimeterTiles(this.map, b.x, b.y, 1, hit.fromX, hit.fromY)[0];
+        const trappedIds = new Set<number>(b.garrisonUnitIds ?? []);
+        for (const u of alive) {
+          if (u.isGarrisoned() && u.garrisonBuildingIndex === b.index) {
+            trappedIds.add(u.id);
+          }
+        }
+        for (const gid of trappedIds) {
+          this.economy.ungarrisonUnit(b.index, gid);
+          const gu = this.unitManager.getUnit(gid);
+          this.unitManager.ungarrisonUnit(gid);
+          if (gu && gu.isAlive()) {
+            gu.x = drop.x;
+            gu.y = drop.y;
+            gu.state = UnitState.Idle;
+          }
+        }
+        territoryChanged = true;
+      } else if (
+        (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) &&
+        (b.garrisonUnitIds?.length ?? 0) > 0 &&
+        b.hp <= b.maxHp * 0.7
+      ) {
+        const friendlyOutside = alive.some(
+          (u) =>
+            u.ownerId === b.ownerId &&
+            u.canFight() &&
+            !u.isGarrisoned() &&
+            Math.hypot(u.x - b.x, u.y - b.y) <= 4.5,
+        );
+        if (!friendlyOutside) {
+          const garrisonList = b.garrisonUnitIds!;
+          const defenderId = garrisonList[garrisonList.length - 1];
+          this.economy.ungarrisonUnit(b.index, defenderId);
+          this.unitManager.ungarrisonUnit(defenderId);
+          const defender = this.unitManager.getUnit(defenderId);
+          if (defender && defender.isAlive()) {
+            const drop = findBuildingPerimeterTiles(this.map, b.x, b.y, 1, hit.fromX, hit.fromY)[0];
+            defender.x = drop.x;
+            defender.y = drop.y;
+            defender.stance = UnitStance.Aggressive;
+            defender.garrisonCooldownTicks = 80;
+            this.pauseAutoGarrisonForBuilding(b.index, 80);
+            this.unitManager.attackUnit(defender.id, hit.attackerId);
+          }
+        }
+      }
+    }
+
+    // Clear lingering siege Fighting animations when no hostile building remains in range
+    for (const u of alive) {
+      if (u.isGarrisoned() || u.attackTargetId !== null || u.state !== UnitState.Fighting) continue;
+      if (hitAttackers.has(u.id)) continue;
+      const reach = getBuildingSiegeRange(u);
+      const stillNearHostile = this.economy.buildings.some(
+        (b) =>
+          b.hp > 0 &&
+          b.destructionTimer === null &&
+          this.diplomacy.isHostile(u.ownerId, b.ownerId) &&
+          Math.hypot(u.x - b.x, u.y - b.y) <= reach,
+      );
+      if (!stillNearHostile) {
+        u.state = UnitState.Idle;
+        u.projectileTargetX = null;
+        u.projectileTargetY = null;
+      }
+    }
+
+    if (territoryChanged) {
+      this.territoryManager.updateTerritory();
+      this.refreshVisibility();
+    }
+  }
+
+  /**
    * Settlers IV military & defense rules:
    * 1. Completed Healer huts heal nearby wounded friendly soldiers (+12 HP every 20 ticks).
    * 2. Player Castle and garrisoned Guard Towers / Fortresses fire defensive arrows at enemies in range.
@@ -678,13 +819,15 @@ export class GameLoop {
               this.diplomacy.isHostile(b.ownerId, u.ownerId) &&
               u.canFight() &&
               !u.isGarrisoned() &&
-              Math.hypot(u.x - b.x, u.y - b.y) <= 2.6,
+              Math.hypot(u.x - b.x, u.y - b.y) <= 3.1,
           );
           if (capturer) {
             const prevOwner = b.ownerId;
             b.ownerId = capturer.ownerId;
             this.economy.garrisonUnit(b.index, capturer.id);
             capturer.garrison(b.index);
+            capturer.attackBuildingIndex = null;
+            capturer.attackMoveTarget = null;
             capturer.x = b.x;
             capturer.y = b.y;
             this.combatVisualEvents.push({ type: 'tower_capture', x: b.x, y: b.y, ownerId: capturer.ownerId });

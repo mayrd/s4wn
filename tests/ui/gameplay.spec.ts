@@ -73,6 +73,92 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.waitForTimeout(600);
     await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
 
+    // 5c. Select hostile enemy GuardTower -> Attack button appears, dispatches soldiers & deals real siege damage
+    const targetTowerHpBefore = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          loop: {
+            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number; x: number; y: number }> };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const enemyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1 && b.hp > 0);
+      if (!enemyTower) throw new Error('Missing enemy GuardTower');
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = enemyTower.index;
+      s.syncStore();
+      return enemyTower.hp;
+    });
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('btn-attack-building')).toBeVisible();
+    await page.getByTestId('btn-attack-building').click();
+
+    const siegeResult = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            state: { ticks: number };
+            update: (dt: number) => void;
+            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number; x: number; y: number }> };
+            unitManager: {
+              getAliveUnits: () => Array<{
+                id: number;
+                ownerId: number;
+                x: number;
+                y: number;
+                stance: number;
+                path: unknown;
+                attackBuildingIndex: number | null;
+                garrisonBuildingIndex: number | null;
+              }>;
+            };
+          };
+          clearSelection: () => void;
+        };
+      }).s4wnSession!;
+      const tower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1) ??
+        s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId === 1)!;
+      const aliveUnits = s.loop.unitManager.getAliveUnits();
+      const assigned = aliveUnits.filter(
+        (u) => u.ownerId === 1 && u.attackBuildingIndex === tower.index,
+      );
+      const aggressiveCount = assigned.filter((u) => u.stance === 0).length;
+
+      // Clear outdoor enemy guards within 9 tiles so the positioned attacker directly sieges the tower
+      for (const u of aliveUnits) {
+        if (
+          u.ownerId !== 1 &&
+          u.garrisonBuildingIndex === null &&
+          Math.hypot(u.x - tower.x, u.y - tower.y) <= 9
+        ) {
+          u.x = 1;
+          u.y = 1;
+          u.path = null;
+        }
+      }
+      if (assigned.length > 0) {
+        assigned[0].x = tower.x - 2;
+        assigned[0].y = tower.y;
+      }
+      for (let t = 0; t < 12; t++) {
+        s.loop.update(0.4);
+      }
+      s.clearSelection();
+      return {
+        assignedCount: assigned.length,
+        aggressiveCount,
+        hpAfter: tower.hp,
+        ownerAfter: tower.ownerId,
+      };
+    });
+    expect(siegeResult.assignedCount).toBeGreaterThan(0);
+    expect(siegeResult.aggressiveCount).toBe(siegeResult.assignedCount);
+    expect(siegeResult.hpAfter < targetTowerHpBefore || siegeResult.ownerAfter === 1).toBe(true);
+
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();

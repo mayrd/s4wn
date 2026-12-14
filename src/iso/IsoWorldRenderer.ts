@@ -604,7 +604,9 @@ export class IsoWorldRenderer {
 
       const isSelected = overlay.selectedBuildingIndex === b.index;
       if (isSelected) {
-        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, 0xffe066, 0.25, 0xffe066, 2.5);
+        const isHostileSel = b.ownerId !== localPlayerId && loop.diplomacy.isHostile(localPlayerId, b.ownerId);
+        const selCol = isHostileSel ? 0xff5a5a : 0xffe066;
+        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, selCol, 0.25, selCol, 2.5);
         const workR = getBuildingInfluenceRadius(b.kind);
         if (workR > 0) {
           const wx = b.workCenterX ?? b.x;
@@ -832,6 +834,12 @@ export class IsoWorldRenderer {
         if (enemy) {
           aimX = enemy.x;
           aimY = enemy.y;
+        }
+      } else if (u.attackBuildingIndex !== null) {
+        const tb = loop.economy.getBuilding(u.attackBuildingIndex);
+        if (tb && tb.hp > 0) {
+          aimX = tb.x;
+          aimY = tb.y;
         }
       } else if (aimX === null && u.assignedBuilding !== null && u.state === UnitState.Working) {
         const ab = loop.economy.getBuilding(u.assignedBuilding);

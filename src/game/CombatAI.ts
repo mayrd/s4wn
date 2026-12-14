@@ -44,7 +44,10 @@ export class CombatAI {
 
       switch (unit.stance) {
         case UnitStance.Aggressive:
-          this.tryEngageNearby(unit);
+          this.tryEngageNearby(unit, 8);
+          break;
+        case UnitStance.Defensive:
+          this.tryEngageNearby(unit, 5.5);
           break;
         case UnitStance.StandGround:
           this.tryAttackInRange(unit);
@@ -56,8 +59,7 @@ export class CombatAI {
     }
   }
 
-  private tryEngageNearby(unit: import('./Unit').Unit): void {
-    const searchRadius = 8;
+  private tryEngageNearby(unit: import('./Unit').Unit, searchRadius = 8): void {
     let bestTarget: import('./Unit').Unit | null = null;
     let bestScore = -1;
 

@@ -163,6 +163,7 @@ export class Unit {
   experience: number = 0;
   attackCooldown: number = 0;
   attackTargetId: number | null = null;
+  attackBuildingIndex: number | null = null;
   dyingTimer: number | null = null;
   /** Current projectile/target tile for Bowman arrow arcs */
   projectileTargetX: number | null = null;
@@ -284,6 +285,7 @@ export class Unit {
     this.garrisonCooldownTicks = 0;
     this.path = null;
     this.attackTargetId = null;
+    this.attackBuildingIndex = null;
     this.patrolRoute = null;
     this.attackMoveTarget = null;
     this.state = UnitState.Idle;

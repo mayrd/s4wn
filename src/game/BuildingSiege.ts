@@ -102,20 +102,49 @@ export function tickBuildingSiege(
     let bestBuilding: (typeof economy.buildings)[number] | null = null;
     let bestDist = Infinity;
 
-    for (const b of economy.buildings) {
-      if (b.hp <= 0 || b.destructionTimer !== null) continue;
-      if (!isHostile(f.ownerId, b.ownerId)) continue;
-      const dist = Math.hypot(f.x - b.x, f.y - b.y);
-      if (dist <= reach && dist < bestDist) {
-        bestDist = dist;
-        bestBuilding = b;
+    if (f.attackBuildingIndex !== null) {
+      const targetB = economy.getBuilding(f.attackBuildingIndex);
+      if (
+        targetB &&
+        targetB.hp > 0 &&
+        targetB.destructionTimer === null &&
+        isHostile(f.ownerId, targetB.ownerId)
+      ) {
+        if (Math.hypot(f.x - targetB.x, f.y - targetB.y) <= reach) {
+          bestBuilding = targetB;
+        }
+      } else {
+        f.attackBuildingIndex = null;
+      }
+    }
+
+    if (!bestBuilding) {
+      for (const b of economy.buildings) {
+        if (b.hp <= 0 || b.destructionTimer !== null) continue;
+        if (!isHostile(f.ownerId, b.ownerId)) continue;
+        const dist = Math.hypot(f.x - b.x, f.y - b.y);
+        if (dist <= reach && dist < bestDist) {
+          bestDist = dist;
+          bestBuilding = b;
+        }
       }
     }
 
     if (!bestBuilding) continue;
 
     f.state = UnitState.Fighting;
-    const dmg = Math.max(4, Math.round(getSiegeBuildingDamage(f, fighters) * 0.2));
+    if (f.attackBuildingIndex === bestBuilding.index) {
+      f.path = null;
+    }
+    if (
+      f.kind === UnitKind.Bowman ||
+      f.kind === UnitKind.WarMachine ||
+      f.kind === UnitKind.Shaman
+    ) {
+      f.projectileTargetX = bestBuilding.x;
+      f.projectileTargetY = bestBuilding.y;
+    }
+    const dmg = Math.max(6, Math.round(getSiegeBuildingDamage(f, fighters) * 0.3));
     const destroyed = economy.damageBuilding(bestBuilding.index, dmg);
     events.push({
       attackerId: f.id,

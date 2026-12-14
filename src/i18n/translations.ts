@@ -597,6 +597,7 @@ export const EN_TRANSLATIONS = {
   'm.toast.mpRoomNotFound': 'Room "{code}" not found.',
   'm.toast.mpRoomInProgress': 'Room "{code}" is already in progress.',
   'm.toast.mpRoomFull': 'Room "{code}" is full (4/4 players).',
+  'm.toast.attackingTarget': '{count} soldier(s) attacking {building}',
 } as const;
 
 export type TranslationKey = keyof typeof EN_TRANSLATIONS;
@@ -1187,6 +1188,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.toast.mpRoomNotFound': 'Raum „{code}“ nicht gefunden.',
   'm.toast.mpRoomInProgress': 'Raum „{code}“ läuft bereits.',
   'm.toast.mpRoomFull': 'Raum „{code}“ ist voll (4/4 Spieler).',
+  'm.toast.attackingTarget': '{count} Soldat(en) greifen {building} an',
 };
 
 const FR_TRANSLATIONS: Record<TranslationKey, string> = {
@@ -1775,6 +1777,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.toast.mpRoomNotFound': 'Salon « {code} » introuvable.',
   'm.toast.mpRoomInProgress': 'Le salon « {code} » est déjà en cours.',
   'm.toast.mpRoomFull': 'Le salon « {code} » est complet (4/4 joueurs).',
+  'm.toast.attackingTarget': '{count} soldat(s) attaquent : {building}',
 };
 
 const ES_TRANSLATIONS: Record<TranslationKey, string> = {
@@ -2363,6 +2366,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.toast.mpRoomNotFound': 'Sala «{code}» no encontrada.',
   'm.toast.mpRoomInProgress': 'La sala «{code}» ya está en curso.',
   'm.toast.mpRoomFull': 'La sala «{code}» está llena (4/4 jugadores).',
+  'm.toast.attackingTarget': '{count} soldado(s) atacan {building}',
 };
 
 export const TRANSLATIONS: Record<Locale, Record<TranslationKey, string>> = {

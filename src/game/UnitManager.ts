@@ -9,6 +9,7 @@ import { Unit } from './Unit';
 import { UnitKind, UnitState, UnitStance } from './types';
 import { Map as GameMap } from './Map';
 import { Pathfinder, Path } from './Pathfinder';
+import { findBuildingPerimeterTiles, getBuildingSiegeRange } from './BuildingSiege';
 
 export class UnitManager {
   units: Unit[] = [];
@@ -109,7 +110,10 @@ export class UnitManager {
     let moved = 0;
     for (const id of unitIds) {
       const u = this.getUnit(id);
-      if (u) u.garrisonTargetBuildingIndex = null;
+      if (u) {
+        u.garrisonTargetBuildingIndex = null;
+        u.attackBuildingIndex = null;
+      }
       if (this.moveUnitTo(id, x, y, map)) moved++;
     }
     return moved;
@@ -145,6 +149,7 @@ export class UnitManager {
       };
       unit.attackMoveTarget = null;
       unit.attackTargetId = null;
+      unit.attackBuildingIndex = null;
       unit.garrisonTargetBuildingIndex = null;
       if (unit.stance === UnitStance.Passive) {
         unit.stance = UnitStance.Aggressive;
@@ -165,11 +170,58 @@ export class UnitManager {
       unit.attackMoveTarget = { x: toX, y: toY };
       unit.patrolRoute = null;
       unit.attackTargetId = null;
+      unit.attackBuildingIndex = null;
       unit.garrisonTargetBuildingIndex = null;
       if (unit.stance === UnitStance.Passive) {
         unit.stance = UnitStance.Aggressive;
       }
       if (this.moveUnitTo(unit.id, toX, toY, map)) {
+        ordered++;
+      }
+    }
+    return ordered;
+  }
+
+  /** Order fighting units to march around and besiege a specific hostile building. */
+  attackBuildingUnits(
+    unitIds: number[],
+    buildingIndex: number,
+    bx: number,
+    by: number,
+    map: GameMap,
+  ): number {
+    const fighters = unitIds
+      .map((id) => this.getUnit(id))
+      .filter((u): u is Unit => Boolean(u && u.isAlive() && u.canFight() && !u.isGarrisoned()));
+    if (fighters.length === 0) return 0;
+
+    let sumX = 0;
+    let sumY = 0;
+    for (const u of fighters) {
+      sumX += u.x;
+      sumY += u.y;
+    }
+    const avgX = sumX / fighters.length;
+    const avgY = sumY / fighters.length;
+    const slots = findBuildingPerimeterTiles(map, bx, by, fighters.length, avgX, avgY);
+
+    let ordered = 0;
+    for (let i = 0; i < fighters.length; i++) {
+      const unit = fighters[i];
+      const slot = slots[i];
+      unit.attackBuildingIndex = buildingIndex;
+      unit.attackMoveTarget = { x: slot.x, y: slot.y };
+      unit.patrolRoute = null;
+      unit.attackTargetId = null;
+      unit.garrisonTargetBuildingIndex = null;
+      unit.garrisonCooldownTicks = 30;
+      unit.stance = UnitStance.Aggressive;
+
+      if (Math.hypot(unit.x - bx, unit.y - by) <= getBuildingSiegeRange(unit)) {
+        unit.path = null;
+        unit.state = UnitState.Fighting;
+        ordered++;
+      } else if (this.moveUnitTo(unit.id, slot.x, slot.y, map)) {
         ordered++;
       }
     }
@@ -186,6 +238,7 @@ export class UnitManager {
       unit.targetX = null;
       unit.targetY = null;
       unit.attackTargetId = null;
+      unit.attackBuildingIndex = null;
       unit.patrolRoute = null;
       unit.attackMoveTarget = null;
       unit.garrisonTargetBuildingIndex = null;
@@ -267,10 +320,12 @@ export class UnitManager {
     this.combatCount = 0;
 
     for (const unit of this.units) {
-      // Skip off-screen units when culling (marching tower guards keep walking across the map)
+      // Skip off-screen idle units when culling (marching tower guards & attacking armies keep moving)
       if (
         culler &&
         unit.garrisonTargetBuildingIndex === null &&
+        unit.attackBuildingIndex === null &&
+        unit.attackMoveTarget === null &&
         !culler.isWithinView(Math.floor(unit.x), Math.floor(unit.y))
       ) {
         continue;
@@ -334,6 +389,8 @@ export class UnitManager {
         );
 
         if (dist <= unit.getAttackRange()) {
+          unit.path = null;
+          unit.state = UnitState.Fighting;
           if (unit.attackCooldown <= 0) {
             const died = target.takeDamage(unit.getAttackDamage());
             unit.attackCooldown = unit.getAttackInterval();
@@ -343,16 +400,33 @@ export class UnitManager {
             }
           }
         } else if (!unit.isGarrisoned()) {
-          // Move towards target
-          const path = Pathfinder.findPath(
-            map,
-            { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-            { x: Math.floor(target.x), y: Math.floor(target.y) }
-          );
-          if (path) {
-            unit.moveAlong(path);
-            unit.state = UnitState.Moving;
+          // Move towards target without resetting the path every tick
+          const targetTileX = Math.floor(target.x);
+          const targetTileY = Math.floor(target.y);
+          const curGoal = unit.path?.goal();
+          const needsRepath =
+            !unit.path ||
+            unit.path.isEmpty() ||
+            !curGoal ||
+            Math.hypot(curGoal.x - targetTileX, curGoal.y - targetTileY) > 1.5;
+          if (needsRepath) {
+            const startX = Math.floor(unit.x);
+            const startY = Math.floor(unit.y);
+            const path = Pathfinder.findPath(
+              map,
+              { x: startX, y: startY },
+              { x: targetTileX, y: targetTileY },
+            );
+            if (path) {
+              const tiles = path.getTiles();
+              const trimmed =
+                tiles.length > 1 && tiles[0].x === startX && tiles[0].y === startY
+                  ? new Path(tiles.slice(1))
+                  : path;
+              unit.moveAlong(trimmed);
+            }
           }
+          unit.state = UnitState.Moving;
         }
       }
     }

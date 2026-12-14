@@ -144,6 +144,19 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             )}
           </div>
         )}
+
+        {!isOwn && b.isHostile && (
+          <div class="m-action-row">
+            <button
+              type="button"
+              class="m-action-btn danger"
+              data-testid="btn-attack-building"
+              onClick={() => store.commands.attackSelectedBuilding()}
+            >
+              ⚔️ {t('m.sel.attackNearest')}
+            </button>
+          </div>
+        )}
       </section>
     );
   }
