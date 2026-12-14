@@ -59,6 +59,25 @@ const MOUNTAIN_TRAVERSABLE_UNITS = new Set<UnitKind>([UnitKind.Geologist]);
 
 export class Pathfinder {
   /**
+   * Remove redundant starting tile `tiles[0]` when the unit is already inside or past it
+   * so starting a path never makes a settler snap/turn backwards toward `Math.floor(x, y)`.
+   */
+  static trimStart(path: Path, unitX: number, unitY: number): Path {
+    const tiles = path.getTiles();
+    if (tiles.length <= 1) return path;
+    const t0 = tiles[0];
+    const t1 = tiles[1];
+    const d0 = Math.hypot(t0.x - unitX, t0.y - unitY);
+    const sameFloor = t0.x === Math.floor(unitX) && t0.y === Math.floor(unitY);
+    const segLen = Math.hypot(t1.x - t0.x, t1.y - t0.y);
+    const d1 = Math.hypot(t1.x - unitX, t1.y - unitY);
+    if (d0 < 0.35 || (sameFloor && d1 <= segLen + 0.35)) {
+      return new Path(tiles.slice(1));
+    }
+    return path;
+  }
+
+  /**
    * Find path using A* algorithm with terrain traversal costs.
    * Movement cost is derived from map.speedMultiplier() — difficult
    * terrain (swamp, desert, forest) costs more to traverse.

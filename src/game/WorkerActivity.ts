@@ -1056,13 +1056,17 @@ export function tickWorkerActivity(
     unit.state = UnitState.Idle;
     unit.workTargetX = inputX;
     unit.workTargetY = inputY;
+    const plan = inspectWorkshopInputs(building, economy);
     if (unit.workTimer > 0) {
+      if (unit.actionCue !== 'pick_up') {
+        unit.startActionCue('pick_up', unit.workTimer, plan?.primaryInput ?? null, inputX, inputY);
+      }
       unit.workTimer--;
       return true;
     }
 
-    const plan = inspectWorkshopInputs(building, economy);
     if (!plan) {
+      unit.clearActionCue();
       unit.workPhase = 'walking_to_door';
       unit.workTimer = DOOR_ANIM_TICKS;
       return true;
@@ -1074,6 +1078,7 @@ export function tickWorkerActivity(
     if (plan.primaryInput !== null) {
       unit.carrying = { resource: plan.primaryInput, amount: 1 };
     }
+    unit.clearActionCue();
     enterWorkshopStationOrIndoor();
     return true;
   }
@@ -1391,6 +1396,8 @@ export function tickWorkerActivity(
     unit.state = UnitState.Idle;
 
     if (unit.carrying || (unit.pendingWorkshopOutputs && unit.pendingWorkshopOutputs.length > 0)) {
+      const dropRes = unit.carrying?.resource ?? unit.pendingWorkshopOutputs?.[0]?.resource ?? null;
+      unit.startActionCue('put_down', Math.max(2, unit.workTimer || DEPOSIT_PAUSE_TICKS), dropRes, dropTile.x, dropTile.y);
       depositProductionLoot(unit, building, economy, map, events);
     }
 
@@ -1399,6 +1406,7 @@ export function tickWorkerActivity(
       return true;
     }
 
+    unit.clearActionCue();
     unit.workPhase = 'walking_to_door';
     unit.workTimer = DOOR_ANIM_TICKS;
     return true;

@@ -146,6 +146,8 @@ export type WorkPhase =
   | 'entering_door'
   | 'closing_door_in';
 
+export type UnitActionCue = 'none' | 'pick_up' | 'put_down';
+
 export class Unit {
   id: number;
   kind: UnitKind;
@@ -222,6 +224,18 @@ export class Unit {
   /** True while an enclosed indoor workshop (Mill/Mine) is processing inside with inputs loaded. */
   workshopIndoorWork: boolean = false;
 
+  /** Active crouch/pickup or bend/put-down choreography cue played by the isometric renderer. */
+  actionCue: UnitActionCue = 'none';
+  /** Remaining simulation ticks in the active pickup/put-down choreography cue. */
+  actionCueTimer: number = 0;
+  /** Total simulation ticks of the active pickup/put-down choreography cue. */
+  actionCueDuration: number = 0;
+  /** Resource being visibly lifted or lowered during the active pickup/put-down cue. */
+  actionCueResource: EconomyResourceType | null = null;
+  /** World tile coordinate the unit faces while bending to pick up or set down a ware. */
+  actionCueX: number | null = null;
+  actionCueY: number | null = null;
+
   constructor(id: number, kind: UnitKind, x: number, y: number) {
     this.id = id;
     this.kind = kind;
@@ -233,6 +247,31 @@ export class Unit {
     this.projectileTargetX = null;
     this.projectileTargetY = null;
     this.garrisonBuildingIndex = null;
+  }
+
+  startActionCue(
+    cue: Exclude<UnitActionCue, 'none'>,
+    ticks: number,
+    resource: EconomyResourceType | null = null,
+    targetX: number | null = null,
+    targetY: number | null = null,
+  ): void {
+    const dur = Math.max(1, Math.round(ticks));
+    this.actionCue = cue;
+    this.actionCueTimer = dur;
+    this.actionCueDuration = dur;
+    this.actionCueResource = resource;
+    this.actionCueX = targetX;
+    this.actionCueY = targetY;
+  }
+
+  clearActionCue(): void {
+    this.actionCue = 'none';
+    this.actionCueTimer = 0;
+    this.actionCueDuration = 0;
+    this.actionCueResource = null;
+    this.actionCueX = null;
+    this.actionCueY = null;
   }
 
   getMaxHp(): number {

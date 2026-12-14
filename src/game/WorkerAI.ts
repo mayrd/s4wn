@@ -79,14 +79,16 @@ export class WorkerAI {
         }
 
         const dist = Math.hypot(unit.x - item.x, unit.y - item.y);
-        // Pathfinder snaps building-blocked goals up to r=2 (~2.83 tiles); match that reach
-        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 2.3;
+        // Walk right up beside unblocked ground items before bending down to lift them;
+        // keep r=2 fallback only when the item itself sits inside a blocked building tile.
+        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 1.05;
         if (dist <= pickupDist) {
-          // Pick up item and immediately transition to delivery in Case B below
+          // Pick up item and trigger smooth crouch-and-lift choreography before striding away
           this.economy.logistics.removeItem(item.id);
           unit.carrying = { resource: item.type, amount: 1 };
           unit.logisticsTargetItemId = null;
           unit.path = null;
+          unit.startActionCue('pick_up', 3, item.type, item.x, item.y);
         } else {
           // Continue moving/pathfinding to item
           if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
@@ -96,7 +98,7 @@ export class WorkerAI {
               { x: Math.floor(item.x), y: Math.floor(item.y) }
             );
             if (path) {
-              unit.moveAlong(path);
+              unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
               unit.state = UnitState.Moving;
             } else {
               // Unreachable item: release reservation and immediately return carrier to Idle pool
@@ -137,13 +139,14 @@ export class WorkerAI {
             ? 3.4
             : 2.95;
         if (dist <= arrivalDist) {
-          // Deliver resource and immediately return carrier to the free-settler pool
+          // Deliver resource and play bend-down put-down animation before heading off
           const res = unit.carrying.resource;
           building.inputBuffer[res as number] += unit.carrying.amount;
           unit.carrying = null;
           unit.logisticsTargetBuildingIndex = null;
           unit.state = UnitState.Idle;
           unit.path = null;
+          unit.startActionCue('put_down', 3, res, building.x, building.y);
         } else {
           // Continue moving/pathfinding to building
           if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
@@ -153,7 +156,7 @@ export class WorkerAI {
               { x: Math.floor(building.x), y: Math.floor(building.y) }
             );
             if (path) {
-              unit.moveAlong(path);
+              unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
               unit.state = UnitState.Moving;
             } else {
               // Building unreachable: drop item at current tile and free carrier
@@ -206,6 +209,7 @@ export class WorkerAI {
            u.logisticsTargetItemId === null &&
            u.logisticsTargetBuildingIndex === null &&
            u.carrying === null &&
+           u.actionCueTimer === 0 &&
            u.isIdle()
     );
 
@@ -246,7 +250,7 @@ export class WorkerAI {
         const carrier = pool[bestIdx];
 
         const distToItem = Math.sqrt(bestDistSq);
-        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 2.3;
+        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 1.05;
         const path =
           distToItem <= pickupDist
             ? null
@@ -271,7 +275,7 @@ export class WorkerAI {
         carrier.logisticsTargetBuildingIndex = demand.buildingIndex;
         carrier.state = UnitState.Moving;
         if (path) {
-          carrier.moveAlong(path);
+          carrier.moveAlong(Pathfinder.trimStart(path, carrier.x, carrier.y));
         }
       }
     }

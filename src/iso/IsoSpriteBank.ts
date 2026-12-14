@@ -183,6 +183,7 @@ export class IsoSpriteBank {
     walkFrame: number,
     idleFrame = 0,
     workFrame = 0,
+    crouchFrame: number | null = null,
   ): Texture {
     return this.get(
       resolveUnitSpriteKey(
@@ -194,6 +195,7 @@ export class IsoSpriteBank {
         walkFrame,
         idleFrame,
         workFrame,
+        crouchFrame,
       ),
     );
   }

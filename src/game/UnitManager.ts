@@ -104,7 +104,7 @@ export class UnitManager {
     );
     if (!path) return false;
 
-    unit.moveAlong(path);
+    unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
     unit.state = UnitState.Moving;
     unit.targetX = x;
     unit.targetY = y;
@@ -351,27 +351,46 @@ export class UnitManager {
 
       if (!unit.isAlive()) continue;
 
-      // Handle movement (boosted +25% on Stone Roads, +10% on worn footpaths; garrisoned units hold post)
-      if (!unit.isGarrisoned() && unit.path && !unit.path.isEmpty()) {
-        const nextTile = unit.path.getTiles()[0];
-        if (nextTile) {
-          const roadMult = speedMultiplierAt ? speedMultiplierAt(unit.x, unit.y) : 1.0;
-          const speed = unit.getSpeed() * 0.1 * roadMult;
+      // Advance pickup/put-down crouch timer; hold walking cleanly while settler bends down & lifts/sets ware
+      if (unit.actionCueTimer > 0) {
+        unit.actionCueTimer--;
+        if (unit.actionCueTimer <= 0) {
+          unit.clearActionCue();
+        }
+        // Keep attack cooldown ticking below, skip walking step while crouched
+      } else if (!unit.isGarrisoned() && unit.path && !unit.path.isEmpty()) {
+        // Handle movement (boosted +25% on Stone Roads, +10% on worn footpaths; garrisoned units hold post)
+        // Carry leftover step budget smoothly across corners so settlers glide without tile-boundary micro-stutters.
+        const roadMult = speedMultiplierAt ? speedMultiplierAt(unit.x, unit.y) : 1.0;
+        let remaining = unit.getSpeed() * 0.1 * roadMult;
+        let tiles = unit.path.getTiles();
+        let consumed = false;
+
+        while (remaining > 1e-6 && tiles.length > 0) {
+          const nextTile = tiles[0];
           const dx = nextTile.x - unit.x;
           const dy = nextTile.y - unit.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+          const dist = Math.hypot(dx, dy);
 
-          if (dist < speed) {
+          if (dist <= remaining) {
             unit.x = nextTile.x;
             unit.y = nextTile.y;
-            unit.path = new Path(unit.path.getTiles().slice(1));
-            if (unit.path.isEmpty()) {
-              unit.path = null;
-              unit.state = UnitState.Idle;
-            }
+            remaining -= dist;
+            tiles = tiles.slice(1);
+            consumed = true;
           } else {
-            unit.x += (dx / dist) * speed;
-            unit.y += (dy / dist) * speed;
+            unit.x += (dx / dist) * remaining;
+            unit.y += (dy / dist) * remaining;
+            remaining = 0;
+          }
+        }
+
+        if (consumed) {
+          if (tiles.length === 0) {
+            unit.path = null;
+            unit.state = UnitState.Idle;
+          } else {
+            unit.path = new Path(tiles);
           }
         }
       }

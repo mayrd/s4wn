@@ -30,6 +30,7 @@ import {
   GROUND_WARE_SCALE,
   UNIT_WORLD_SCALE,
   type UnitMotionTrack,
+  type UnitVisualPose,
   WILDLIFE_BIRD_SCALE,
   WILDLIFE_BUTTERFLY_SCALE,
   WILDLIFE_GRAZER_SCALE,
@@ -38,6 +39,8 @@ import {
   computeSproutSaplingScale,
   createBuildingIdleTrack,
   createUnitMotionTrack,
+  getSettlerRoleSpec,
+  resolveSettlerRole,
   stepBuildingIdleTrack,
   stepUnitMotionTrack,
 } from './IsoAnimationMath';
@@ -842,9 +845,9 @@ export class IsoWorldRenderer {
         this.unitMotionTracks.set(u.id, track);
       }
 
-      // Resolve work or combat target coordinates for purposeful facing orientation
-      let aimX: number | null = u.workTargetX ?? null;
-      let aimY: number | null = u.workTargetY ?? null;
+      // Resolve work, pickup/put-down, or combat target coordinates for purposeful smooth turning
+      let aimX: number | null = u.actionCue !== 'none' ? u.actionCueX : (u.workTargetX ?? null);
+      let aimY: number | null = u.actionCue !== 'none' ? u.actionCueY : (u.workTargetY ?? null);
       if (u.attackTargetId !== null) {
         const enemy = loop.unitManager.getUnit(u.attackTargetId);
         if (enemy) {
@@ -865,6 +868,14 @@ export class IsoWorldRenderer {
         }
       }
 
+      const activeCue = u.actionCueTimer > 0 ? u.actionCue : 'none';
+      const cueDuration = Math.max(1, u.actionCueDuration || 3);
+      const cueProgress =
+        activeCue !== 'none'
+          ? Math.max(0, Math.min(1, (cueDuration - u.actionCueTimer + tickAlpha) / cueDuration))
+          : 0;
+      const unitRole = resolveSettlerRole(u.kind, Boolean(u.carrying), u.workTool);
+
       const pose = stepUnitMotionTrack(
         track,
         u.x,
@@ -876,13 +887,17 @@ export class IsoWorldRenderer {
         u.id,
         aimX,
         aimY,
+        unitRole,
+        u.workTool,
+        activeCue,
+        cueProgress,
       );
 
       const elev = map.getHeightAt(pose.renderX, pose.renderY) / 0.6;
       const pos = tileToIso(pose.renderX, pose.renderY, elev);
       const pCol = getPlayerColor(u.ownerId || 1).num;
 
-      // Spawn subtle ground footstep dust motes on stride crossings or idle boot taps over land
+      // Spawn subtle ground footstep dust motes on stride crossings or jump-rope landings over land
       if (
         !paused &&
         !isDying &&
@@ -911,15 +926,20 @@ export class IsoWorldRenderer {
         }
       }
 
+      // Show carry-hands posture only when actually holding the crate (smooth handoff during crouch)
+      const visualCarrying =
+        activeCue !== 'none' ? pose.wareVisibleDuringAction : Boolean(u.carrying);
+
       const uTex = this.sprites.unitTexture(
         u.kind,
         u.state,
-        Boolean(u.carrying),
+        visualCarrying,
         u.workTool,
         pose.backFacing,
         pose.walkFrame,
         pose.idleFrame,
         pose.workFrame,
+        pose.crouchFrame,
       );
       const uSp = this.worldPool.acquire(uTex);
       uSp.anchor.set(0.5, 0.88);
@@ -947,20 +967,9 @@ export class IsoWorldRenderer {
       }
       uSp.zIndex = unitZ;
 
-      // Subtle idle flourishes (stretch sigh puff & weapon/gear inspection glint)
-      if (!isDying && pose.idleFx === 'sigh') {
-        const sx = pos.x + (pose.facingFlip ? -3 : 3);
-        const sy = pos.y - 17;
-        this.fxGfx.circle(sx, sy, 1.4).fill({ color: 0xf7f2de, alpha: 0.48 });
-      } else if (!isDying && pose.idleFx === 'glint') {
-        const gx = pos.x + (pose.facingFlip ? -4.5 : 4.5);
-        const gy = pos.y - 10;
-        this.fxGfx
-          .moveTo(gx - 1.8, gy)
-          .lineTo(gx + 1.8, gy)
-          .moveTo(gx, gy - 1.8)
-          .lineTo(gx, gy + 1.8)
-          .stroke({ color: 0xfff6d2, width: 1.1, alpha: 0.85 });
+      // Charming classic Settlers IV idle vignettes (bubblegum, reading book, jump rope, whistling, loitering...)
+      if (!isDying && pose.idleFx !== 'none') {
+        this.renderSettlerIdleVignette(pos, pose, u.id);
       }
 
       // Action tool / weapon strike arcs + tactile impact sparks on apex frame
@@ -1004,14 +1013,21 @@ export class IsoWorldRenderer {
         }
       }
 
-      // Visible carried ware held in front of carrier with stride sway
-      if (!isDying && u.carrying) {
-        const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(u.carrying.resource)));
+      // Visible carried ware held in front of carrier, smoothly lifted/lowered along crouch hand arc
+      const visibleWareRes =
+        activeCue !== 'none'
+          ? pose.wareVisibleDuringAction
+            ? (u.actionCueResource ?? u.carrying?.resource ?? null)
+            : null
+          : (u.carrying?.resource ?? null);
+      if (!isDying && visibleWareRes !== null) {
+        const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(visibleWareRes)));
         wareSp.anchor.set(0.5, 0.5);
         wareSp.scale.set(CARRIED_WARE_SCALE);
+        const roleSpec = getSettlerRoleSpec(pose.role);
         wareSp.position.set(
-          pos.x + (pose.facingFlip ? -5 : 5) + pose.wareOffsetX * UNIT_WORLD_SCALE,
-          pos.y - 11 + pose.wareOffsetY * UNIT_WORLD_SCALE,
+          pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x) + pose.wareOffsetX * UNIT_WORLD_SCALE,
+          pos.y + roleSpec.handOffsetPx.y + pose.wareOffsetY * UNIT_WORLD_SCALE,
         );
         wareSp.zIndex = unitZ + (pose.backFacing ? -1 : 1);
       }
@@ -1652,6 +1668,192 @@ export class IsoWorldRenderer {
       smSp.scale.set(baseScale * (0.72 + p * 0.65));
       smSp.alpha = maxAlpha * Math.sin(p * Math.PI);
       smSp.zIndex = isoDepth(bx, by, 25 + i * 0.1);
+    }
+  }
+
+  /**
+   * Render charming classic Settlers IV idle vignette props layered cleanly with the settler:
+   * chewing gum (inflating pink bubble + pop burst), reading a miniature book (turning pages),
+   * rope jumping (spinning 3D jump rope arc), whistling (floating musical notes), loitering
+   * (kicked bouncing pebble), wiping brow (sweat droplet), stretching sigh, and gear glint.
+   */
+  private renderSettlerIdleVignette(
+    pos: { x: number; y: number },
+    pose: UnitVisualPose,
+    unitId: number,
+  ): void {
+    const dir = pose.facingFlip ? -1 : 1;
+    const p = pose.idleProgress;
+    const spec = getSettlerRoleSpec(pose.role);
+    const bodyY = pos.y + pose.bobY * UNIT_WORLD_SCALE;
+    const mouthX = pos.x + dir * spec.mouthOffsetPx.x;
+    const mouthY = bodyY + spec.mouthOffsetPx.y;
+
+    switch (pose.idleFx) {
+      case 'bubblegum': {
+        if (pose.backFacing) return;
+        if (p >= 0.24 && p < 0.78) {
+          // Inflate translucent pink bubblegum balloon right from the settler's mouth
+          const inflate = Math.min(1, (p - 0.24) / 0.50);
+          const wobble = Math.sin(p * Math.PI * 12) * 0.18;
+          const r = 0.8 + inflate * 2.9 + wobble;
+          const bx = mouthX + dir * (r * 0.85);
+          const by = mouthY + 0.4;
+          this.fxGfx
+            .circle(bx, by, r)
+            .fill({ color: 0xf78fb8, alpha: 0.82 })
+            .stroke({ color: 0xd94f86, width: 0.75, alpha: 0.85 });
+          // Glossy specular highlight dot
+          this.fxGfx.circle(bx - r * 0.32, by - r * 0.32, Math.max(0.5, r * 0.28)).fill({
+            color: 0xffeef6,
+            alpha: 0.9,
+          });
+        } else if (p >= 0.78 && p < 0.92) {
+          // POP! Tiny pink radial starburst
+          const popT = (p - 0.78) / 0.14;
+          const bx = mouthX + dir * 2.6;
+          const by = mouthY + 0.4;
+          const rad = 2.2 + popT * 3.8;
+          const alpha = (1 - popT) * 0.9;
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + 0.3;
+            this.fxGfx
+              .moveTo(bx + Math.cos(a) * (rad * 0.45), by + Math.sin(a) * (rad * 0.45))
+              .lineTo(bx + Math.cos(a) * rad, by + Math.sin(a) * rad)
+              .stroke({ color: 0xffa6ca, width: 1.0, alpha });
+          }
+        }
+        break;
+      }
+      case 'book': {
+        // Miniature leather-bound open book held in front of chest with fluttering page turn
+        const fade = Math.min(1, p / 0.12) * Math.min(1, (1 - p) / 0.12);
+        if (fade <= 0.05) return;
+        const bx = pos.x + dir * (spec.handOffsetPx.x + 1.0);
+        const by = bodyY + spec.handOffsetPx.y + 0.5;
+        // Brown leather binding spine & covers
+        this.fxGfx
+          .poly([bx - 5.2, by - 1.2, bx, by + 0.4, bx + 5.2, by - 1.2, bx + 4.8, by + 3.2, bx, by + 4.6, bx - 4.8, by + 3.2])
+          .fill({ color: 0x6b3e22, alpha: 0.94 * fade })
+          .stroke({ color: 0x2c190c, width: 0.75, alpha: 0.85 * fade });
+        // Cream open left & right pages
+        this.fxGfx
+          .poly([bx - 4.4, by - 0.9, bx - 0.3, by + 0.4, bx - 0.3, by + 3.7, bx - 4.2, by + 2.4])
+          .fill({ color: 0xf7edd2, alpha: 0.96 * fade });
+        this.fxGfx
+          .poly([bx + 0.3, by + 0.4, bx + 4.4, by - 0.9, bx + 4.2, by + 2.4, bx + 0.3, by + 3.7])
+          .fill({ color: 0xefe2be, alpha: 0.96 * fade });
+        // Subtle animated flipping page leaf around p = 0.45..0.62
+        if (p > 0.42 && p < 0.62) {
+          const ft = (p - 0.42) / 0.20;
+          const leafX = bx + (1 - ft * 2) * 3.8;
+          const leafTopY = by - 2.2 - Math.sin(ft * Math.PI) * 1.8;
+          this.fxGfx
+            .moveTo(bx, by + 3.4)
+            .lineTo(leafX, leafTopY)
+            .lineTo(leafX, leafTopY + 3.0)
+            .stroke({ color: 0xfff8e4, width: 1.1, alpha: 0.92 * fade });
+        }
+        break;
+      }
+      case 'jumprope': {
+        // Spinning 3D jump rope arc synced with the 4 rhythmic skips
+        const fade = Math.min(1, p / 0.12) * Math.min(1, (1 - p) / 0.12);
+        if (fade <= 0.05) return;
+        const activeStart = 0.12;
+        const activeEnd = 0.88;
+        const skips = 4;
+        const phase =
+          p >= activeStart && p <= activeEnd
+            ? ((p - activeStart) / (activeEnd - activeStart)) * skips * Math.PI * 2
+            : 0;
+        const handL_X = pos.x - 6.8;
+        const handR_X = pos.x + 6.8;
+        const handY = bodyY - 9.2;
+        // Apex swings smoothly from overhead (y - 26) down underneath boots (y + 3.2)
+        const sinP = Math.sin(phase);
+        const ropeApexY = pos.y - 10.5 + sinP * 14.5;
+        const ropeAlpha = (sinP >= -0.1 ? 0.85 : 0.42) * fade;
+        this.fxGfx
+          .moveTo(handL_X, handY)
+          .quadraticCurveTo(pos.x, ropeApexY, handR_X, handY)
+          .stroke({ color: 0xd9b87a, width: 1.15, alpha: ropeAlpha });
+        // Tiny wooden rope handles in hands
+        this.fxGfx
+          .circle(handL_X, handY, 0.9)
+          .circle(handR_X, handY, 0.9)
+          .fill({ color: 0x7c4a24, alpha: 0.9 * fade });
+        break;
+      }
+      case 'whistle': {
+        // Two cheerful golden-ivory musical notes floating lazily upward from the mouth
+        for (let n = 0; n < 2; n++) {
+          const np = (p * 1.45 + n * 0.48) % 1;
+          if (p < 0.08 + n * 0.14 || p > 0.94) continue;
+          const noteAlpha = Math.sin(np * Math.PI) * 0.92;
+          const nx = mouthX + dir * (2.5 + np * 5.2) + Math.sin(np * Math.PI * 2 + unitId + n) * 1.8;
+          const ny = mouthY - 2.0 - np * 13.5;
+          const col = n === 0 ? 0xffe478 : 0xfff6d2;
+          // Notehead + stem + curved eighth-note flag
+          this.fxGfx.ellipse(nx, ny, 1.35, 1.0).fill({ color: col, alpha: noteAlpha });
+          this.fxGfx
+            .moveTo(nx + 1.1, ny)
+            .lineTo(nx + 1.1, ny - 4.2)
+            .lineTo(nx + 3.0, ny - 3.0)
+            .stroke({ color: col, width: 0.95, alpha: noteAlpha });
+        }
+        break;
+      }
+      case 'pebble': {
+        // Casual boot-kick sending a tiny pebble bouncing across the grass
+        if (p >= 0.36 && p <= 0.84) {
+          const kp = (p - 0.36) / 0.48;
+          // Two decreasing parabolic bounces
+          const bounce =
+            kp < 0.62
+              ? Math.sin((kp / 0.62) * Math.PI) * 3.8
+              : Math.sin(((kp - 0.62) / 0.38) * Math.PI) * 1.4;
+          const px = pos.x + dir * (2.5 + kp * 13.5);
+          const py = pos.y + 1.2 - bounce;
+          const alpha = Math.min(1, (1 - kp) * 2.2) * 0.88;
+          this.fxGfx.circle(px, py, 1.15).fill({ color: 0x8d887e, alpha });
+        }
+        break;
+      }
+      case 'sweat': {
+        // Glistening sweat droplet arcing off the forehead
+        const st = Math.max(0, Math.min(1, (p - 0.32) / 0.46));
+        const sx = mouthX + dir * (2.2 + st * 4.5);
+        const sy = mouthY - 3.5 + st * st * 6.5 - st * 1.5;
+        this.fxGfx
+          .circle(sx, sy, 1.15)
+          .fill({ color: 0xbce6ff, alpha: (1 - st) * 0.88 });
+        break;
+      }
+      case 'sigh': {
+        const st = Math.max(0, Math.min(1, (p - 0.42) / 0.26));
+        const sx = mouthX + dir * (1.8 + st * 2.5);
+        const sy = mouthY - 1.5 - st * 2.8;
+        this.fxGfx.circle(sx, sy, 1.2 + st * 0.7).fill({ color: 0xf7f2de, alpha: (1 - st) * 0.45 });
+        break;
+      }
+      case 'glint': {
+        const gt = Math.sin(Math.max(0, Math.min(1, (p - 0.30) / 0.40)) * Math.PI);
+        const gx = pos.x + dir * 4.5;
+        const gy = bodyY - 10;
+        const arm = 1.9 * gt;
+        if (arm > 0.25) {
+          this.fxGfx
+            .moveTo(gx - arm, gy)
+            .lineTo(gx + arm, gy)
+            .moveTo(gx, gy - arm)
+            .lineTo(gx, gy + arm)
+            .stroke({ color: 0xfff6d2, width: 1.1, alpha: 0.88 * gt });
+        }
+        break;
+      }
+      default:
+        break;
     }
   }
 
