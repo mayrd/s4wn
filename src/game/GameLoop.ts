@@ -19,7 +19,7 @@ import { DifficultyLevel, EnemyAI } from './EnemyAI';
 import { BuildingType, buildingName, garrisonCapacity, ResourceType, resourceName } from '../economy/types';
 import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
-import { GeologistSystem } from './GeologistSystem';
+import { GeologistSystem, isMountainTerrain } from './GeologistSystem';
 import { AlertInbox } from './AlertInbox';
 import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
@@ -432,15 +432,23 @@ export class GameLoop {
 
   /**
    * Autonomous Settlers-IV specialists:
-   * - Geologists standing on or adjacent to Mountains tap every 35 ticks (~3.5s) to discover mineral veins
-   *   and wander to the next nearby mountain tile.
+   * - Geologists climb onto Mountain/Snow terrain, hammer-survey each mountain tile in turn
+   *   to discover mineral veins, and systematically explore every reachable tile on the mountain.
    */
   private tickAutonomousSpecialists(): void {
     if (!this.map || typeof this.map.get !== 'function') return;
     const units = this.unitManager.getAliveUnits();
 
+    const reservedMountainTargets = new Set<string>();
     for (const u of units) {
-      // Geologist mountain ore surveying
+      if (u.kind !== UnitKind.Geologist) continue;
+      if (u.state === UnitState.Moving && u.path && !u.path.isEmpty() && u.targetX !== null && u.targetY !== null) {
+        reservedMountainTargets.add(`${Math.round(u.targetX)},${Math.round(u.targetY)}`);
+      }
+    }
+
+    for (const u of units) {
+      // Geologist mountain climbing & exhaustive mountain tile surveying
       if (u.kind === UnitKind.Geologist) {
         if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
           u.workTool = 'hammer';
@@ -448,38 +456,70 @@ export class GameLoop {
         }
         const cx = Math.round(u.x);
         const cy = Math.round(u.y);
-        if (!this.isNearMountain(cx, cy, 2)) continue;
+        const curTile = this.map.get(cx, cy);
+        const onMountain = Boolean(curTile && isMountainTerrain(curTile.terrain));
 
-        u.state = UnitState.Working;
-        u.workTool = 'hammer';
-        u.geologistSurveyTimer++;
-        if (u.geologistSurveyTimer < 35) continue;
-        u.geologistSurveyTimer = 0;
+        if (onMountain && !this.geologist.isTileSurveyed(cx, cy)) {
+          u.state = UnitState.Working;
+          u.workTool = 'hammer';
+          u.geologistSurveyTimer++;
+          if (u.geologistSurveyTimer < 10) continue;
+          u.geologistSurveyTimer = 0;
 
-        const found = this.geologist.surveyAround(cx, cy, 4);
-        if (found.length > 0 && (u.ownerId || 1) === this.localPlayerId) {
-          const first = found[0];
-          const resLabel = resourceName(first.resource as ResourceType);
-          this.alertInbox.push(
-            {
-              category: 'geologist',
-              code: 'vein_discovered',
-              params: { resourceKind: first.resource as ResourceType, x: first.x, y: first.y },
-              title: `${resLabel} vein discovered!`,
-              detail: `+50% mine yield near (${first.x}, ${first.y})`,
-              x: first.x,
-              y: first.y,
-              tick: this.state.ticks,
-              dedupeKey: `vein:${first.x},${first.y}`,
-            },
-            200,
+          const found = this.geologist.surveyTile(cx, cy);
+          if (found.length > 0 && (u.ownerId || 1) === this.localPlayerId) {
+            const first = found[0];
+            const resLabel = resourceName(first.resource as ResourceType);
+            this.alertInbox.push(
+              {
+                category: 'geologist',
+                code: 'vein_discovered',
+                params: { resourceKind: first.resource as ResourceType, x: first.x, y: first.y },
+                title: `${resLabel} vein discovered!`,
+                detail: `+50% mine yield near (${first.x}, ${first.y})`,
+                x: first.x,
+                y: first.y,
+                tick: this.state.ticks,
+                dedupeKey: `vein:${first.x},${first.y}`,
+              },
+              200,
+            );
+          }
+
+          const nextMtn = this.geologist.findNextUnsurveyedMountainTile(
+            this.map,
+            cx,
+            cy,
+            6,
+            reservedMountainTargets,
           );
+          if (nextMtn && typeof this.unitManager.moveUnitTo === 'function') {
+            reservedMountainTargets.add(`${nextMtn.x},${nextMtn.y}`);
+            this.unitManager.moveUnitTo(u.id, nextMtn.x, nextMtn.y, this.map);
+          } else {
+            u.state = UnitState.Idle;
+            u.workTool = 'hammer';
+          }
+          continue;
         }
 
-        // Wander to another nearby mountain tile to continue surveying
-        const nextMtn = this.findNearbyMountainTile(cx, cy, 5, this.state.ticks + u.id * 13);
+        u.geologistSurveyTimer = 0;
+        if (!onMountain && !this.isNearMountain(cx, cy, 2)) continue;
+
+        const nextMtn = this.geologist.findNextUnsurveyedMountainTile(
+          this.map,
+          cx,
+          cy,
+          6,
+          reservedMountainTargets,
+        );
         if (nextMtn && typeof this.unitManager.moveUnitTo === 'function') {
+          reservedMountainTargets.add(`${nextMtn.x},${nextMtn.y}`);
+          u.workTool = 'hammer';
           this.unitManager.moveUnitTo(u.id, nextMtn.x, nextMtn.y, this.map);
+        } else {
+          u.state = UnitState.Idle;
+          u.workTool = 'hammer';
         }
       }
 
@@ -930,32 +970,10 @@ export class GameLoop {
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         const t = this.map.get(cx + dx, cy + dy);
-        if (t && t.terrain === Terrain.Mountain) return true;
+        if (t && isMountainTerrain(t.terrain)) return true;
       }
     }
     return false;
-  }
-
-  private findNearbyMountainTile(
-    cx: number,
-    cy: number,
-    radius: number,
-    seed: number,
-  ): { x: number; y: number } | null {
-    const candidates: Array<{ x: number; y: number }> = [];
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (dx * dx + dy * dy < 4) continue;
-        const x = cx + dx;
-        const y = cy + dy;
-        const t = this.map.get(x, y);
-        if (t && t.terrain === Terrain.Mountain) {
-          candidates.push({ x, y });
-        }
-      }
-    }
-    if (candidates.length === 0) return null;
-    return candidates[Math.abs(seed) % candidates.length];
   }
 
   private canSeeOwner(ownerId: number): boolean {

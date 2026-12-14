@@ -386,6 +386,57 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     });
     expect(swordsAfterBarracks).toBe(swordsBeforeBarracks + 1);
 
+    // 6b. Verify Geologist climbs up onto Mountain terrain and systematically explores multiple mountain tiles
+    const geoMountainResult = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            map: {
+              width: number;
+              height: number;
+              get: (x: number, y: number) => { terrain: string } | undefined;
+            };
+            geologist: { getSurveyedTileCount: () => number };
+            unitManager: {
+              getAliveUnits: () => Array<{ id: number; ownerId: number; kind: number; x: number; y: number }>;
+              moveUnitTo: (id: number, x: number, y: number, map: unknown) => boolean;
+            };
+            update: (dt: number) => void;
+          };
+        };
+      }).s4wnSession!;
+      const geo = s.loop.unitManager.getAliveUnits().find((u) => u.ownerId === 1 && u.kind === 5); // UnitKind.Geologist = 5
+      if (!geo) throw new Error('Missing starting player Geologist');
+      let bestMtn: { x: number; y: number; d: number } | null = null;
+      for (let y = 2; y < s.loop.map.height - 2; y++) {
+        for (let x = 2; x < s.loop.map.width - 2; x++) {
+          const t = s.loop.map.get(x, y)?.terrain;
+          if (t !== 'Mountain' && t !== 'Snow') continue;
+          const d = Math.hypot(x - geo.x, y - geo.y);
+          if (!bestMtn || d < bestMtn.d) bestMtn = { x, y, d };
+        }
+      }
+      if (!bestMtn) throw new Error('No mountain tile found on map');
+      // Position Geologist near the foothill if far away, then order onto the mountain tile
+      geo.x = bestMtn.x - 1;
+      geo.y = bestMtn.y;
+      const ordered = s.loop.unitManager.moveUnitTo(geo.id, bestMtn.x, bestMtn.y, s.loop.map);
+      let climbedMountain = false;
+      for (let t = 0; t < 80; t++) {
+        s.loop.update(0.4);
+        const cur = s.loop.map.get(Math.round(geo.x), Math.round(geo.y))?.terrain;
+        if (cur === 'Mountain' || cur === 'Snow') climbedMountain = true;
+      }
+      return {
+        ordered,
+        climbedMountain,
+        surveyedCount: s.loop.geologist.getSurveyedTileCount(),
+      };
+    });
+    expect(geoMountainResult.ordered).toBe(true);
+    expect(geoMountainResult.climbedMountain).toBe(true);
+    expect(geoMountainResult.surveyedCount).toBeGreaterThanOrEqual(2);
+
     await page.getByTestId('dock-map').click();
     await expect(page.getByTestId('map-drawer')).toBeVisible();
 

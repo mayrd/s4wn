@@ -8,7 +8,7 @@
  */
 
 import { Map as GameMap } from '../Map';
-import { Terrain } from '../types';
+import { Terrain, UnitKind } from '../types';
 import { Pathfinder } from '../Pathfinder';
 
 /** Build a deterministic, fully-grass (passable) map of given size. */
@@ -101,10 +101,7 @@ describe('Terrain traversal costs - Mountain impassability', () => {
     }
   });
 
-  test('geologists/miners can traverse mountains (special case)', () => {
-    // This test documents the expected behavior: geologists/miners should be able
-    // to pass through mountains that other units cannot traverse.
-    // Implementation would require isPassable to accept unit kind parameter.
+  test('geologists can traverse mountains while standard units remain blocked', () => {
     const map = makeOpenMap(5, 5);
     // Block the only direct path with a full mountain column
     for (let y = 0; y < 5; y++) {
@@ -112,11 +109,19 @@ describe('Terrain traversal costs - Mountain impassability', () => {
     }
 
     // Standard pathfinder should not find path through mountain barrier
-    const normalPath = Pathfinder.findPath(map, { x: 2, y: 0 }, { x: 2, y: 4 });
+    const normalPath = Pathfinder.findPath(map, { x: 0, y: 2 }, { x: 4, y: 2 });
     expect(normalPath).toBeUndefined();
 
-    // Future: Pathfinder.findPathForUnit(map, start, goal, unitKind) should allow
-    // geologist/miner types to traverse mountains
+    // Geologist climbs onto and across mountain tiles freely
+    const geoPath = Pathfinder.findPathForUnit(map, { x: 0, y: 2 }, { x: 4, y: 2 }, UnitKind.Geologist);
+    expect(geoPath).toBeDefined();
+    expect(geoPath!.goal()).toEqual({ x: 4, y: 2 });
+    expect(geoPath!.getTiles().some((t) => map.get(t.x, t.y)?.terrain === Terrain.Mountain)).toBe(true);
+
+    // Geologist can also path directly onto a mountain peak tile
+    const peakPath = Pathfinder.findPathForUnit(map, { x: 0, y: 0 }, { x: 2, y: 2 }, UnitKind.Geologist);
+    expect(peakPath).toBeDefined();
+    expect(peakPath!.goal()).toEqual({ x: 2, y: 2 });
   });
 });
 

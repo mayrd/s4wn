@@ -554,8 +554,10 @@ export class IsoWorldRenderer {
       }
     }
 
-    // ── 2. Geologist Ore Signposts ───────────────────────────────────
+    // ── 2. Geologist Ore Signposts & Surveyed Mountain Pegs ─────────
+    const veinTileKeys = new Set<string>();
     for (const vein of loop.geologist.getDiscoveredVeins()) {
+      veinTileKeys.add(`${vein.x},${vein.y}`);
       if (vein.x < bounds.minX || vein.x > bounds.maxX || vein.y < bounds.minY || vein.y > bounds.maxY) continue;
       const elev = map.get(vein.x, vein.y)?.elevation ?? 0;
       const pos = tileToIso(vein.x, vein.y, elev);
@@ -571,6 +573,20 @@ export class IsoWorldRenderer {
       sp.anchor.set(0.5, 0.84);
       sp.position.set(pos.x, pos.y);
       sp.zIndex = isoDepth(vein.x, vein.y, 12);
+    }
+    for (const tile of loop.geologist.getSurveyedTiles()) {
+      if (veinTileKeys.has(`${tile.x},${tile.y}`)) continue;
+      if (tile.x < bounds.minX || tile.x > bounds.maxX || tile.y < bounds.minY || tile.y > bounds.maxY) continue;
+      if (map.isBlockedByBuilding(tile.x, tile.y)) continue;
+      const mt = map.get(tile.x, tile.y);
+      if (!mt || (mt.terrain !== Terrain.Mountain && mt.terrain !== Terrain.Snow)) continue;
+      const pos = tileToIso(tile.x, tile.y, mt.elevation ?? 0);
+      const sp = this.worldPool.acquire(this.sprites.get('sign_empty'));
+      sp.anchor.set(0.5, 0.84);
+      sp.scale.set(0.66, 0.66);
+      sp.alpha = 0.78;
+      sp.position.set(pos.x, pos.y);
+      sp.zIndex = isoDepth(tile.x, tile.y, 11);
     }
 
     // Collect active building sites currently being hammered by assigned builders

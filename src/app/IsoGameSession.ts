@@ -540,6 +540,17 @@ export class IsoGameSession {
           break;
         }
 
+        const formationOffsets: ReadonlyArray<readonly [number, number]> = [
+          [0, 0],
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, 1],
+          [-1, 1],
+          [1, -1],
+          [-1, -1],
+        ];
         for (let i = 0; i < validIds.length; i++) {
           const u = this.loop.unitManager.getUnit(validIds[i])!;
           u.garrisonTargetBuildingIndex = null;
@@ -548,8 +559,11 @@ export class IsoGameSession {
           u.attackMoveTarget = null;
           u.attackTargetId = null;
           u.patrolRoute = null;
-          const ox = (i % 3) - 1;
-          const oy = Math.floor(i / 3) - 1;
+          if (u.kind === UnitKind.Geologist) {
+            u.geologistSurveyTimer = 0;
+          }
+          const [ox, oy] =
+            validIds.length === 1 ? [0, 0] : formationOffsets[i % formationOffsets.length];
           const destX = Math.max(1, Math.min(this.loop.map.width - 2, tx + ox));
           const destY = Math.max(1, Math.min(this.loop.map.height - 2, ty + oy));
           this.loop.unitManager.moveUnitTo(u.id, destX, destY, this.loop.map);
