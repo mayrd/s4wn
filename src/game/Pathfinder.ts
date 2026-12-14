@@ -52,10 +52,10 @@ export class Path {
 type CameFromMap = Map<number, PathPoint>;
 
 /**
- * Unit kinds that can traverse Mountain terrain (geologists, miners).
+ * Unit kinds that can traverse Mountain terrain (geologists).
  * Other units treat mountains as impassable.
  */
-const MOUNTAIN_TRAVERSABLE_UNITS = new Set<UnitKind>([]);
+const MOUNTAIN_TRAVERSABLE_UNITS = new Set<UnitKind>([UnitKind.Geologist]);
 
 export class Pathfinder {
   /**

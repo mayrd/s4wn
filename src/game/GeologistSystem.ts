@@ -9,8 +9,9 @@
  */
 
 import { Map as GameMap } from './Map';
-import { Terrain } from './types';
+import { Terrain, UnitKind } from './types';
 import { BuildingType, ResourceType } from '../economy/types';
+import { Pathfinder } from './Pathfinder';
 
 export type MineralType =
   | ResourceType.Coal
@@ -26,6 +27,15 @@ export interface MineralVein {
   remaining: number;
   maxAmount: number;
   discovered: boolean;
+}
+
+/** True for mountainous terrain tiles that Geologists climb and survey. */
+export function isMountainTerrain(terrain: Terrain): boolean {
+  return terrain === Terrain.Mountain || terrain === Terrain.Snow;
+}
+
+function tileKey(x: number, y: number): string {
+  return `${x},${y}`;
 }
 
 function hash2(x: number, y: number, salt = 0): number {
@@ -52,6 +62,7 @@ function wantedResourceForMine(kind: BuildingType): MineralType | 'any' | null {
 
 export class GeologistSystem {
   private veins: MineralVein[] = [];
+  private surveyedTiles = new Set<string>();
 
   constructor(map: GameMap) {
     this.seedMountainVeins(map);
@@ -68,7 +79,7 @@ export class GeologistSystem {
     for (let y = 2; y < map.height - 2; y += 2) {
       for (let x = 2; x < map.width - 2; x += 2) {
         const tile = map.get(x, y);
-        if (!tile || (tile.terrain !== Terrain.Mountain && tile.terrain !== Terrain.Snow)) continue;
+        if (!tile || !isMountainTerrain(tile.terrain)) continue;
         const r = hash2(x, y, 42);
         if (r > 0.58) {
           const typeIdx = Math.floor(hash2(x, y, 77) * types.length);
@@ -88,6 +99,51 @@ export class GeologistSystem {
     }
   }
 
+  isTileSurveyed(x: number, y: number): boolean {
+    return this.surveyedTiles.has(tileKey(Math.round(x), Math.round(y)));
+  }
+
+  markTileSurveyed(x: number, y: number): void {
+    this.surveyedTiles.add(tileKey(Math.round(x), Math.round(y)));
+  }
+
+  getSurveyedTileCount(): number {
+    return this.surveyedTiles.size;
+  }
+
+  getSurveyedTiles(): Array<{ x: number; y: number }> {
+    const out: Array<{ x: number; y: number }> = [];
+    for (const key of this.surveyedTiles) {
+      const sep = key.indexOf(',');
+      if (sep <= 0) continue;
+      const x = Number(key.slice(0, sep));
+      const y = Number(key.slice(sep + 1));
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        out.push({ x, y });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Survey the specific mountain tile (cx, cy) that a Geologist is standing on.
+   * Marks the tile explored and discovers any hidden mineral vein directly on it.
+   */
+  surveyTile(cx: number, cy: number): MineralVein[] {
+    const rx = Math.round(cx);
+    const ry = Math.round(cy);
+    this.surveyedTiles.add(tileKey(rx, ry));
+    const newlyFound: MineralVein[] = [];
+    for (const v of this.veins) {
+      if (v.discovered) continue;
+      if (v.x === rx && v.y === ry) {
+        v.discovered = true;
+        newlyFound.push(v);
+      }
+    }
+    return newlyFound;
+  }
+
   /** Survey all mountain veins within `radius` of (cx, cy). Returns newly discovered veins. */
   surveyAround(cx: number, cy: number, radius = 8): MineralVein[] {
     const newlyFound: MineralVein[] = [];
@@ -95,6 +151,7 @@ export class GeologistSystem {
       if (v.discovered) continue;
       if (Math.hypot(v.x - cx, v.y - cy) <= radius) {
         v.discovered = true;
+        this.surveyedTiles.add(tileKey(v.x, v.y));
         newlyFound.push(v);
       }
     }
@@ -107,6 +164,113 @@ export class GeologistSystem {
 
   getAllVeins(): MineralVein[] {
     return this.veins;
+  }
+
+  /**
+   * Find the next unsurveyed mountain tile for a Geologist to climb onto and explore.
+   * 1. Flood-fills the connected mountain massif touching (or within 2 tiles of) (ux, uy)
+   *    so the Geologist systematically visits every single reachable mountain tile.
+   * 2. If the entire connected massif is already surveyed, checks for another reachable
+   *    unsurveyed mountain ridge within `maxJumpRadius` tiles.
+   */
+  findNextUnsurveyedMountainTile(
+    map: GameMap,
+    ux: number,
+    uy: number,
+    maxJumpRadius = 6,
+    reservedKeys?: ReadonlySet<string>,
+  ): { x: number; y: number } | null {
+    const rx = Math.round(ux);
+    const ry = Math.round(uy);
+    const isEligible = (x: number, y: number): boolean => {
+      const t = map.get(x, y);
+      if (!t || !isMountainTerrain(t.terrain)) return false;
+      return Pathfinder.isPassableFor(map, x, y, UnitKind.Geologist);
+    };
+
+    // 1. Seed BFS from the Geologist's current mountain tile or nearby foothills (radius <= 2)
+    const visited = new Set<string>();
+    const queue: Array<{ x: number; y: number; steps: number }> = [];
+    const curTile = map.get(rx, ry);
+    if (curTile && isMountainTerrain(curTile.terrain) && isEligible(rx, ry)) {
+      visited.add(tileKey(rx, ry));
+      queue.push({ x: rx, y: ry, steps: 0 });
+    } else {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const sx = rx + dx;
+          const sy = ry + dy;
+          const k = tileKey(sx, sy);
+          if (visited.has(k) || !isEligible(sx, sy)) continue;
+          visited.add(k);
+          queue.push({ x: sx, y: sy, steps: 1 });
+        }
+      }
+    }
+
+    let best: { x: number; y: number; steps: number; dist: number } | null = null;
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      const curKey = tileKey(cur.x, cur.y);
+      if (!this.surveyedTiles.has(curKey) && (!reservedKeys || !reservedKeys.has(curKey))) {
+        const dist = Math.hypot(cur.x - rx, cur.y - ry);
+        if (
+          !best ||
+          dist < best.dist - 1e-6 ||
+          (Math.abs(dist - best.dist) <= 1e-6 &&
+            (cur.steps < best.steps ||
+              (cur.steps === best.steps && (cur.y < best.y || (cur.y === best.y && cur.x < best.x)))))
+        ) {
+          best = { x: cur.x, y: cur.y, steps: cur.steps, dist };
+        }
+      }
+
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cur.x + dx;
+          const ny = cur.y + dy;
+          const nk = tileKey(nx, ny);
+          if (visited.has(nk) || !isEligible(nx, ny)) continue;
+          visited.add(nk);
+          queue.push({ x: nx, y: ny, steps: cur.steps + 1 });
+        }
+      }
+    }
+
+    if (best) {
+      return { x: best.x, y: best.y };
+    }
+
+    // 2. Fallback: jump across a small gap/valley to an adjacent mountain ridge within maxJumpRadius
+    if (maxJumpRadius > 0) {
+      const candidates: Array<{ x: number; y: number; dist: number }> = [];
+      const minX = Math.max(0, rx - maxJumpRadius);
+      const maxX = Math.min(map.width - 1, rx + maxJumpRadius);
+      const minY = Math.max(0, ry - maxJumpRadius);
+      const maxY = Math.min(map.height - 1, ry + maxJumpRadius);
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const k = tileKey(x, y);
+          if (visited.has(k) || this.surveyedTiles.has(k)) continue;
+          if (reservedKeys && reservedKeys.has(k)) continue;
+          if (!isEligible(x, y)) continue;
+          const dist = Math.hypot(x - rx, y - ry);
+          if (dist <= maxJumpRadius) {
+            candidates.push({ x, y, dist });
+          }
+        }
+      }
+      candidates.sort((a, b) => a.dist - b.dist || a.y - b.y || a.x - b.x);
+      for (const c of candidates) {
+        if (Pathfinder.findPathForUnit(map, { x: rx, y: ry }, { x: c.x, y: c.y }, UnitKind.Geologist)) {
+          return { x: c.x, y: c.y };
+        }
+      }
+    }
+
+    return null;
   }
 
   /**
@@ -167,7 +331,7 @@ export class GeologistSystem {
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
         const t = map.get(x, y);
-        if (!t || (t.terrain !== Terrain.Mountain && t.terrain !== Terrain.Snow)) continue;
+        if (!t || !isMountainTerrain(t.terrain)) continue;
         const d = Math.hypot(x - ux, y - uy);
         if (d < bestTileDist) {
           bestTileDist = d;
@@ -238,6 +402,7 @@ export class GeologistSystem {
   serialize(): SerializedGeologistState {
     return {
       veins: this.veins.map((v) => ({ ...v })),
+      surveyedTiles: Array.from(this.surveyedTiles),
     };
   }
 
@@ -257,10 +422,19 @@ export class GeologistSystem {
         discovered: Boolean(v.discovered),
       };
     });
+    this.surveyedTiles.clear();
+    if (Array.isArray(data.surveyedTiles)) {
+      for (const k of data.surveyedTiles) {
+        if (typeof k === 'string' && k.includes(',')) {
+          this.surveyedTiles.add(k);
+        }
+      }
+    }
   }
 }
 
 export interface SerializedGeologistState {
   veins: MineralVein[];
+  surveyedTiles?: string[];
 }
 

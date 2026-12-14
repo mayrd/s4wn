@@ -96,7 +96,12 @@ export class UnitManager {
     const unit = this.getUnit(unitId);
     if (!unit || !unit.isAlive()) return false;
 
-    const path = Pathfinder.findPath(map, { x: Math.floor(unit.x), y: Math.floor(unit.y) }, { x, y });
+    const path = Pathfinder.findPathForUnit(
+      map,
+      { x: Math.floor(unit.x), y: Math.floor(unit.y) },
+      { x, y },
+      unit.kind,
+    );
     if (!path) return false;
 
     unit.moveAlong(path);
@@ -320,12 +325,13 @@ export class UnitManager {
     this.combatCount = 0;
 
     for (const unit of this.units) {
-      // Skip off-screen idle units when culling (marching tower guards & attacking armies keep moving)
+      // Skip off-screen idle units when culling (marching tower guards, attacking armies & surveying geologists keep moving)
       if (
         culler &&
         unit.garrisonTargetBuildingIndex === null &&
         unit.attackBuildingIndex === null &&
         unit.attackMoveTarget === null &&
+        !(unit.kind === UnitKind.Geologist && (unit.path !== null || unit.state === UnitState.Working)) &&
         !culler.isWithinView(Math.floor(unit.x), Math.floor(unit.y))
       ) {
         continue;
