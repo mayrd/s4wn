@@ -1,28 +1,35 @@
-# S4WN — Settlers IV Web-Native
+# S4WN — Settlers IV Web-Native (v3 Mobile Isometric Couch Edition)
 
-Open-source, browser-native reimplementation of *The Settlers IV* (2001) built with **TypeScript, Babylon.js 9, and Preact**. Runs directly in modern desktop and mobile browsers — zero original game files required.
+Open-source, browser-native reimplementation of *The Settlers IV* built with **TypeScript, PixiJS 8 (2D WebGL2 Isometric), Preact 11, and Vite 8**. Designed for one-handed portrait play on phones and tablets as well as desktop browsers — with solo skirmishes, 2–4 player couch multiplayer, and **zero original game files required**.
 
 ---
 
 ## Features
 
-- **5 Playable Factions:** Romans, Vikings, Mayans, Trojans, and the Dark Tribe — each with faction-specific 3D `.glb` buildings, units, Hero Castles, and economy chains (91 procedural `.glb` models).
-- **Full RTS Economy & Combat:** Free-roaming carriers with stacked resource crates, wood/food/mining/metallurgy production chains, Pioneers & border-stone territory expansion, Barracks training, RTS box-selection, combat stances, and an expanding/counter-raiding Enemy AI.
-- **Living 3D World (AAA Visual Pipeline):**
-  - Splat-mapped terrain with tri-planar cliff rock projection and micro-bump relief.
-  - GPU-tiered Post-FX (`Auto`, `High`, `Low`) with ACES Filmic tone mapping, bloom, FXAA, and cascaded directional shadows.
-  - Painterly alpha-cutout wind-swaying grass, wildflowers, ferns, trees, winding rivers with stone bridges, mountain waterfalls, and animated shoreline foam.
-  - Ambient wildlife simulation (flocking birds, butterflies, fireflies, leaping lake fish).
-  - **4 Live Visual Themes:** Spring Meadow, Autumn Gold, Winter Snow, Dark Fantasy.
-- **Divine Magic & Guided Tutorial:** Temple-powered Mana, Healer's Hut aura, 4 faction-flavored Divine Spells, and a 7-step Roman interactive tutorial.
-- **Built-in Custom Map Editor:** Live terrain/biome/elevation sculpting brushes with instant mesh & forest rebuilds and `.json` map export.
-- **Multi-Slot Save/Load & Audio:** 3 `localStorage` save slots + JSON export, procedural Web Audio SFX (`SoundManager`), and standalone 3D Asset Explorer (`?explorer=1`).
+- **Solo & 2–4 Player Couch Multiplayer:**
+  - Play **Solo vs 1–3 AI** (`Easy`, `Normal`, `Hard`) or host a **Couch Room** with a 4-letter room code and scannable QR code (`?room=CODE` deep-link).
+  - Supports **Co-op vs AI** and **PvP / FFA** with team alliances, shared allied Fog of War, tactical map pings, quick couch chat, and deterministic lockstep sync over `/ws`.
+- **3 Playable Factions:** **Romans**, **Vikings**, and **Mayans** — featuring custom `@2x` Retina painterly isometric sprite atlases, faction buildings, and monuments (*Zierobjekte*).
+- **Authentic *Settlers IV* Economy & Living World (*Wuselfaktor*):**
+  - **Calm Classic Pace:** `2.5 Hz` normal simulation speed (`1×` / `2×` / `4×` toggle) with animated idle flourishes, wildlife (deer, sheep, birds, butterflies), swaying trees & wheat fields, animated water/shores, and organic **auto-worn dirt & cobblestone roads** that form naturally where settlers walk.
+  - **Door-to-Workstation Production Animations:** Workshop workers open doors from inside, fetch waiting courtyard inputs, visibly craft at saws/anvils/ovens/mills, carry finished goods to the front pile, and close the door behind them; outdoor gatherers (Woodcutters, Stonecutters, Foresters, Farmers, Fishermen, Waterworks) walk to the nearest reachable tile so walk distance directly drives cycle time.
+  - **Live Building Production Telemetry:** Tap any completed production building to inspect input buffer storage, output pile storage (`0/8`), active/idle/stalled status, cycle progress bar, and real-time next-product countdown (`Next: Xs`).
+  - **6 Clean Build Categories:** **Raw**, **Food**, **Smiths**, **Town**, **Military**, and **Decor** — all immediately reachable in a 3×2 mobile grid.
+- **Military, Garrisons & Mountain Exploration:**
+  - **Barracks-Only Soldier Training:** Swordsmen and Bowmen convert free Settlers + Weapons directly at a completed **Barracks** (with rally-point support); the Army drawer jumps straight to your Barracks or selects squads.
+  - **Garrisoned Castles, Guard Towers & Fortresses:** Castles start garrisoned (`2/6`) with waving faction banners only while occupied, completed empty towers automatically dispatch the nearest idle friendly soldier across the map, and territory borders always reveal a `+1`-tile outer margin.
+  - **Live Tower & Building Sieges:** Tap hostile towers/buildings or use the Attack action to march soldiers to perimeter siege slots, trigger defender sally-outs, and capture or destroy enemy fortifications.
+  - **Exhaustive Geologist Mountain Exploration:** Geologists climb directly onto Mountain and Snow terrain, hammer-survey every reachable mountain tile, plant colored ore signposts (Coal, Iron, Gold, Sulfur) or empty pegs, and grant `+50%` mine output while finite veins remain.
+- **Composed Audio Pipeline & 4-Language Localization:**
+  - Offline-rendered `.ogg` soundtracks (`FluidSynth` pipeline), spatial workshop & combat Foley, and biome-adaptive nature ambience with independent **SFX / Ambience / Music** volume sliders.
+  - Live **English, German, French, and Spanish** (`EN` / `DE` / `FR` / `ES`) localization across menus, build tabs, context sheets, alerts, and error toasts.
+- **Mobile-First PWA & Save/Load:** Installable Progressive Web App with safe-area insets, touch inertia scrolling, local save/continue persistence, and post-match statistics (`OutcomeModal`).
 
 ---
 
 ## Deployment (Docker & Docker Compose)
 
-S4WN ships as a single lightweight **Caddy 2** static container (`linux/amd64` and `linux/arm64`) with gzip/zstd compression, immutable asset caching, and a `/healthz` healthcheck.
+S4WN ships as a single lightweight **Caddy 2 + Node** container (`linux/amd64` and `linux/arm64`) serving the built PWA with gzip/zstd compression, immutable asset caching, a `/healthz` endpoint, and the built-in `/ws` WebSocket relay for 2–4 player couch rooms.
 
 ### Option 1: Pull & Run Prebuilt Image (GHCR)
 
@@ -30,7 +37,7 @@ S4WN ships as a single lightweight **Caddy 2** static container (`linux/amd64` a
 docker compose up -d
 ```
 
-The game is served at `http://localhost:8766` (override with `S4WN_PORT=8080 docker compose up -d`).
+The game is served at `http://localhost:8766` (override port with `S4WN_PORT=8080 docker compose up -d`).
 
 ### Option 2: Build Locally with Docker Compose
 
@@ -49,53 +56,49 @@ docker run -d --name s4wn -p 8766:80 --restart unless-stopped s4wn:local
 
 ## Local Development
 
-Requires **Node.js 22+** (and Python 3.12 + Pillow only if regenerating procedural assets).
+Requires **Node.js 22+** (Python 3.12 + Pillow only for regenerating sprite atlases; FluidSynth + SoundFont only for regenerating `.ogg` audio tracks).
 
 ```bash
 npm install             # Install dependencies
 npm run dev             # Start Vite dev server on http://localhost:3000
+npm run mp:relay        # Optional: run local Couch Multiplayer WebSocket relay
 npm run build           # Production build → dist/
 npm run preview         # Preview built dist/ on http://127.0.0.1:8766
 ```
 
-### Verification & Testing
+### Verification & Asset Pipeline
 
 ```bash
 npm run check           # Fast CI gate: TypeScript strict check + asset validation + Jest unit tests
-npm run check:full      # Full gate: check + production build + Playwright E2E tests
+npm run check:full      # Full gate: check + Vite production build + Playwright mobile portrait E2E tests
 npm run typecheck       # npx tsc --noEmit
-npm run validate:assets # Verify every referenced asset exists & every .glb passes header + 512 KB budget
-npm test                # Jest unit tests (pure simulation core, no WebGL required)
-npm run test:ui         # Playwright E2E gameplay suite
-npm run generate        # Regenerate all procedural textures & 3D .glb models
+npm run validate:assets # Verify sprite atlases, audio catalog & mobile size budgets
+npm test                # Jest unit tests (pure simulation & projection core, no WebGL required)
+npm run test:ui         # Playwright E2E gameplay suite (portrait 390×844 & i18n checks)
+npm run generate        # Regenerate @2x painterly WebP sprite atlases & JSON frame tables
+npm run generate:audio  # Regenerate offline FluidSynth soundtracks & audio SFX catalog
 ```
-
-### Asset Explorer
-
-Open `http://localhost:3000/?explorer=1` (or `?explorer=1` on any deployed URL) to inspect all 5 factions' 3D `.glb` models interactively.
 
 ---
 
-## Controls & Hotkeys
+## Controls (Touch & Desktop)
 
 | Input | Action |
 |---|---|
-| `WASD` / Arrow Keys / Right-drag | Pan camera |
-| Scroll wheel / Pinch | Zoom camera |
-| Middle-drag (or `Q`/`E`) | Rotate camera |
-| Left-click / Left-drag | Select unit, building, or box-select squad |
-| Right-click (with units selected) | Move / Attack / Gather |
-| `H` | Center camera on Castle |
-| `T` | Toggle Fog of War |
-| `M` | Toggle Mute |
-| `Esc` | Open Pause / Save / Settings menu |
+| **1-finger drag** / **Click-drag** | Pan camera (with smooth flick inertia on touch) |
+| **2-finger pinch** / **Mouse wheel** | Zoom camera centered on pinch midpoint or cursor |
+| **Right-edge `+` / `−` / `🏰` rail** | One-handed zoom and jump to Castle |
+| **Tap** / **Click** | Select building or unit; issue move / attack / mountain-survey order when units are selected |
+| **Build Placement mode** | Tap a green Build-Help spot to preview; tap again or press **✓ Build** to confirm |
+| **5-Tab Bottom Dock** | Open **Build**, **Settlers**, **Goods** (priority), **Army**, and **Map** (minimap, alerts, pings, couch chat) |
+| **Top Bar** | Expand full resource stockpile, check Free Settlers, toggle `1×`/`2×`/`4×` speed, pause, or open **Menu / Save / Audio / Language** |
 
 ---
 
 ## Documentation
 
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — v2 system architecture, data flow, and module map
-- **[AGENTS.md](AGENTS.md)** — project conventions, commands, guardrails, and roadmap
-- **[BASE.md](BASE.md)** — authoritative *Settlers IV History Edition* buildings, resources, units, and tutorial data
-- **[plans/IMPLEMENTATION_STATUS.md](plans/IMPLEMENTATION_STATUS.md)** — completed milestones and upcoming roadmap
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — v3 mobile isometric architecture, data flow, and module map
+- **[AGENTS.md](AGENTS.md)** — project conventions, commands, asset policy, and session log
+- **[BASE.md](BASE.md)** — authoritative *Settlers IV History Edition* buildings, resources, units, and tutorial reference
+- **[plans/IMPLEMENTATION_STATUS.md](plans/IMPLEMENTATION_STATUS.md)** — completed milestones and roadmap
 - **[tests/README.md](tests/README.md)** — unit & Playwright E2E testing guide

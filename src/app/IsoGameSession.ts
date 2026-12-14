@@ -1275,6 +1275,7 @@ export class IsoGameSession {
                 status,
                 secondsPerTick,
                 this.loop.state.isPaused,
+                this.loop.seatNations[b.ownerId] ?? 'romans',
               )
             : null;
         const effectiveStatus = production ? production.status : status;

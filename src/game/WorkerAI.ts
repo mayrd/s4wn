@@ -11,19 +11,31 @@ import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
 import { BuildingType, ResourceType, buildingInputs, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
-import { tickWorkerActivity, isWorkerActivityBuilding, WorkerVisualEvent } from './WorkerActivity';
+import {
+  tickWorkerActivity,
+  isWorkerActivityBuilding,
+  WorkerVisualEvent,
+  BuildingSpriteNation,
+} from './WorkerActivity';
 
 export class WorkerAI {
   private economy: Economy;
   private unitManager: UnitManager;
   private map: GameMap;
+  private nationResolver: (ownerId: number) => BuildingSpriteNation;
   private visualEvents: WorkerVisualEvent[] = [];
   private tickCount = 0;
 
-  constructor(economy: Economy, unitManager: UnitManager, map: GameMap) {
+  constructor(
+    economy: Economy,
+    unitManager: UnitManager,
+    map: GameMap,
+    nationResolver: (ownerId: number) => BuildingSpriteNation = () => 'romans',
+  ) {
     this.economy = economy;
     this.unitManager = unitManager;
     this.map = map;
+    this.nationResolver = nationResolver;
   }
 
   /** Drain pending visual events (falling trees, chop chips) for the 3D renderer. */
@@ -301,6 +313,7 @@ export class WorkerAI {
           this.map,
           this.visualEvents,
           this.tickCount,
+          this.nationResolver(building.ownerId),
         );
         if (isMulti) {
           if (unit.workPhase === 'working') workingBuildings.add(building.index);

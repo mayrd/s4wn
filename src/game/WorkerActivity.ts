@@ -34,10 +34,29 @@ export interface WorkerVisualEvent {
   kind?: 'wood' | 'stone' | 'grain';
 }
 
+export type BuildingSpriteNation = 'romans' | 'vikings' | 'mayans';
+
+export type DoorVisualStyle = 'door' | 'arch' | 'open';
+
+export interface BuildingDoorAnchor {
+  /** Horizontal offset in logical world px from building sprite anchor (0.5, 0.78). */
+  x: number;
+  /** Vertical offset in logical world px of the doorway bottom threshold from building anchor. */
+  y: number;
+  /** Doorway opening width in logical world px. */
+  w: number;
+  /** Doorway opening height in logical world px. */
+  h: number;
+  /** Building wall face hosting the doorway ('left' = SW wall, 'right' = SE wall). */
+  side: 'left' | 'right';
+  /** Visual doorway treatment: hinged wooden door, dark arch/tunnel glow only, or open-air entrance. */
+  style: DoorVisualStyle;
+}
+
 export interface BuildingWorkLayout {
   doorThreshold: { dx: number; dy: number };
   doorFront: { dx: number; dy: number };
-  doorPx: { x: number; y: number; side: 'left' | 'right' };
+  doorPx: BuildingDoorAnchor;
   inputPile: { dx: number; dy: number };
   station: { dx: number; dy: number; aimDx: number; aimDy: number } | null;
   tool: 'axe' | 'pickaxe' | 'scythe' | 'rod' | 'hammer' | 'saw';
@@ -164,14 +183,182 @@ export function isWorkerActivityBuilding(kind: BuildingType): boolean {
   return requiresSettler(kind) && productionInterval(kind) > 0 && buildingOutputs(kind).length > 0;
 }
 
-/** Resolve sprite-aligned doorway, courtyard input stack, and workstation offsets per building type. */
-export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
+export type BuildingDoorSuffix =
+  | 'woodcutter'
+  | 'forester'
+  | 'sawmill'
+  | 'stonecutter'
+  | 'mine'
+  | 'fisherman'
+  | 'waterworks'
+  | 'farm'
+  | 'mill'
+  | 'bakery'
+  | 'butcher'
+  | 'smelter'
+  | 'toolsmith'
+  | 'weaponsmith';
+
+/** Map a worker/production BuildingType to its sprite suffix in `buildings_atlas.json`. */
+export function buildingDoorSuffix(kind: BuildingType): BuildingDoorSuffix {
+  switch (kind) {
+    case BuildingType.Woodcutter:
+      return 'woodcutter';
+    case BuildingType.Forester:
+      return 'forester';
+    case BuildingType.Sawmill:
+      return 'sawmill';
+    case BuildingType.Stonecutter:
+      return 'stonecutter';
+    case BuildingType.Mine:
+    case BuildingType.CoalMine:
+    case BuildingType.IronOreMine:
+    case BuildingType.GoldMine:
+    case BuildingType.SulfurMine:
+      return 'mine';
+    case BuildingType.Fisherman:
+      return 'fisherman';
+    case BuildingType.Waterworks:
+      return 'waterworks';
+    case BuildingType.Farm:
+    case BuildingType.TrojanFarm:
+    case BuildingType.AgaveFarm:
+    case BuildingType.Vineyard:
+    case BuildingType.MushroomFarm:
+      return 'farm';
+    case BuildingType.Mill:
+      return 'mill';
+    case BuildingType.Bakery:
+      return 'bakery';
+    case BuildingType.Butcher:
+    case BuildingType.Slaughterhouse:
+    case BuildingType.PigRanch:
+    case BuildingType.GoatRanch:
+    case BuildingType.GooseRanch:
+    case BuildingType.SheepRanch:
+    case BuildingType.DonkeyRanch:
+      return 'butcher';
+    case BuildingType.Smelter:
+    case BuildingType.IronSmelter:
+    case BuildingType.GoldSmelter:
+      return 'smelter';
+    case BuildingType.Toolsmith:
+      return 'toolsmith';
+    case BuildingType.Weaponsmith:
+    case BuildingType.WeaponFoundry:
+      return 'weaponsmith';
+    default:
+      return 'mill';
+  }
+}
+
+/**
+ * Pixel-calibrated doorway anchors for every faction building sprite in `buildings_atlas.webp`
+ * (`anchor = (0.5, 0.78)`, `scale = 2`). `y` is the exact doorway bottom threshold in logical world px.
+ */
+export const BUILDING_DOOR_ANCHORS: Record<
+  BuildingSpriteNation,
+  Record<BuildingDoorSuffix, BuildingDoorAnchor>
+> = {
+  romans: {
+    woodcutter: { x: -19, y: -2, w: 8, h: 12, side: 'left', style: 'door' },
+    forester: { x: 12, y: -8, w: 8, h: 12, side: 'right', style: 'door' },
+    sawmill: { x: -32, y: -6, w: 8, h: 13, side: 'left', style: 'door' },
+    stonecutter: { x: -12, y: -7, w: 8, h: 12, side: 'left', style: 'arch' },
+    mine: { x: -2, y: -5, w: 13, h: 15, side: 'left', style: 'arch' },
+    fisherman: { x: -11, y: -4, w: 8, h: 13, side: 'left', style: 'door' },
+    waterworks: { x: -8, y: -4, w: 8, h: 12, side: 'left', style: 'open' },
+    farm: { x: 4, y: -10, w: 8, h: 12, side: 'right', style: 'door' },
+    mill: { x: -12, y: -4, w: 8, h: 13, side: 'left', style: 'door' },
+    bakery: { x: -11, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
+    butcher: { x: 12, y: -10, w: 8, h: 12, side: 'right', style: 'door' },
+    smelter: { x: -23, y: -11, w: 8, h: 12, side: 'left', style: 'door' },
+    toolsmith: { x: 30, y: -2, w: 8, h: 13, side: 'right', style: 'door' },
+    weaponsmith: { x: -23, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
+  },
+  vikings: {
+    woodcutter: { x: -19, y: -10, w: 8, h: 12, side: 'left', style: 'door' },
+    forester: { x: -17, y: -8, w: 8, h: 12, side: 'left', style: 'door' },
+    sawmill: { x: -5, y: -8, w: 9, h: 13, side: 'left', style: 'arch' },
+    stonecutter: { x: -15, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
+    mine: { x: 5, y: -4, w: 12, h: 15, side: 'left', style: 'arch' },
+    fisherman: { x: -13, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
+    waterworks: { x: -5, y: -6, w: 8, h: 12, side: 'left', style: 'open' },
+    farm: { x: -15, y: -11, w: 8, h: 12, side: 'left', style: 'door' },
+    mill: { x: -7, y: -8, w: 8, h: 13, side: 'left', style: 'door' },
+    bakery: { x: -15, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
+    butcher: { x: 11, y: -9, w: 8, h: 12, side: 'right', style: 'door' },
+    smelter: { x: 14, y: -7, w: 8, h: 12, side: 'right', style: 'door' },
+    toolsmith: { x: 17, y: -8, w: 8, h: 12, side: 'right', style: 'door' },
+    weaponsmith: { x: -21, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
+  },
+  mayans: {
+    woodcutter: { x: 10, y: -10, w: 8, h: 12, side: 'right', style: 'door' },
+    forester: { x: -14, y: -5, w: 8, h: 13, side: 'left', style: 'door' },
+    sawmill: { x: -27, y: -5, w: 9, h: 13, side: 'left', style: 'door' },
+    stonecutter: { x: -8, y: -6, w: 8, h: 12, side: 'left', style: 'open' },
+    mine: { x: 0, y: -3, w: 13, h: 15, side: 'left', style: 'arch' },
+    fisherman: { x: 10, y: -9, w: 8, h: 12, side: 'right', style: 'door' },
+    waterworks: { x: -10, y: -2, w: 8, h: 12, side: 'left', style: 'open' },
+    farm: { x: 8, y: -8, w: 8, h: 12, side: 'right', style: 'door' },
+    mill: { x: -14, y: -1, w: 9, h: 13, side: 'left', style: 'door' },
+    bakery: { x: -27, y: -8, w: 8, h: 13, side: 'left', style: 'door' },
+    butcher: { x: -13, y: -4, w: 8, h: 13, side: 'left', style: 'door' },
+    smelter: { x: 21, y: -11, w: 8, h: 12, side: 'right', style: 'door' },
+    toolsmith: { x: -24, y: -5, w: 8, h: 13, side: 'left', style: 'door' },
+    weaponsmith: { x: -22, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
+  },
+};
+
+/** Resolve the calibrated doorway pixel anchor for a building + faction sprite. */
+export function getBuildingDoorAnchor(
+  kind: BuildingType,
+  nation: BuildingSpriteNation = 'romans',
+): BuildingDoorAnchor {
+  const table = BUILDING_DOOR_ANCHORS[nation] ?? BUILDING_DOOR_ANCHORS.romans;
+  return table[buildingDoorSuffix(kind)];
+}
+
+/**
+ * Convert a logical pixel doorway anchor `(x, y)` relative to the building tile origin
+ * into exact 2:1 isometric tile offsets (`doorThreshold`) and an outward courtyard step
+ * (`doorFront`) perpendicular to the doorway wall face (`left` = SW wall, `right` = SE wall).
+ */
+export function doorPxToTileOffsets(doorPx: BuildingDoorAnchor): {
+  doorThreshold: { dx: number; dy: number };
+  doorFront: { dx: number; dy: number };
+} {
+  // Exact inverse of tileToIso(dx, dy) = ((dx - dy) * 32, (dx + dy) * 16)
+  const tx = doorPx.x / 64 + doorPx.y / 32;
+  const ty = doorPx.y / 32 - doorPx.x / 64;
+  const stepX = doorPx.side === 'right' ? 0.48 : 0.10;
+  const stepY = doorPx.side === 'right' ? 0.10 : 0.48;
+  return {
+    doorThreshold: {
+      dx: Math.round(tx * 1000) / 1000,
+      dy: Math.round(ty * 1000) / 1000,
+    },
+    doorFront: {
+      dx: Math.round((tx + stepX) * 1000) / 1000,
+      dy: Math.round((ty + stepY) * 1000) / 1000,
+    },
+  };
+}
+
+/** Resolve sprite-aligned doorway, courtyard input stack, and workstation offsets per building type & faction. */
+export function getBuildingWorkLayout(
+  kind: BuildingType,
+  nation: BuildingSpriteNation = 'romans',
+): BuildingWorkLayout {
+  const doorPx = getBuildingDoorAnchor(kind, nation);
+  const { doorThreshold, doorFront } = doorPxToTileOffsets(doorPx);
+
   switch (kind) {
     case BuildingType.Sawmill:
       return {
-        doorThreshold: { dx: -0.34, dy: 0.44 },
-        doorFront: { dx: -0.10, dy: 0.86 },
-        doorPx: { x: -31, y: -4, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.04, dy: 1.06 },
         station: { dx: 0.72, dy: -0.14, aimDx: 0.96, aimDy: -0.40 },
         tool: 'saw',
@@ -181,9 +368,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
       };
     case BuildingType.Toolsmith:
       return {
-        doorThreshold: { dx: 0.44, dy: -0.24 },
-        doorFront: { dx: 0.78, dy: 0.04 },
-        doorPx: { x: 24, y: -5, side: 'right' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.18, dy: 0.96 },
         station: { dx: 0.34, dy: 0.48, aimDx: 0.15, aimDy: 0.15 },
         tool: 'hammer',
@@ -194,9 +381,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     case BuildingType.Weaponsmith:
     case BuildingType.WeaponFoundry:
       return {
-        doorThreshold: { dx: -0.24, dy: 0.42 },
-        doorFront: { dx: -0.08, dy: 0.82 },
-        doorPx: { x: -21, y: -5, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.18, dy: 1.04 },
         station: { dx: 0.48, dy: 0.34, aimDx: 0.35, aimDy: -0.05 },
         tool: 'hammer',
@@ -208,9 +395,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     case BuildingType.IronSmelter:
     case BuildingType.GoldSmelter:
       return {
-        doorThreshold: { dx: -0.10, dy: 0.32 },
-        doorFront: { dx: 0.04, dy: 0.74 },
-        doorPx: { x: -12, y: -6, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.14, dy: 1.04 },
         station: { dx: 0.38, dy: 0.36, aimDx: 0.20, aimDy: -0.05 },
         tool: 'hammer',
@@ -220,9 +407,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
       };
     case BuildingType.Bakery:
       return {
-        doorThreshold: { dx: -0.10, dy: 0.32 },
-        doorFront: { dx: 0.02, dy: 0.76 },
-        doorPx: { x: -12, y: -6, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.16, dy: 1.04 },
         station: { dx: 0.56, dy: 0.24, aimDx: 0.70, aimDy: -0.08 },
         tool: 'hammer',
@@ -238,9 +425,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     case BuildingType.SheepRanch:
     case BuildingType.DonkeyRanch:
       return {
-        doorThreshold: { dx: -0.08, dy: 0.30 },
-        doorFront: { dx: 0.02, dy: 0.74 },
-        doorPx: { x: -10, y: -8, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.18, dy: 1.02 },
         station: { dx: 0.08, dy: 0.72, aimDx: -0.15, aimDy: 0.35 },
         tool: 'axe',
@@ -251,9 +438,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     case BuildingType.Woodcutter:
     case BuildingType.Forester:
       return {
-        doorThreshold: { dx: -0.22, dy: 0.36 },
-        doorFront: { dx: -0.12, dy: 0.80 },
-        doorPx: { x: -19, y: -4, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.16, dy: 1.02 },
         station: null,
         tool: 'axe',
@@ -263,9 +450,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
       };
     case BuildingType.Stonecutter:
       return {
-        doorThreshold: { dx: -0.10, dy: 0.32 },
-        doorFront: { dx: 0.02, dy: 0.76 },
-        doorPx: { x: -12, y: -7, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.16, dy: 1.02 },
         station: null,
         tool: 'pickaxe',
@@ -279,9 +466,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     case BuildingType.AgaveFarm:
     case BuildingType.MushroomFarm:
       return {
-        doorThreshold: { dx: 0.02, dy: 0.32 },
-        doorFront: { dx: 0.14, dy: 0.76 },
-        doorPx: { x: -2, y: -7, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.16, dy: 1.02 },
         station: null,
         tool: 'scythe',
@@ -292,9 +479,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     case BuildingType.Fisherman:
     case BuildingType.Waterworks:
       return {
-        doorThreshold: { dx: -0.10, dy: 0.34 },
-        doorFront: { dx: 0.04, dy: 0.78 },
-        doorPx: { x: -10, y: -5, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.16, dy: 1.02 },
         station: null,
         tool: 'rod',
@@ -305,9 +492,9 @@ export function getBuildingWorkLayout(kind: BuildingType): BuildingWorkLayout {
     default: {
       const mine = isFoodMine(kind);
       return {
-        doorThreshold: { dx: -0.10, dy: 0.34 },
-        doorFront: { dx: 0.04, dy: 0.76 },
-        doorPx: { x: -12, y: -4, side: 'left' },
+        doorThreshold,
+        doorFront,
+        doorPx,
         inputPile: { dx: -0.16, dy: 1.02 },
         station: null,
         tool: mine ? 'pickaxe' : 'hammer',
@@ -615,6 +802,7 @@ export function tickWorkerActivity(
   map: GameMap,
   events: WorkerVisualEvent[],
   _tickCounter: number,
+  nation: BuildingSpriteNation = 'romans',
 ): boolean {
   const job = FIELD_JOBS[building.kind];
   const isWorkshop = !job && economy.getRequiresSettler(building.kind) && economy.getBuildingOutputs(building.kind).length > 0;
@@ -642,7 +830,7 @@ export function tickWorkerActivity(
   building.workerDriven = true;
   building.productionCounter = 0;
 
-  const layout = getBuildingWorkLayout(building.kind);
+  const layout = getBuildingWorkLayout(building.kind, nation);
   const slotIdx = Math.max(0, building.assignedSettlers.indexOf(unit.id));
   const slotOffX = slotIdx * 0.14;
   const slotOffY = slotIdx * 0.10;
@@ -1333,6 +1521,7 @@ export function computeBuildingProductionInfo(
   status: BuildingHealthStatus,
   secondsPerTick: number,
   gamePaused = false,
+  nation: BuildingSpriteNation = 'romans',
 ): BuildingProductionInfo | null {
   if (building.constructionProgress < 1.0 || !isWorkerActivityBuilding(building.kind)) {
     return null;
@@ -1434,7 +1623,7 @@ export function computeBuildingProductionInfo(
     null;
 
   const job = FIELD_JOBS[building.kind];
-  const layout = getBuildingWorkLayout(building.kind);
+  const layout = getBuildingWorkLayout(building.kind, nation);
   const slotIdx = worker ? Math.max(0, building.assignedSettlers.indexOf(worker.id)) : 0;
   const slotOffX = slotIdx * 0.14;
   const slotOffY = slotIdx * 0.10;

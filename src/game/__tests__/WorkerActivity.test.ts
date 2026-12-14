@@ -5,8 +5,16 @@ import { UnitManager } from '../UnitManager';
 import { WorkerAI } from '../WorkerAI';
 import { Terrain, UnitKind } from '../types';
 import { BuildingType, ResourceType } from '../../economy/types';
-import { computeBuildingProductionInfo, tickWorkerActivity, WorkerVisualEvent } from '../WorkerActivity';
+import {
+  BUILDING_DOOR_ANCHORS,
+  BuildingSpriteNation,
+  computeBuildingProductionInfo,
+  getBuildingWorkLayout,
+  tickWorkerActivity,
+  WorkerVisualEvent,
+} from '../WorkerActivity';
 import { evaluateBuildingStatus } from '../BuildCapabilities';
+import { tileToIso } from '../../iso/IsoProjection';
 
 function createFlatGrassMap(size = 28): GameMap {
   const map = new GameMap(size, size);
@@ -484,5 +492,100 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
     expect(emptyWc.activityState).toBe('idle');
     expect(emptyWc.progress).toBe(0);
     expect(emptyWc.nextReadySeconds).toBeNull();
+  });
+
+  test('all 14 worker buildings x 3 factions project doorThreshold directly onto doorPx and respect faction doorway sides & styles', () => {
+    const nations: BuildingSpriteNation[] = ['romans', 'vikings', 'mayans'];
+    const kinds: BuildingType[] = [
+      BuildingType.Woodcutter,
+      BuildingType.Forester,
+      BuildingType.Sawmill,
+      BuildingType.Stonecutter,
+      BuildingType.Mine,
+      BuildingType.Fisherman,
+      BuildingType.Waterworks,
+      BuildingType.Farm,
+      BuildingType.Mill,
+      BuildingType.Bakery,
+      BuildingType.Butcher,
+      BuildingType.Smelter,
+      BuildingType.Toolsmith,
+      BuildingType.Weaponsmith,
+    ];
+
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.romans)).toHaveLength(14);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.vikings)).toHaveLength(14);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.mayans)).toHaveLength(14);
+
+    for (const nation of nations) {
+      for (const kind of kinds) {
+        const layout = getBuildingWorkLayout(kind, nation);
+        expect(layout.doorPx.w).toBeGreaterThanOrEqual(8);
+        expect(layout.doorPx.h).toBeGreaterThanOrEqual(12);
+
+        // World doorThreshold must project right back onto the calibrated texture doorway threshold
+        const proj = tileToIso(layout.doorThreshold.dx, layout.doorThreshold.dy, 0);
+        expect(Math.abs(proj.x - layout.doorPx.x)).toBeLessThanOrEqual(0.25);
+        expect(Math.abs(proj.y - layout.doorPx.y)).toBeLessThanOrEqual(0.25);
+
+        // doorFront must step downward and outward along the doorway wall normal
+        const frontProj = tileToIso(layout.doorFront.dx, layout.doorFront.dy, 0);
+        expect(frontProj.y).toBeGreaterThan(proj.y + 5);
+        if (layout.doorPx.side === 'right') {
+          expect(frontProj.x).toBeGreaterThan(proj.x + 5);
+        } else {
+          expect(frontProj.x).toBeLessThan(proj.x - 5);
+        }
+      }
+    }
+
+    // Faction-specific doorway faces match each faction's painted sprite architecture
+    expect(getBuildingWorkLayout(BuildingType.Toolsmith, 'romans').doorPx.side).toBe('right');
+    expect(getBuildingWorkLayout(BuildingType.Toolsmith, 'vikings').doorPx.side).toBe('right');
+    expect(getBuildingWorkLayout(BuildingType.Toolsmith, 'mayans').doorPx.side).toBe('left');
+
+    expect(getBuildingWorkLayout(BuildingType.Smelter, 'romans').doorPx.side).toBe('left');
+    expect(getBuildingWorkLayout(BuildingType.Smelter, 'vikings').doorPx.side).toBe('right');
+    expect(getBuildingWorkLayout(BuildingType.Smelter, 'mayans').doorPx.side).toBe('right');
+
+    // Open-air wells omit hinged wooden doors; cave mines render archways without wooden door leaves
+    for (const nation of nations) {
+      expect(getBuildingWorkLayout(BuildingType.Waterworks, nation).doorPx.style).toBe('open');
+      expect(getBuildingWorkLayout(BuildingType.Mine, nation).doorPx.style).toBe('arch');
+    }
+
+    // WorkerAI routes workers through their faction's calibrated doorway threshold
+    const map = createFlatGrassMap(20);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+    const smelter = economy.tryPlaceBuilding(BuildingType.Smelter, 10, 10, map, 1)!;
+    smelter.constructionProgress = 1.0;
+    smelter.isActive = true;
+    smelter.inputBuffer[ResourceType.IronOre as number] = 2;
+    smelter.inputBuffer[ResourceType.Coal as number] = 2;
+
+    const um = new UnitManager();
+    const worker = um.spawnUnit(UnitKind.Settler, 10, 10.6);
+    worker.ownerId = 1;
+    worker.assignTo(smelter.index);
+    worker.isInsideBuilding = true;
+    worker.workPhase = 'inside';
+    worker.workTimer = 0;
+    smelter.assignedSettlers.push(worker.id);
+
+    const mayanSmelterDoor = getBuildingWorkLayout(BuildingType.Smelter, 'mayans');
+    const ai = new WorkerAI(economy, um, map, (ownerId) => (ownerId === 1 ? 'mayans' : 'romans'));
+    let exitedAtMayanDoor = false;
+    for (let t = 0; t < 12; t++) {
+      ai.tick();
+      if ((worker.workPhase as string) === 'exiting_door') {
+        expect(Math.abs(worker.x - (smelter.x + mayanSmelterDoor.doorThreshold.dx))).toBeLessThan(0.25);
+        expect(Math.abs(worker.y - (smelter.y + mayanSmelterDoor.doorThreshold.dy))).toBeLessThan(0.25);
+        exitedAtMayanDoor = true;
+        break;
+      }
+    }
+    expect(exitedAtMayanDoor).toBe(true);
   });
 });
