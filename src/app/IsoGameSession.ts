@@ -40,6 +40,7 @@ import {
   RoomStatePayload,
   computeStateChecksum,
 } from '../core/MultiplayerNetcode';
+import { BASE_ANIM_PACE } from '../iso/IsoAnimationMath';
 import { IsoCamera } from '../iso/IsoCamera';
 import { IsoInputController } from '../iso/IsoInputController';
 import {
@@ -185,7 +186,7 @@ export class IsoGameSession {
 
     if (!this.loop.state.isPaused) {
       const speedScale = Math.max(0.5, this.loop.state.gameSpeed);
-      this.wildlife.update(dt * 0.6 * speedScale);
+      this.wildlife.update(dt * 0.35 * speedScale);
       this.sound.updateAmbience(dt);
 
       this.ecologyTimer += dt;
@@ -283,7 +284,9 @@ export class IsoGameSession {
     }
 
     // Age FX arrays smoothly with speed
-    const fxDt = this.loop.state.isPaused ? 0 : dt * Math.min(2.5, Math.max(0.5, this.loop.state.gameSpeed));
+    const fxDt = this.loop.state.isPaused
+      ? 0
+      : dt * Math.min(3.0, Math.max(0.5, this.loop.state.gameSpeed)) * BASE_ANIM_PACE;
     this.pings = this.pings.filter((p) => {
       p.age += dt;
       return p.age < 5.0;

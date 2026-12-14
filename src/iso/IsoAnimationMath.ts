@@ -11,6 +11,9 @@ import type { BuildingData } from '../game/Economy';
 import { UnitState } from '../game/types';
 import { velocityToIsoFacing } from './IsoProjection';
 
+/** Calm animation clock multiplier at 1× speed so visual loops match the relaxed 2.5 Hz simulation pace. */
+export const BASE_ANIM_PACE = 0.6;
+
 /** World-space scale constants keeping settlers, wares, and wildlife proportioned to buildings. */
 export const UNIT_WORLD_SCALE = 0.56;
 export const CARRIED_WARE_SCALE = 0.62;
@@ -266,15 +269,15 @@ export function stepUnitMotionTrack(
     if (track.idleDuration < 0.8) track.idleDuration = 1.4;
 
     track.walkDist += moveStepDist > 0.0005 ? moveStepDist : 0.025;
-    walkFrame = Math.floor(track.walkDist * 6.4) % 6;
+    walkFrame = Math.floor(track.walkDist * 9.0) % 6;
 
-    const halfIdx = Math.floor(track.walkDist * 4.26);
+    const halfIdx = Math.floor(track.walkDist * 6.0);
     if (halfIdx !== track.lastStepHalf) {
       steppedNow = true;
       track.lastStepHalf = halfIdx;
     }
 
-    const strideWave = Math.sin(track.walkDist * Math.PI * 2.13);
+    const strideWave = Math.sin(track.walkDist * Math.PI * 3.0);
     const bounce = Math.abs(strideWave);
     bobY = -bounce * 2.4;
     scaleY = 1 + (bounce - 0.5) * 0.036;

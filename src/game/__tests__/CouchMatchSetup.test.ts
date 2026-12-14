@@ -1,4 +1,5 @@
 import { createCouchMatch, evaluateCouchMatchOutcome } from '../CouchMatchSetup';
+import { GameLoop } from '../GameLoop';
 import { BuildingType, ResourceType } from '../../economy/types';
 
 describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
@@ -75,7 +76,7 @@ describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
       ],
     });
     for (let i = 0; i < 30; i++) {
-      loop.update(0.2);
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
     }
     expect(loop.state.ticks).toBeGreaterThanOrEqual(30);
     expect(evaluateCouchMatchOutcome(loop, 1)).toBe('playing');
@@ -123,7 +124,7 @@ describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
 
     // Move camera far away so tick uses updateVisibilityCulled(), then verify border +1 margin stays visible
     loop.viewCuller.setCenter(0, 0);
-    loop.update(0.21);
+    loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
     assertP1BorderVisible();
   });
 });

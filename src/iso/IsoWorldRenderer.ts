@@ -20,6 +20,7 @@ import { Terrain, UnitKind, UnitState } from '../game/types';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
+  BASE_ANIM_PACE,
   type BuildingAnimState,
   type BuildingIdlePose,
   type BuildingIdleTrack,
@@ -253,11 +254,12 @@ export class IsoWorldRenderer {
   ): void {
     if (!this.initialized) return;
     const paused = loop.state.isPaused;
-    const speedMult = Math.min(2.5, Math.max(0.5, loop.state.gameSpeed));
+    const speedMult = Math.min(3.0, Math.max(0.5, loop.state.gameSpeed));
     if (!paused) {
-      this.elapsed += dt;
-      this.simElapsed += dt * speedMult;
-      for (const mote of this.footDust) mote.age += dt * speedMult;
+      const animDt = dt * speedMult * BASE_ANIM_PACE;
+      this.elapsed += dt * BASE_ANIM_PACE;
+      this.simElapsed += animDt;
+      for (const mote of this.footDust) mote.age += animDt;
       this.footDust = this.footDust.filter((m) => m.age < m.maxAge);
     }
 

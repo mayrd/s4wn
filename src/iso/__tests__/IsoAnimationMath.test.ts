@@ -3,6 +3,7 @@ import { GameLoop } from '../../game/GameLoop';
 import { Map as GameMap } from '../../game/Map';
 import { UnitState } from '../../game/types';
 import {
+  BASE_ANIM_PACE,
   computeBuildingAnimationState,
   computeFallingTreePose,
   computeSproutSaplingScale,
@@ -10,9 +11,10 @@ import {
   stepUnitMotionTrack,
 } from '../IsoAnimationMath';
 
-describe('Halved GameLoop Base Speed (5 Hz)', () => {
-  test('BASE_TICK_INTERVAL is 0.2s (5 ticks/sec) and getTickAlpha interpolates [0..1)', () => {
-    expect(GameLoop.BASE_TICK_INTERVAL).toBeCloseTo(0.2, 6);
+describe('Calm GameLoop Base Speed (2.5 Hz)', () => {
+  test('BASE_TICK_INTERVAL is 0.4s (2.5 ticks/sec), BASE_ANIM_PACE is 0.6, and getTickAlpha interpolates [0..1)', () => {
+    expect(GameLoop.BASE_TICK_INTERVAL).toBeCloseTo(0.4, 6);
+    expect(BASE_ANIM_PACE).toBeCloseTo(0.6, 6);
 
     const map = new GameMap(20, 20);
     const loop = new GameLoop(map);
@@ -21,20 +23,20 @@ describe('Halved GameLoop Base Speed (5 Hz)', () => {
     expect(loop.state.ticks).toBe(0);
     expect(loop.getTickAlpha()).toBeCloseTo(0, 5);
 
-    // At 1x speed, 0.10s is half a tick — should not fire a tick yet
-    loop.update(0.1);
+    // At 1x speed, 0.20s is half a tick — should not fire a tick yet
+    loop.update(0.2);
     expect(loop.state.ticks).toBe(0);
     expect(loop.getTickAlpha()).toBeCloseTo(0.5, 5);
 
-    // Another 0.11s advances past 0.20s -> triggers exactly 1 tick at 1x speed
-    loop.update(0.11);
+    // Another 0.21s advances past 0.40s -> triggers exactly 1 tick at 1x speed
+    loop.update(0.21);
     expect(loop.state.ticks).toBe(1);
     expect(loop.getTickAlpha()).toBeGreaterThanOrEqual(0);
-    expect(loop.getTickAlpha()).toBeLessThan(0.2);
+    expect(loop.getTickAlpha()).toBeLessThan(0.1);
 
-    // At 2x speed, 0.11s reaches 0.22s simulated time -> triggers 1 tick
+    // At 2x speed, 0.21s reaches 0.42s simulated time -> triggers 1 tick
     loop.setGameSpeed(2.0);
-    loop.update(0.11);
+    loop.update(0.21);
     expect(loop.state.ticks).toBe(2);
   });
 });

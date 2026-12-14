@@ -104,7 +104,7 @@ export class GameLoop {
   /** Per-tick callbacks for external subscribers (e.g. UI panels, debug tools). */
   private tickSubscribers: Array<(gameLoop: GameLoop) => void> = [];
 
-  static readonly BASE_TICK_INTERVAL: number = 1.0 / 5; // 5 Hz normal pace (half of legacy 10 Hz)
+  static readonly BASE_TICK_INTERVAL: number = 1.0 / 2.5; // 2.5 Hz calm Settlers IV normal pace (0.4s/tick; 2×=5 Hz, 4×=10 Hz)
   static readonly TERRITORY_VISIBILITY_MARGIN = 1; // Always reveal 1 tile past visible territory borders
 
   private tickAccumulator: number = 0;

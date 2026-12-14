@@ -110,7 +110,7 @@ describe('Diplomacy & Tribute System', () => {
     loop.diplomacy.proposePeace();
     loop.diplomacy.proposeAlliance();
 
-    loop.update(0.2);
+    loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
     expect(map.get(15, 15)!.visibility).toBeGreaterThan(0);
 
     const restored = new DiplomacyManager();
@@ -130,7 +130,7 @@ describe('Diplomacy & Tribute System', () => {
     const loop = new GameLoop(map);
 
     // Hostile: Owner 2 territory and its 1-tile outer margin stay fogged
-    loop.update(0.2);
+    loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
     expect(map.get(13, 13)!.visibility).toBe(0);
     expect(map.get(11, 11)!.visibility).toBe(0);
     expect(map.isExplored(11, 11)).toBe(false);
