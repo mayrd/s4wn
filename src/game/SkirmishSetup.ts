@@ -123,7 +123,16 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   // ── Player 1 (Romans / Vikings) — SW quadrant ───────────────────────
   const px = Math.floor(map.width * 0.28);
   const py = Math.floor(map.height * 0.28);
-  addCompletedBuilding(eco, BuildingType.Castle, px, py, PLAYER_ID);
+  const p1Castle = addCompletedBuilding(eco, BuildingType.Castle, px, py, PLAYER_ID);
+
+  // Starting Castle garrison (1 Swordsman + 1 Bowman = 2/6) so Castle banner & defense start active
+  for (const kind of [UnitKind.Swordsman, UnitKind.Bowman]) {
+    const g = loop.unitManager.spawnUnit(kind, p1Castle.x, p1Castle.y);
+    g.ownerId = PLAYER_ID;
+    g.stance = UnitStance.Defensive;
+    eco.garrisonUnit(p1Castle.index, g.id);
+    g.garrison(p1Castle.index);
+  }
 
   // Physical starting supply crates beside the Castle for carriers & visual life
   for (let i = 0; i < 4; i++) {
@@ -166,7 +175,14 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   // ── Player 2 (Enemy Outpost) — NE quadrant ──────────────────────────
   const ex = Math.floor(map.width * 0.72);
   const ey = Math.floor(map.height * 0.72);
-  addCompletedBuilding(eco, BuildingType.Castle, ex, ey, ENEMY_ID);
+  const p2Castle = addCompletedBuilding(eco, BuildingType.Castle, ex, ey, ENEMY_ID);
+  for (const kind of [UnitKind.Swordsman, UnitKind.Bowman]) {
+    const g = loop.unitManager.spawnUnit(kind, p2Castle.x, p2Castle.y);
+    g.ownerId = ENEMY_ID;
+    g.stance = UnitStance.StandGround;
+    eco.garrisonUnit(p2Castle.index, g.id);
+    g.garrison(p2Castle.index);
+  }
   const enemyTower = addCompletedBuilding(eco, BuildingType.GuardTower, ex - 6, ey - 5, ENEMY_ID);
 
   const eUnits: Array<[UnitKind, number, number]> = [

@@ -7,21 +7,24 @@
 import { BuildingType, RESOURCE_COUNT } from '../economy/types';
 import { GameAlert } from '../game/AlertInbox';
 import type { BuildingHealthStatus } from '../game/BuildCapabilities';
+import type { BuildingProductionInfo } from '../game/WorkerActivity';
 import { DecorationTier } from '../game/Decorations';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { Terrain } from '../game/types';
 import { CouchNation, CouchSeatConfig, SeatPlayerId } from '../game/CouchMatchSetup';
 import { MatchStatsData } from '../game/MatchStats';
 import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
+import type { BuildSubTab } from '../economy/buildCategories';
 
+export type { BuildSubTab };
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
-export type BuildSubTab = 'raw' | 'food' | 'settlement' | 'decor';
 export type MapSizeOption = 56 | 72 | 88;
 
 export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
   ownerId: number;
+  isHostile: boolean;
   x: number;
   y: number;
   hp: number;
@@ -38,6 +41,7 @@ export interface SelectedBuildingSnapshot {
   statusLabel: string;
   veinRemaining: number | null;
   veinMax: number | null;
+  production: BuildingProductionInfo | null;
 }
 
 export interface SelectedUnitsSnapshot {
@@ -131,7 +135,10 @@ export interface GameCommands {
   startSetWorkArea: () => void;
   recruitFromSelected: (kind: 'swordsman' | 'archer' | 'geologist') => void;
   garrisonSelectedTower: () => void;
+  ungarrisonSelectedTower: () => void;
   demolishSelectedBuilding: () => void;
+  attackSelectedBuilding: () => void;
+  clearSelection: () => void;
 
   // Settlers & Army actions
   selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'geologists') => void;

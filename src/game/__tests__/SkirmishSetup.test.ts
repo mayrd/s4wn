@@ -15,9 +15,30 @@ describe('SkirmishSetup & Core Fixes', () => {
 
     const p1Castle = p1Buildings[0];
     const p2Castle = p2Buildings[0];
+    expect(p1Castle.garrisonUnitIds).toHaveLength(2);
+    expect(p2Castle.garrisonUnitIds).toHaveLength(2);
     expect(loop.map.get(p1Castle.x, p1Castle.y)?.territory).toBe(PLAYER_ID);
     expect(loop.map.get(p2Castle.x, p2Castle.y)?.territory).toBe(ENEMY_ID);
     expect(checkMatchOutcome(loop)).toBe('playing');
+
+    // Every Player 1 territory tile + 1-tile outer border margin is visible and explored
+    for (let y = 0; y < loop.map.height; y++) {
+      for (let x = 0; x < loop.map.width; x++) {
+        if (loop.map.get(x, y)?.territory !== PLAYER_ID) continue;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nt = loop.map.get(x + dx, y + dy);
+            if (!nt) continue;
+            expect(nt.visibility).toBeGreaterThan(0);
+            expect(loop.map.isExplored(x + dx, y + dy)).toBe(true);
+          }
+        }
+      }
+    }
+
+    // Enemy Castle territory remains unrevealed
+    expect(loop.map.get(p2Castle.x, p2Castle.y)?.visibility).toBe(0);
+    expect(loop.map.isExplored(p2Castle.x, p2Castle.y)).toBe(false);
   });
 
   test('CombatAI does not friendly-fire units with the same ownerId', () => {

@@ -45,9 +45,21 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('dock-army')).toBeVisible();
     await expect(page.getByTestId('dock-map')).toBeVisible();
 
-    // 5. Open Build Drawer, verify manual road paving button is gone, choose Woodcutter -> placement confirm bar appears
+    // 5. Open Build Drawer, verify separated Food/Smiths and Town/Military categories & no road button, choose Woodcutter
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-drawer')).toBeVisible();
+    await page.getByTestId('build-subtab-food').click();
+    await expect(page.getByTestId('build-btn-7')).toBeVisible(); // BuildingType.Bakery
+    await expect(page.getByTestId('build-btn-4')).toHaveCount(0); // Toolsmith moved to Smiths
+    await page.getByTestId('build-subtab-smiths').click();
+    await expect(page.getByTestId('build-btn-4')).toBeVisible(); // Toolsmith
+    await expect(page.getByTestId('build-btn-5')).toBeVisible(); // Weaponsmith
+    await page.getByTestId('build-subtab-settlement').click();
+    await expect(page.getByTestId('build-btn-82')).toBeVisible(); // SmallResidence
+    await expect(page.getByTestId('build-btn-18')).toHaveCount(0); // GuardTower moved to Military
+    await page.getByTestId('build-subtab-military').click();
+    await expect(page.getByTestId('build-btn-18')).toBeVisible(); // GuardTower
+    await expect(page.getByTestId('build-btn-16')).toBeVisible(); // Barracks
     await page.getByTestId('build-subtab-decor').click();
     await expect(page.getByTestId('build-btn-road')).toHaveCount(0);
     await page.getByTestId('build-subtab-raw').click();
@@ -59,6 +71,218 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('btn-confirm-place')).toBeDisabled();
     await page.getByTestId('btn-cancel-mode').click();
     await expect(page.getByTestId('placement-bar')).not.toBeVisible();
+
+    // 5b. Select Player Castle -> starts garrisoned (2/6); Deploy -1 drops to 1/6 and Garrison +1 restores 2/6
+    await page.mouse.click(195, 422);
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
+    await page.getByTestId('btn-ungarrison').click();
+    await expect(page.getByTestId('selection-sheet')).toContainText('1/6');
+    await page.getByTestId('btn-garrison').click();
+    await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
+    await page.getByTestId('btn-close-selection').click();
+    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
+
+    // 5c. Select hostile enemy GuardTower -> Attack button appears, dispatches soldiers & deals real siege damage
+    const targetTowerHpBefore = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          loop: {
+            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number; x: number; y: number }> };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const enemyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1 && b.hp > 0);
+      if (!enemyTower) throw new Error('Missing enemy GuardTower');
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = enemyTower.index;
+      s.syncStore();
+      return enemyTower.hp;
+    });
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('btn-attack-building')).toBeVisible();
+    await page.getByTestId('btn-attack-building').click();
+
+    const siegeResult = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            state: { ticks: number };
+            update: (dt: number) => void;
+            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number; x: number; y: number }> };
+            unitManager: {
+              getAliveUnits: () => Array<{
+                id: number;
+                ownerId: number;
+                x: number;
+                y: number;
+                stance: number;
+                path: unknown;
+                attackBuildingIndex: number | null;
+                garrisonBuildingIndex: number | null;
+              }>;
+            };
+          };
+          clearSelection: () => void;
+        };
+      }).s4wnSession!;
+      const tower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1) ??
+        s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId === 1)!;
+      const aliveUnits = s.loop.unitManager.getAliveUnits();
+      const assigned = aliveUnits.filter(
+        (u) => u.ownerId === 1 && u.attackBuildingIndex === tower.index,
+      );
+      const aggressiveCount = assigned.filter((u) => u.stance === 0).length;
+
+      // Clear outdoor enemy guards within 9 tiles so the positioned attacker directly sieges the tower
+      for (const u of aliveUnits) {
+        if (
+          u.ownerId !== 1 &&
+          u.garrisonBuildingIndex === null &&
+          Math.hypot(u.x - tower.x, u.y - tower.y) <= 9
+        ) {
+          u.x = 1;
+          u.y = 1;
+          u.path = null;
+        }
+      }
+      if (assigned.length > 0) {
+        assigned[0].x = tower.x - 2;
+        assigned[0].y = tower.y;
+      }
+      for (let t = 0; t < 12; t++) {
+        s.loop.update(0.4);
+      }
+      s.clearSelection();
+      return {
+        assignedCount: assigned.length,
+        aggressiveCount,
+        hpAfter: tower.hp,
+        ownerAfter: tower.ownerId,
+      };
+    });
+    expect(siegeResult.assignedCount).toBeGreaterThan(0);
+    expect(siegeResult.aggressiveCount).toBe(siegeResult.assignedCount);
+    expect(siegeResult.hpAfter < targetTowerHpBefore || siegeResult.ownerAfter === 1).toBe(true);
+
+    // 5d. Select a local Sawmill with inputs, output stack, and active worker -> production telemetry renders accurately
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          clearSelection: () => void;
+          loop: {
+            map: { width: number; height: number; get: (x: number, y: number) => { territory: number } | undefined };
+            update: (dt: number) => void;
+            economy: {
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+                isActive: boolean;
+                targetPaused?: boolean;
+                inputBuffer: number[];
+                assignedSettlers: number[];
+              }>;
+              addResource: (res: number, amt: number, ownerId?: number) => void;
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => {
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+                isActive: boolean;
+                targetPaused?: boolean;
+                inputBuffer: number[];
+                assignedSettlers: number[];
+              } | null;
+              logistics: {
+                spawnItem: (res: number, x: number, y: number) => void;
+              };
+            };
+            unitManager: {
+              spawnUnit: (kind: number, x: number, y: number) => {
+                id: number;
+                ownerId: number;
+                assignTo: (idx: number) => void;
+                workPhase: string;
+                workTimer: number;
+              };
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const econ = s.loop.economy;
+      let sm = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 1 && b.hp > 0) ?? null;
+      if (!sm) {
+        econ.addResource(11, 20, 1);
+        econ.addResource(4, 20, 1);
+        const castle = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+        const cx = castle ? castle.x : 18;
+        const cy = castle ? castle.y : 18;
+        outer: for (let r = 3; r <= 14; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const tx = Math.round(cx + dx);
+              const ty = Math.round(cy + dy);
+              if (s.loop.map.get(tx, ty)?.territory !== 1) continue;
+              const placed = econ.tryPlaceBuilding(1, tx, ty, s.loop.map, 1);
+              if (placed) {
+                sm = placed;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+      if (!sm) throw new Error('Failed to place/locate Sawmill for production telemetry E2E check');
+      sm.constructionProgress = 1.0;
+      sm.isComplete = true;
+      sm.isActive = true;
+      sm.targetPaused = false;
+      sm.inputBuffer[0] = Math.max(sm.inputBuffer[0] ?? 0, 2);
+      if (sm.assignedSettlers.length === 0) {
+        const w = s.loop.unitManager.spawnUnit(0, sm.x, sm.y + 0.6);
+        w.ownerId = 1;
+        w.assignTo(sm.index);
+        w.workPhase = 'inside';
+        w.workTimer = 0;
+        sm.assignedSettlers.push(w.id);
+      }
+      econ.logistics.spawnItem(11, sm.x, sm.y + 1);
+      for (let t = 0; t < 3; t++) {
+        s.loop.update(0.4);
+      }
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = sm.index;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('prod-info')).toBeVisible();
+    await expect(page.getByTestId('prod-state')).toContainText(/Producing/);
+    await expect(page.getByTestId('prod-eta')).toContainText(/Next:\s*\d+s/);
+    await expect(page.getByTestId('prod-inputs')).toContainText(/\d+\/2/);
+    await expect(page.getByTestId('prod-outputs')).toContainText(/\d+\/8/);
+    await page.evaluate(() => {
+      (window as unknown as { s4wnSession?: { clearSelection: () => void } }).s4wnSession?.clearSelection();
+    });
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
 
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
@@ -119,7 +343,46 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
 
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-subtab-raw')).toContainText('Rohstoffe');
+    await expect(page.getByTestId('build-subtab-food')).toContainText('Nahrung');
+    await expect(page.getByTestId('build-subtab-smiths')).toContainText('Schmiede');
+    await expect(page.getByTestId('build-subtab-settlement')).toContainText('Stadt');
+    await expect(page.getByTestId('build-subtab-military')).toContainText('Militär');
+    await expect(page.getByTestId('build-subtab-decor')).toContainText('Deko');
     await expect(page.getByTestId('build-btn-12')).toContainText('Holzfällerhütte');
+
+    // Emit a structured settlement alert and verify German alert pill & MapDrawer translation
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            state: { ticks: number };
+            alertInbox: { push: (a: Record<string, unknown>, cd?: number) => void };
+          };
+          syncStore: () => void;
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      s.loop.alertInbox.push(
+        {
+          category: 'construction',
+          code: 'building_complete',
+          params: { buildingKind: 12, x: 18, y: 20 },
+          title: 'Woodcutter complete',
+          detail: 'Finished at (18, 20)',
+          x: 18,
+          y: 20,
+          tick: s.loop.state.ticks + 1000,
+          dedupeKey: 'e2e-alert-woodcutter',
+        },
+        0,
+      );
+      s.syncStore();
+    });
+
+    await expect(page.getByTestId('alert-pill')).toContainText('Holzfällerhütte fertiggestellt');
+
+    await page.getByTestId('dock-map').click();
+    await expect(page.getByTestId('alert-item').first()).toContainText('Holzfällerhütte fertiggestellt');
 
     await page.getByTestId('btn-menu').click();
     await expect(page.getByTestId('pause-modal')).toContainText('Spielmenü');
@@ -128,6 +391,7 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('pause-lang-en').click();
     await expect(page.getByTestId('pause-modal')).toContainText('Game Menu');
     await expect(page.getByTestId('pause-modal')).toContainText('Resume');
+    await expect(page.getByTestId('alert-pill')).toContainText('Woodcutter complete');
 
     expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);

@@ -9,6 +9,7 @@ import { Assets, Spritesheet, Texture } from 'pixi.js';
 import { SPRITE_ATLASES, versionedAssetUrl } from '../app/AssetManifest';
 import { BuildingType, ResourceType } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
+import { resolveUnitSpriteKey } from './IsoAnimationMath';
 
 export class IsoSpriteBank {
   private textures = new Map<string, Texture>();
@@ -183,38 +184,17 @@ export class IsoSpriteBank {
     idleFrame = 0,
     workFrame = 0,
   ): Texture {
-    const wf = ((walkFrame % 6) + 6) % 6;
-    const af = ((idleFrame % 4) + 4) % 4;
-    const kf = ((workFrame % 4) + 4) % 4;
-    const dir = isBackFacing ? 'back' : 'front';
-
-    if (kind === UnitKind.Swordsman || kind === UnitKind.SquadLeader) {
-      if (state === UnitState.Fighting) return this.get(`swordsman_work_${kf}`);
-      return this.get(state === UnitState.Moving ? `swordsman_${dir}_${wf}` : `swordsman_idle_${dir}_${af}`);
-    }
-    if (kind === UnitKind.Bowman) {
-      if (state === UnitState.Fighting) return this.get(`archer_work_${kf}`);
-      return this.get(state === UnitState.Moving ? `archer_${dir}_${wf}` : `archer_idle_${dir}_${af}`);
-    }
-    if (kind === UnitKind.Geologist) {
-      if (state === UnitState.Working) return this.get(`geologist_work_${kf}`);
-      return this.get(state === UnitState.Moving ? `geologist_${dir}_${wf}` : `geologist_idle_${dir}_${af}`);
-    }
-    if (kind === UnitKind.Worker) {
-      const role =
-        workTool === 'axe'
-          ? 'woodcutter'
-          : workTool === 'pickaxe'
-            ? 'miner'
-            : workTool === 'scythe'
-              ? 'farmer'
-              : 'builder';
-      if (state === UnitState.Working) return this.get(`${role}_work_${kf}`);
-      return this.get(state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`);
-    }
-    if (carrying) {
-      return this.get(state === UnitState.Moving ? `settler_carry_${dir}_${wf}` : `settler_carry_idle_${dir}_${af}`);
-    }
-    return this.get(state === UnitState.Moving ? `settler_${dir}_${wf}` : `settler_idle_${dir}_${af}`);
+    return this.get(
+      resolveUnitSpriteKey(
+        kind,
+        state,
+        carrying,
+        workTool,
+        isBackFacing,
+        walkFrame,
+        idleFrame,
+        workFrame,
+      ),
+    );
   }
 }

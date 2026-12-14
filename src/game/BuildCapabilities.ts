@@ -6,7 +6,14 @@
  * plus live work-area radii and stalled-building diagnostics.
  */
 
-import { BuildingType, ResourceType, buildingInputs, buildingOutputs, requiresSettler } from '../economy/types';
+import {
+  BuildingType,
+  ResourceType,
+  buildingInputs,
+  buildingOutputs,
+  garrisonCapacity,
+  requiresSettler,
+} from '../economy/types';
 import { Map as GameMap } from './Map';
 import { Terrain } from './types';
 
@@ -322,6 +329,22 @@ function isFoodMineKind(kind: BuildingType): boolean {
 }
 
 /**
+ * Fortification buildings (Castle, GuardTower, Fortress) only fly their waving faction flag
+ * while at least 1 soldier is garrisoned inside (Settlers IV garrison flag indicator rule).
+ */
+export function shouldDisplayGarrisonBanner(b: {
+  kind: BuildingType;
+  constructionProgress: number;
+  garrisonUnitIds?: ReadonlyArray<number>;
+}): boolean {
+  if (b.constructionProgress < 1.0) return false;
+  if (garrisonCapacity(b.kind) > 0) {
+    return (b.garrisonUnitIds?.length ?? 0) >= 1;
+  }
+  return b.kind === BuildingType.Barracks;
+}
+
+/**
  * Classify a building's live operational status for both EconomyPanel and
  * 3D stalled-building warning beacons.
  */
@@ -336,7 +359,9 @@ export function evaluateBuildingStatus(
   if (b.targetPaused) return 'target_met';
 
   if (
-    (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) &&
+    (b.kind === BuildingType.Castle ||
+      b.kind === BuildingType.GuardTower ||
+      b.kind === BuildingType.Fortress) &&
     (b.garrisonUnitIds?.length ?? 0) === 0
   ) {
     return 'no_garrison';

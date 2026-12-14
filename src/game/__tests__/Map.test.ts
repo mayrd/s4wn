@@ -96,4 +96,47 @@ describe('Map', () => {
     const farTile = map.get(90, 90)!;
     expect(farTile.territory).toBe(0);
   });
+
+  test('revealTerritoryWithMargin reveals owned territory + 1-tile cardinal/diagonal margin without revealing enemy territory', () => {
+    const map = new Map(24, 24, 'demo');
+    for (let y = 8; y <= 10; y++) {
+      for (let x = 8; x <= 10; x++) {
+        map.get(x, y)!.territory = 1;
+      }
+    }
+    for (let y = 16; y <= 18; y++) {
+      for (let x = 16; x <= 18; x++) {
+        map.get(x, y)!.territory = 2;
+      }
+    }
+    map.get(9, 9)!.visibility = 0.95;
+
+    map.revealTerritoryWithMargin((ownerId) => ownerId === 1, 1);
+
+    // Owned tiles are visible & explored, preserving higher existing visibility
+    expect(map.get(9, 9)!.visibility).toBe(0.95);
+    expect(map.get(8, 8)!.visibility).toBeGreaterThanOrEqual(0.5);
+    expect(map.isExplored(8, 8)).toBe(true);
+
+    // All 4 cardinal and 4 diagonal neighbors 1 tile outside the border are revealed without mutating territory
+    const oneStepOutside: Array<[number, number]> = [
+      [9, 7], [11, 9], [9, 11], [7, 9],
+      [7, 7], [11, 7], [7, 11], [11, 11],
+    ];
+    for (const [nx, ny] of oneStepOutside) {
+      expect(map.get(nx, ny)!.territory).toBe(0);
+      expect(map.get(nx, ny)!.visibility).toBeGreaterThan(0);
+      expect(map.isExplored(nx, ny)).toBe(true);
+    }
+
+    // 2 tiles away from player 1 territory stays hidden & unexplored
+    expect(map.get(6, 9)!.visibility).toBe(0);
+    expect(map.isExplored(6, 9)).toBe(false);
+    expect(map.get(12, 12)!.visibility).toBe(0);
+    expect(map.isExplored(12, 12)).toBe(false);
+
+    // Hostile player 2 territory stays hidden & unexplored
+    expect(map.get(17, 17)!.visibility).toBe(0);
+    expect(map.isExplored(17, 17)).toBe(false);
+  });
 });

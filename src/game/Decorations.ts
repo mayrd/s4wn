@@ -15,6 +15,13 @@ import { hasDecorationBuildingClearance } from './BuildCapabilities';
 
 export type DecorationTier = 'small' | 'medium' | 'grand';
 
+export type DecorationErrorCode =
+  | 'outside_territory'
+  | 'tile_blocked'
+  | 'too_close_monument'
+  | 'too_close_building'
+  | 'insufficient_resources';
+
 export interface DecorationSpec {
   tier: DecorationTier;
   nation: PlayableNation;
@@ -128,21 +135,27 @@ export class DecorationManager {
     ownerId: number,
     economy: Economy,
     map: GameMap,
-  ): { ok: boolean; decoration?: PlacedDecoration; reason?: string } {
+  ): {
+    ok: boolean;
+    decoration?: PlacedDecoration;
+    reason?: string;
+    reasonCode?: DecorationErrorCode;
+    cost?: { planks: number; stone: number; gold: number };
+  } {
     const tx = Math.floor(x);
     const ty = Math.floor(y);
     const tile = map.get(tx, ty);
     if (!tile || tile.territory !== ownerId) {
-      return { ok: false, reason: 'Must place monument inside your territory' };
+      return { ok: false, reason: 'Must place monument inside your territory', reasonCode: 'outside_territory' };
     }
     if (!map.isBuildable(tx, ty) || !map.isPassable(tx, ty)) {
-      return { ok: false, reason: 'Tile is blocked or unbuildable' };
+      return { ok: false, reason: 'Tile is blocked or unbuildable', reasonCode: 'tile_blocked' };
     }
     if (this.items.some((d) => Math.hypot(d.x - tx, d.y - ty) < 2.0)) {
-      return { ok: false, reason: 'Another monument is too close' };
+      return { ok: false, reason: 'Another monument is too close', reasonCode: 'too_close_monument' };
     }
     if (!hasDecorationBuildingClearance(tx, ty, economy.buildings)) {
-      return { ok: false, reason: 'Too close to an existing building' };
+      return { ok: false, reason: 'Too close to an existing building', reasonCode: 'too_close_building' };
     }
 
     const spec = getDecorationSpec(nation, tier);
@@ -154,6 +167,8 @@ export class DecorationManager {
       return {
         ok: false,
         reason: `Need ${spec.cost.planks} Planks, ${spec.cost.stone} Stone, ${spec.cost.gold} Gold`,
+        reasonCode: 'insufficient_resources',
+        cost: { ...spec.cost },
       };
     }
 

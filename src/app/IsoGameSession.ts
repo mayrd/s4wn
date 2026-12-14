@@ -27,10 +27,12 @@ import {
   isBuildingCompatibleWithTile,
 } from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
+import { computeBuildingProductionInfo, resolveDoorwayDropTile } from '../game/WorkerActivity';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { SaveManager } from '../core/SaveManager';
 import { i18n } from '../i18n/store';
+import { tBuildingName, tBuildingStatus, tDecorationError, tDemolishError } from '../i18n/gameNames';
 import {
   LockstepCoordinator,
   MultiplayerClient,
@@ -39,6 +41,7 @@ import {
   RoomStatePayload,
   computeStateChecksum,
 } from '../core/MultiplayerNetcode';
+import { BASE_ANIM_PACE } from '../iso/IsoAnimationMath';
 import { IsoCamera } from '../iso/IsoCamera';
 import { IsoInputController } from '../iso/IsoInputController';
 import {
@@ -184,7 +187,7 @@ export class IsoGameSession {
 
     if (!this.loop.state.isPaused) {
       const speedScale = Math.max(0.5, this.loop.state.gameSpeed);
-      this.wildlife.update(dt * 0.6 * speedScale);
+      this.wildlife.update(dt * 0.35 * speedScale);
       this.sound.updateAmbience(dt);
 
       this.ecologyTimer += dt;
@@ -217,6 +220,14 @@ export class IsoGameSession {
             age: 0,
             duration: 0.65,
             kind: wev.kind ?? 'wood',
+          });
+        } else if (wev.type === 'produce') {
+          this.workBursts.push({
+            x: wev.x,
+            y: wev.y,
+            age: 0,
+            duration: 0.75,
+            kind: 'produce',
           });
         }
       }
@@ -280,9 +291,41 @@ export class IsoGameSession {
         this.sound.reportCombatActivity(1.5);
       }
     }
+    for (const hit of this.loop.drainSiegeHitEvents()) {
+      const isRanged =
+        hit.attackerKind === UnitKind.Bowman ||
+        hit.attackerKind === UnitKind.WarMachine ||
+        hit.attackerKind === UnitKind.Shaman;
+      if (isRanged) {
+        this.arrows.push({
+          fromX: hit.fromX,
+          fromY: hit.fromY,
+          toX: hit.toX,
+          toY: hit.toY,
+          age: 0,
+          duration: 0.42,
+        });
+        this.sound.playSpatial('bow_twang', hit.fromX, hit.fromY, centerTile.x, centerTile.y, camRadius, 0.48);
+      } else {
+        this.sound.playSpatial('sword_clash', hit.toX, hit.toY, centerTile.x, centerTile.y, camRadius, 0.55);
+      }
+      this.groundMarkers.push({
+        x: hit.toX,
+        y: hit.toY,
+        color: hit.destroyed ? 0xff453a : 0xff9f0a,
+        age: 0,
+        kind: 'spark',
+      });
+      if (hit.destroyed) {
+        this.sound.play('destroy', 0.72);
+      }
+      this.sound.reportCombatActivity(hit.destroyed ? 2.0 : 0.65);
+    }
 
     // Age FX arrays smoothly with speed
-    const fxDt = this.loop.state.isPaused ? 0 : dt * Math.min(2.5, Math.max(0.5, this.loop.state.gameSpeed));
+    const fxDt = this.loop.state.isPaused
+      ? 0
+      : dt * Math.min(3.0, Math.max(0.5, this.loop.state.gameSpeed)) * BASE_ANIM_PACE;
     this.pings = this.pings.filter((p) => {
       p.age += dt;
       return p.age < 5.0;
@@ -436,7 +479,7 @@ export class IsoGameSession {
           if (ownerId === this.loop.localPlayerId) this.sound.play('build', 0.65);
         } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
-          this.store.showToast(res.reason);
+          this.store.showToast(tDecorationError(res.reasonCode, res.cost, res.reason));
         }
         break;
       }
@@ -446,18 +489,73 @@ export class IsoGameSession {
         const tx = Number(p.x);
         const ty = Number(p.y);
         const isAttack = cmd.type === 'attack_move';
-        for (let i = 0; i < ids.length; i++) {
-          const u = this.loop.unitManager.getUnit(ids[i]);
-          if (!u || u.ownerId !== ownerId || !u.isAlive()) continue;
+        const validIds = ids.filter((id) => {
+          const u = this.loop.unitManager.getUnit(id);
+          return Boolean(u && u.ownerId === ownerId && u.isAlive() && !u.isGarrisoned());
+        });
+
+        if (isAttack) {
+          const explicitIdx = typeof p.buildingIndex === 'number' ? p.buildingIndex : null;
+          let targetBuilding =
+            explicitIdx !== null ? this.loop.economy.getBuilding(explicitIdx) : undefined;
+          if (
+            !targetBuilding ||
+            targetBuilding.hp <= 0 ||
+            targetBuilding.destructionTimer !== null ||
+            !this.loop.diplomacy.isHostile(ownerId, targetBuilding.ownerId)
+          ) {
+            targetBuilding = this.findHostileBuildingNear(tx, ty, ownerId, 3.2) ?? undefined;
+          }
+
+          if (targetBuilding) {
+            this.loop.unitManager.attackBuildingUnits(
+              validIds,
+              targetBuilding.index,
+              targetBuilding.x,
+              targetBuilding.y,
+              this.loop.map,
+            );
+            if (ownerId === this.loop.localPlayerId) {
+              this.groundMarkers.push({
+                x: targetBuilding.x,
+                y: targetBuilding.y,
+                color: 0xff5a5a,
+                age: 0,
+                kind: 'attack',
+              });
+              this.sound.play('click', 0.45);
+            }
+            break;
+          }
+
+          this.loop.unitManager.attackMoveUnits(validIds, tx, ty, this.loop.map);
+          for (const id of validIds) {
+            const u = this.loop.unitManager.getUnit(id);
+            if (u) u.garrisonCooldownTicks = 30;
+          }
+          if (ownerId === this.loop.localPlayerId) {
+            this.groundMarkers.push({ x: tx, y: ty, color: 0xff5a5a, age: 0, kind: 'attack' });
+            this.sound.play('click', 0.45);
+          }
+          break;
+        }
+
+        for (let i = 0; i < validIds.length; i++) {
+          const u = this.loop.unitManager.getUnit(validIds[i])!;
+          u.garrisonTargetBuildingIndex = null;
+          u.garrisonCooldownTicks = 30;
+          u.attackBuildingIndex = null;
+          u.attackMoveTarget = null;
+          u.attackTargetId = null;
+          u.patrolRoute = null;
           const ox = (i % 3) - 1;
           const oy = Math.floor(i / 3) - 1;
           const destX = Math.max(1, Math.min(this.loop.map.width - 2, tx + ox));
           const destY = Math.max(1, Math.min(this.loop.map.height - 2, ty + oy));
           this.loop.unitManager.moveUnitTo(u.id, destX, destY, this.loop.map);
-          u.attackMoveTarget = isAttack ? { x: destX, y: destY } : null;
         }
         if (ownerId === this.loop.localPlayerId) {
-          this.groundMarkers.push({ x: tx, y: ty, color: isAttack ? 0xff5a5a : 0xffe066, age: 0, kind: isAttack ? 'attack' : 'move' });
+          this.groundMarkers.push({ x: tx, y: ty, color: 0xffe066, age: 0, kind: 'move' });
           this.sound.play('click', 0.45);
         }
         break;
@@ -469,7 +567,11 @@ export class IsoGameSession {
           if (u && u.ownerId === ownerId) {
             u.path = null;
             u.attackTargetId = null;
+            u.attackBuildingIndex = null;
             u.attackMoveTarget = null;
+            u.patrolRoute = null;
+            u.garrisonTargetBuildingIndex = null;
+            u.garrisonCooldownTicks = 30;
             u.state = UnitState.Idle;
           }
         }
@@ -502,13 +604,17 @@ export class IsoGameSession {
       }
       case 'demolish_building': {
         const res = this.loop.economy.demolishBuilding(Number(p.buildingIndex));
-        if (res.ok && ownerId === this.loop.localPlayerId) {
-          this.selectedBuildingIndex = null;
-          this.sound.play('destroy', 0.68);
-          this.store.showToast(i18n.t('m.toast.demolished'));
-        } else if (!res.ok && ownerId === this.loop.localPlayerId && res.reason) {
+        if (res.ok) {
+          this.loop.territoryManager.updateTerritory();
+          this.loop.refreshVisibility();
+          if (ownerId === this.loop.localPlayerId) {
+            this.selectedBuildingIndex = null;
+            this.sound.play('destroy', 0.68);
+            this.store.showToast(i18n.t('m.toast.demolished'));
+          }
+        } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
-          this.store.showToast(res.reason);
+          this.store.showToast(tDemolishError(res.reasonCode, res.reason));
         }
         break;
       }
@@ -517,12 +623,18 @@ export class IsoGameSession {
         if (!b || b.ownerId !== ownerId) break;
         const cap = garrisonCapacity(b.kind);
         if ((b.garrisonUnitIds?.length ?? 0) >= cap) break;
-        const soldier = this.loop.unitManager
+        const candidates = this.loop.unitManager
           .getAliveUnits()
-          .find((u) => u.ownerId === ownerId && u.canFight() && !u.isGarrisoned());
-        if (soldier) {
-          soldier.garrisonBuildingIndex = b.index;
-          b.garrisonUnitIds = [...(b.garrisonUnitIds ?? []), soldier.id];
+          .filter((u) => u.ownerId === ownerId && u.canFight() && !u.isGarrisoned());
+        candidates.sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y));
+        const soldier = candidates[0];
+        if (soldier && this.loop.economy.garrisonUnit(b.index, soldier.id)) {
+          soldier.garrison(b.index);
+          soldier.x = b.x;
+          soldier.y = b.y;
+          this.loop.clearAutoGarrisonPause(b.index);
+          this.loop.territoryManager.updateTerritory();
+          this.loop.refreshVisibility();
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('select', 0.5);
             this.store.showToast(i18n.t('m.toast.garrisoned'));
@@ -530,6 +642,34 @@ export class IsoGameSession {
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
           this.store.showToast(i18n.t('m.toast.noFreeSoldier'));
+        }
+        break;
+      }
+      case 'ungarrison_tower': {
+        const b = this.loop.economy.getBuilding(Number(p.buildingIndex));
+        if (!b || b.ownerId !== ownerId) break;
+        const ids = b.garrisonUnitIds ?? [];
+        const unitId = ids[ids.length - 1];
+        if (unitId === undefined) break;
+        if (this.loop.economy.ungarrisonUnit(b.index, unitId)) {
+          const soldier = this.loop.unitManager.getUnit(unitId);
+          if (soldier && soldier.isAlive()) {
+            soldier.ungarrison();
+            const drop = resolveDoorwayDropTile(this.loop.map, b.x, b.y);
+            soldier.x = drop.x;
+            soldier.y = drop.y;
+            soldier.state = UnitState.Idle;
+            if (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress) {
+              soldier.garrisonCooldownTicks = 60;
+              this.loop.pauseAutoGarrisonForBuilding(b.index, 75);
+            }
+          }
+          this.loop.territoryManager.updateTerritory();
+          this.loop.refreshVisibility();
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('select', 0.5);
+            this.store.showToast(i18n.t('m.toast.ungarrisoned'));
+          }
         }
         break;
       }
@@ -676,16 +816,36 @@ export class IsoGameSession {
         return;
       }
 
-      const clickedEnemy =
-        this.loop.unitManager
-          .getAliveUnits()
-          .some((u) => this.loop.diplomacy.isHostile(localId, u.ownerId) && Math.hypot(u.x - tx, u.y - ty) <= 2.2) ||
-        this.loop.economy.buildings.some(
-          (b) => b.hp > 0 && this.loop.diplomacy.isHostile(localId, b.ownerId) && Math.hypot(b.x - tx, b.y - ty) <= 2.4,
+      const clickedEnemyUnit = this.loop.unitManager
+        .getAliveUnits()
+        .find(
+          (u) =>
+            this.loop.diplomacy.isHostile(localId, u.ownerId) &&
+            !u.isGarrisoned() &&
+            Math.hypot(u.x - tx, u.y - ty) <= 1.8,
         );
+      const clickedEnemyBuilding = this.findHostileBuildingNear(tx, ty, localId, 3.2);
+
+      if (
+        clickedEnemyBuilding &&
+        (!clickedEnemyUnit ||
+          Math.hypot(clickedEnemyBuilding.x - tx, clickedEnemyBuilding.y - ty) <=
+            Math.hypot(clickedEnemyUnit.x - tx, clickedEnemyUnit.y - ty) + 0.6)
+      ) {
+        this.dispatchCommand({
+          type: 'attack_move',
+          payload: {
+            ids: Array.from(this.selectedUnitIds),
+            x: clickedEnemyBuilding.x,
+            y: clickedEnemyBuilding.y,
+            buildingIndex: clickedEnemyBuilding.index,
+          },
+        });
+        return;
+      }
 
       this.dispatchCommand({
-        type: clickedEnemy ? 'attack_move' : 'move_units',
+        type: clickedEnemyUnit ? 'attack_move' : 'move_units',
         payload: { ids: Array.from(this.selectedUnitIds), x: tx, y: ty },
       });
       return;
@@ -723,10 +883,25 @@ export class IsoGameSession {
 
   private findBuildingNear(tx: number, ty: number, onlyOwner?: number) {
     let best = null;
-    let bestDist = 2.1;
+    let bestDist = 2.6;
     for (const b of this.loop.economy.buildings) {
-      if (b.hp <= 0) continue;
+      if (b.hp <= 0 || b.destructionTimer !== null) continue;
       if (onlyOwner !== undefined && b.ownerId !== onlyOwner) continue;
+      const d = Math.hypot(b.x - tx, b.y - ty);
+      if (d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  private findHostileBuildingNear(tx: number, ty: number, ownerId: number, maxDist = 3.2) {
+    let best = null;
+    let bestDist = maxDist;
+    for (const b of this.loop.economy.buildings) {
+      if (b.hp <= 0 || b.destructionTimer !== null) continue;
+      if (!this.loop.diplomacy.isHostile(ownerId, b.ownerId)) continue;
       const d = Math.hypot(b.x - tx, b.y - ty);
       if (d < bestDist) {
         bestDist = d;
@@ -822,6 +997,16 @@ export class IsoGameSession {
     });
   }
 
+  clearSelection(): void {
+    this.selectedBuildingIndex = null;
+    this.selectedUnitIds.clear();
+    this.store.update({
+      selectedBuilding: null,
+      selectedUnits: null,
+      settingWorkArea: false,
+    });
+  }
+
   toggleSelectedBuildingPause(): void {
     if (this.selectedBuildingIndex === null) return;
     this.dispatchCommand({ type: 'toggle_pause_building', payload: { buildingIndex: this.selectedBuildingIndex } });
@@ -843,6 +1028,11 @@ export class IsoGameSession {
   garrisonSelectedTower(): void {
     if (this.selectedBuildingIndex === null) return;
     this.dispatchCommand({ type: 'garrison_tower', payload: { buildingIndex: this.selectedBuildingIndex } });
+  }
+
+  ungarrisonSelectedTower(): void {
+    if (this.selectedBuildingIndex === null) return;
+    this.dispatchCommand({ type: 'ungarrison_tower', payload: { buildingIndex: this.selectedBuildingIndex } });
   }
 
   demolishSelectedBuilding(): void {
@@ -871,19 +1061,76 @@ export class IsoGameSession {
     this.syncStore();
   }
 
+  attackSelectedBuilding(): void {
+    if (this.selectedBuildingIndex === null) return;
+    const localId = this.loop.localPlayerId;
+    const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
+    if (!b || b.hp <= 0 || b.destructionTimer !== null || !this.loop.diplomacy.isHostile(localId, b.ownerId)) {
+      return;
+    }
+
+    const fighters = this.loop.unitManager
+      .getAliveUnits()
+      .filter((u) => u.ownerId === localId && u.canFight() && !u.isGarrisoned());
+    if (fighters.length === 0) {
+      this.sound.play('error', 0.55);
+      this.store.showToast(i18n.t('m.toast.noFreeSoldier'));
+      return;
+    }
+
+    const ids = fighters.map((u) => u.id);
+    this.selectedUnitIds = new Set(ids);
+    this.dispatchCommand({
+      type: 'attack_move',
+      payload: { ids, x: b.x, y: b.y, buildingIndex: b.index },
+    });
+    this.sound.play('select', 0.5);
+    this.store.showToast(
+      i18n.t('m.toast.attackingTarget', {
+        count: fighters.length,
+        building: tBuildingName(b.kind),
+      }),
+    );
+    this.syncStore();
+  }
+
   issueUnitAction(action: 'stop' | 'attack_move_nearest'): void {
     if (this.selectedUnitIds.size === 0) return;
     if (action === 'stop') {
       this.dispatchCommand({ type: 'stop_units', payload: { ids: Array.from(this.selectedUnitIds) } });
       return;
     }
-    const enemyCastle = this.loop.economy.buildings.find(
-      (b) => b.hp > 0 && this.loop.diplomacy.isHostile(this.loop.localPlayerId, b.ownerId),
-    );
-    if (enemyCastle) {
+    const selUnits = Array.from(this.selectedUnitIds)
+      .map((id) => this.loop.unitManager.getUnit(id))
+      .filter((u): u is NonNullable<typeof u> => Boolean(u && u.isAlive()));
+    let cx = 0;
+    let cy = 0;
+    if (selUnits.length > 0) {
+      for (const u of selUnits) {
+        cx += u.x;
+        cy += u.y;
+      }
+      cx /= selUnits.length;
+      cy /= selUnits.length;
+    }
+    const hostileBuildings = this.loop.economy.buildings
+      .filter(
+        (b) =>
+          b.hp > 0 &&
+          b.destructionTimer === null &&
+          this.loop.diplomacy.isHostile(this.loop.localPlayerId, b.ownerId),
+      )
+      .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+    const target = hostileBuildings[0];
+    if (target) {
       this.dispatchCommand({
         type: 'attack_move',
-        payload: { ids: Array.from(this.selectedUnitIds), x: enemyCastle.x, y: enemyCastle.y },
+        payload: {
+          ids: Array.from(this.selectedUnitIds),
+          x: target.x,
+          y: target.y,
+          buildingIndex: target.index,
+        },
       });
     }
   }
@@ -939,12 +1186,36 @@ export class IsoGameSession {
     if (this.selectedBuildingIndex !== null) {
       const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
       if (b && b.hp > 0) {
-        const status = evaluateBuildingStatus(b, this.loop.economy.getResource(ResourceType.Tools, localId));
+        const outputPileCount = this.loop.economy.logistics
+          .getItems()
+          .filter((it) => !it.isReserved && Math.hypot(it.x - b.x, it.y - b.y) <= 2.5).length;
+        const status = evaluateBuildingStatus(
+          b,
+          outputPileCount,
+          8,
+          this.loop.economy.getResource(ResourceType.Tools, localId),
+        );
+        const secondsPerTick =
+          GameLoop.BASE_TICK_INTERVAL / Math.max(0.25, this.loop.state.gameSpeed);
+        const production =
+          b.ownerId === localId
+            ? computeBuildingProductionInfo(
+                b,
+                this.loop.economy,
+                this.loop.map,
+                this.loop.unitManager.getAliveUnits(),
+                status,
+                secondsPerTick,
+                this.loop.state.isPaused,
+              )
+            : null;
+        const effectiveStatus = production ? production.status : status;
         const vein = this.loop.geologist.getNearestVeinForMine(b.kind, b.x, b.y);
         selectedBuilding = {
           index: b.index,
           kind: b.kind,
           ownerId: b.ownerId,
+          isHostile: this.loop.diplomacy.isHostile(localId, b.ownerId),
           x: b.x,
           y: b.y,
           hp: Math.round(b.hp),
@@ -960,10 +1231,11 @@ export class IsoGameSession {
             b.workCenterX !== undefined && b.workCenterY !== undefined
               ? { x: b.workCenterX, y: b.workCenterY }
               : null,
-          status,
-          statusLabel: status.replace(/_/g, ' '),
+          status: effectiveStatus,
+          statusLabel: tBuildingStatus(effectiveStatus),
           veinRemaining: vein ? vein.remaining : null,
           veinMax: vein ? vein.maxAmount : null,
+          production,
         };
       } else {
         this.selectedBuildingIndex = null;

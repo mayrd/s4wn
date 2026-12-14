@@ -15,11 +15,14 @@
 
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { GameLoop } from '../game/GameLoop';
-import { BuildingType, ResourceType } from '../economy/types';
+import { BuildingType, ResourceType, buildingInputs } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
+import { MINE_FOODS, isFoodMine } from '../game/Economy';
+import { getBuildingWorkLayout } from '../game/WorkerActivity';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
+  BASE_ANIM_PACE,
   type BuildingAnimState,
   type BuildingIdlePose,
   type BuildingIdleTrack,
@@ -47,9 +50,14 @@ import {
   isMineBuilding,
   isBuildingCompatibleWithTile,
   hasDecorationBuildingClearance,
+  shouldDisplayGarrisonBanner,
 } from '../game/BuildCapabilities';
 import { DecorationTier } from '../game/Decorations';
-import { FOOTPATH_VISIBLE_WEAR, PACKED_ROAD_WEAR_THRESHOLD } from '../game/RoadNetwork';
+import {
+  FOOTPATH_VISIBLE_WEAR,
+  PACKED_ROAD_WEAR_THRESHOLD,
+  computeRoadConnections,
+} from '../game/RoadNetwork';
 
 export interface ActiveMapPing {
   x: number;
@@ -150,6 +158,38 @@ class SpritePool {
   }
 }
 
+class GraphicsPool {
+  private pool: Graphics[] = [];
+  private activeCount = 0;
+
+  constructor(private container: Container) {}
+
+  beginFrame(): void {
+    this.activeCount = 0;
+  }
+
+  acquire(): Graphics {
+    let g: Graphics;
+    if (this.activeCount < this.pool.length) {
+      g = this.pool[this.activeCount];
+      g.clear();
+      g.visible = true;
+    } else {
+      g = new Graphics();
+      this.pool.push(g);
+      this.container.addChild(g);
+    }
+    this.activeCount++;
+    return g;
+  }
+
+  endFrame(): void {
+    for (let i = this.activeCount; i < this.pool.length; i++) {
+      this.pool[i].visible = false;
+    }
+  }
+}
+
 const TERRAIN_ANCHOR_Y = 36 / 96;
 
 function terrainAnchorY(tex: Texture): number {
@@ -189,6 +229,7 @@ export class IsoWorldRenderer {
   private roadPool: SpritePool;
   private helpPool: SpritePool;
   private worldPool: SpritePool;
+  private doorPool: GraphicsPool;
   private fogPool: SpritePool;
 
   private elapsed = 0;
@@ -197,6 +238,7 @@ export class IsoWorldRenderer {
   private cachedBuildKey = '';
   private unitMotionTracks = new Map<number, UnitMotionTrack>();
   private buildingIdleTracks = new Map<number, BuildingIdleTrack>();
+  private doorVisualOpen = new Map<number, number>();
   private readonly idleSessionSalt = Math.floor(Math.random() * 0x7fffffff);
   private footDust: Array<{ x: number; y: number; age: number; maxAge: number; color: number }> = [];
   private initialized = false;
@@ -208,6 +250,7 @@ export class IsoWorldRenderer {
     this.roadPool = new SpritePool(this.roadLayer);
     this.helpPool = new SpritePool(this.helpLayer);
     this.worldPool = new SpritePool(this.worldLayer);
+    this.doorPool = new GraphicsPool(this.worldLayer);
     this.fogPool = new SpritePool(this.fogLayer);
     this.terrainLayer.sortableChildren = true;
     this.worldLayer.sortableChildren = true;
@@ -252,11 +295,12 @@ export class IsoWorldRenderer {
   ): void {
     if (!this.initialized) return;
     const paused = loop.state.isPaused;
-    const speedMult = Math.min(2.5, Math.max(0.5, loop.state.gameSpeed));
+    const speedMult = Math.min(3.0, Math.max(0.5, loop.state.gameSpeed));
     if (!paused) {
-      this.elapsed += dt;
-      this.simElapsed += dt * speedMult;
-      for (const mote of this.footDust) mote.age += dt * speedMult;
+      const animDt = dt * speedMult * BASE_ANIM_PACE;
+      this.elapsed += dt * BASE_ANIM_PACE;
+      this.simElapsed += animDt;
+      for (const mote of this.footDust) mote.age += animDt;
       this.footDust = this.footDust.filter((m) => m.age < m.maxAge);
     }
 
@@ -281,6 +325,7 @@ export class IsoWorldRenderer {
     this.roadPool.beginFrame();
     this.helpPool.beginFrame();
     this.worldPool.beginFrame();
+    this.doorPool.beginFrame();
     this.fogPool.beginFrame();
     this.overlayGfx.clear();
     this.cloudGfx.clear();
@@ -377,27 +422,52 @@ export class IsoWorldRenderer {
           }
         }
 
-        // Organic Settlers IV automatic worn footpaths & packed main roads
+        // Organic Settlers IV automatic worn footpaths & slender connected cobblestone lanes
         const roadWear = loop.roadNetwork.getWear(tx, ty);
         const isMainRoad = roadWear >= PACKED_ROAD_WEAR_THRESHOLD;
         if (roadWear >= FOOTPATH_VISIBLE_WEAR) {
-          const dirtSp = this.roadPool.acquire(this.sprites.get('road_dirt'));
-          dirtSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-          dirtSp.position.set(pos.x, pos.y);
+          const dirtConn = computeRoadConnections(
+            (rx, ry) => loop.roadNetwork.getWear(rx, ry) >= FOOTPATH_VISIBLE_WEAR,
+            tx,
+            ty,
+          );
           const dirtT = Math.min(
             1,
             (roadWear - FOOTPATH_VISIBLE_WEAR) / (PACKED_ROAD_WEAR_THRESHOLD - FOOTPATH_VISIBLE_WEAR),
           );
-          dirtSp.alpha = isMainRoad ? 0.86 : 0.28 + dirtT * 0.62;
+          const dirtAlpha = isMainRoad ? 0.82 : 0.30 + dirtT * 0.56;
+          const dirtSp = this.roadPool.acquire(this.sprites.get(`road_dirt_${dirtConn.cardinalMask}`));
+          dirtSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+          dirtSp.position.set(pos.x, pos.y);
+          dirtSp.alpha = dirtAlpha;
+          for (const diag of dirtConn.diagonals) {
+            const dSp = this.roadPool.acquire(this.sprites.get(`road_dirt_${diag}`));
+            dSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+            dSp.position.set(pos.x, pos.y);
+            dSp.alpha = dirtAlpha;
+          }
+
           if (isMainRoad) {
-            const stoneSp = this.roadPool.acquire(this.sprites.get('road_stone'));
-            stoneSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            stoneSp.position.set(pos.x, pos.y);
+            const stoneConn = computeRoadConnections(
+              (rx, ry) => loop.roadNetwork.getWear(rx, ry) >= PACKED_ROAD_WEAR_THRESHOLD,
+              tx,
+              ty,
+            );
             const stoneT = Math.min(
               1,
               (roadWear - PACKED_ROAD_WEAR_THRESHOLD) / (1 - PACKED_ROAD_WEAR_THRESHOLD),
             );
-            stoneSp.alpha = 0.55 + stoneT * 0.37;
+            const stoneAlpha = 0.74 + stoneT * 0.24;
+            const stoneSp = this.roadPool.acquire(this.sprites.get(`road_stone_${stoneConn.cardinalMask}`));
+            stoneSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+            stoneSp.position.set(pos.x, pos.y);
+            stoneSp.alpha = stoneAlpha;
+            for (const diag of stoneConn.diagonals) {
+              const sSp = this.roadPool.acquire(this.sprites.get(`road_stone_${diag}`));
+              sSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+              sSp.position.set(pos.x, pos.y);
+              sSp.alpha = stoneAlpha;
+            }
           }
         }
 
@@ -534,7 +604,9 @@ export class IsoWorldRenderer {
 
       const isSelected = overlay.selectedBuildingIndex === b.index;
       if (isSelected) {
-        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, 0xffe066, 0.25, 0xffe066, 2.5);
+        const isHostileSel = b.ownerId !== localPlayerId && loop.diplomacy.isHostile(localPlayerId, b.ownerId);
+        const selCol = isHostileSel ? 0xff5a5a : 0xffe066;
+        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, selCol, 0.25, selCol, 2.5);
         const workR = getBuildingInfluenceRadius(b.kind);
         if (workR > 0) {
           const wx = b.workCenterX ?? b.x;
@@ -550,6 +622,13 @@ export class IsoWorldRenderer {
       }
 
       const animState = computeBuildingAnimationState(b, activeBuildingSites.has(b.index));
+      const prevDoor = this.doorVisualOpen.get(b.index) ?? animState.doorOpenProgress;
+      const doorBlend = Math.min(1, Math.max(0.18, dt * 12));
+      const rawDoorP = animState.isConstructing
+        ? 0
+        : prevDoor + (animState.doorOpenProgress - prevDoor) * doorBlend;
+      const doorP = rawDoorP < 0.005 && animState.doorOpenProgress === 0 ? 0 : rawDoorP;
+      this.doorVisualOpen.set(b.index, doorP);
 
       if (!animState.isConstructing) {
         let bTrack = this.buildingIdleTracks.get(b.index);
@@ -564,7 +643,7 @@ export class IsoWorldRenderer {
           b.kind,
           animState.isProducing,
         );
-        this.renderBuildingProductionFx(b, pos, loop, animState, isSelected);
+        this.renderBuildingProductionFx(b, pos, loop, animState, isSelected, doorP);
         if (
           !animState.isProducing ||
           (animState.mechanismKind === 'residence' &&
@@ -573,13 +652,8 @@ export class IsoWorldRenderer {
           this.renderBuildingIdleFx(b, pos, loop, animState, idlePose);
         }
 
-        // Waving player-colored faction banner on Castle, GuardTower, Fortress, Barracks
-        if (
-          b.kind === BuildingType.Castle ||
-          b.kind === BuildingType.GuardTower ||
-          b.kind === BuildingType.Fortress ||
-          b.kind === BuildingType.Barracks
-        ) {
+        // Waving player-colored faction banner on Barracks and occupied Castles / Towers / Fortresses
+        if (shouldDisplayGarrisonBanner(b)) {
           const bnF = Math.floor(this.simElapsed * 3.8 + b.index) % 3;
           const bnSp = this.worldPool.acquire(this.sprites.get(`anim_banner_${bnF}`));
           bnSp.anchor.set(0.25, 0.9);
@@ -634,7 +708,10 @@ export class IsoWorldRenderer {
     }
     if (this.buildingIdleTracks.size > loop.economy.buildings.length + 16) {
       for (const idx of this.buildingIdleTracks.keys()) {
-        if (!seenBuildings.has(idx)) this.buildingIdleTracks.delete(idx);
+        if (!seenBuildings.has(idx)) {
+          this.buildingIdleTracks.delete(idx);
+          this.doorVisualOpen.delete(idx);
+        }
       }
     }
 
@@ -758,6 +835,12 @@ export class IsoWorldRenderer {
           aimX = enemy.x;
           aimY = enemy.y;
         }
+      } else if (u.attackBuildingIndex !== null) {
+        const tb = loop.economy.getBuilding(u.attackBuildingIndex);
+        if (tb && tb.hp > 0) {
+          aimX = tb.x;
+          aimY = tb.y;
+        }
       } else if (aimX === null && u.assignedBuilding !== null && u.state === UnitState.Working) {
         const ab = loop.economy.getBuilding(u.assignedBuilding);
         if (ab) {
@@ -868,9 +951,11 @@ export class IsoWorldRenderer {
               ? 0xf5e2b8
               : u.workTool === 'pickaxe'
                 ? 0xdce6f2
-                : u.workTool === 'scythe'
-                  ? 0xfff0a0
-                  : 0xf4c44e;
+                : u.workTool === 'saw'
+                  ? 0xeaf3ff
+                  : u.workTool === 'scythe'
+                    ? 0xfff0a0
+                    : 0xf4c44e;
           this.drawToolGlintArc(
             pos.x + (pose.facingFlip ? -5.5 : 5.5),
             pos.y - 8.5,
@@ -879,7 +964,7 @@ export class IsoWorldRenderer {
             pose.workFrame,
           );
           const sparkColor =
-            u.workTool === 'axe'
+            u.workTool === 'axe' || u.workTool === 'saw'
               ? 0xdca862
               : u.workTool === 'pickaxe'
                 ? 0xd8dce4
@@ -930,6 +1015,7 @@ export class IsoWorldRenderer {
     this.roadPool.endFrame();
     this.helpPool.endFrame();
     this.worldPool.endFrame();
+    this.doorPool.endFrame();
     this.fogPool.endFrame();
   }
 
@@ -1056,8 +1142,10 @@ export class IsoWorldRenderer {
     loop: GameLoop,
     animState: BuildingAnimState,
     isSelected: boolean,
+    doorP: number,
   ): void {
     const t = this.simElapsed;
+    const layout = getBuildingWorkLayout(b.kind);
 
     // Universal Settlers IV warm lantern window glow when worker is inside (or warm evening cottages)
     const isNightish = loop.state.dayPhase > 0.56 || loop.state.dayPhase < 0.14;
@@ -1070,14 +1158,77 @@ export class IsoWorldRenderer {
       wSp.zIndex = isoDepth(b.x, b.y, 23);
     }
 
-    // Subtle warm doorway threshold spill when worker enters/exits with goods
-    if (animState.doorOpen) {
+    // Animated hinged oak door + warm doorway threshold spill when worker enters/exits
+    if (doorP > 0.02) {
+      const dx = pos.x + layout.doorPx.x;
+      const dy = pos.y + layout.doorPx.y;
+      const dGfx = this.doorPool.acquire();
+      dGfx.zIndex = isoDepth(b.x, b.y, 22);
+
+      // Dark arched interior opening + subtle warm inner hearth spill
+      dGfx.roundRect(dx - 4.5, dy - 11.5, 9, 13.5, 2.2).fill({ color: 0x1b110b, alpha: 0.94 * doorP });
+      dGfx.ellipse(dx, dy - 4.5, 3.4, 5.0).fill({ color: 0xf8bd56, alpha: 0.36 * doorP });
+      dGfx.roundRect(dx - 5, dy - 12, 10, 14.5, 2.4).stroke({ color: 0x4b2f19, width: 1.15, alpha: 0.9 * doorP });
+
+      // Hinged oak door leaf swinging outward around doorway hinge edge
+      const swingDir = layout.doorPx.side === 'right' ? -1 : 1;
+      const hingeX = layout.doorPx.side === 'right' ? dx + 4.5 : dx - 4.5;
+      const tipX = hingeX + swingDir * 9 * (1 - doorP * 0.44);
+      const swingY = doorP * 3.8;
+      dGfx
+        .poly([
+          hingeX, dy - 11,
+          tipX, dy - 11 + swingY,
+          tipX, dy + 2 + swingY,
+          hingeX, dy + 2,
+        ])
+        .fill({ color: 0x764925, alpha: 0.96 * doorP })
+        .stroke({ color: 0x3b2312, width: 1, alpha: 0.95 * doorP });
+      dGfx
+        .moveTo(hingeX, dy - 11)
+        .lineTo(tipX, dy - 11 + swingY)
+        .stroke({ color: 0xae7a47, width: 1.1, alpha: 0.9 * doorP });
+      dGfx
+        .moveTo(hingeX, dy - 7)
+        .lineTo(tipX, dy - 7 + swingY * 0.95)
+        .moveTo(hingeX, dy - 2.5)
+        .lineTo(tipX, dy - 2.5 + swingY * 0.95)
+        .stroke({ color: 0x362d26, width: 1.0, alpha: 0.88 * doorP });
+
       const dSp = this.worldPool.acquire(this.sprites.get('anim_door_glow'));
       dSp.anchor.set(0.5, 0.5);
-      dSp.position.set(pos.x - 14, pos.y - 7);
-      dSp.scale.set(0.60);
-      dSp.alpha = 0.24;
+      dSp.position.set(dx, dy + 2);
+      dSp.scale.set(0.55);
+      dSp.alpha = 0.34 * doorP;
       dSp.zIndex = isoDepth(b.x, b.y, 23);
+    }
+
+    // Waiting workshop input stacks sitting at the courtyard input spot before pickup
+    const inputKinds = isFoodMine(b.kind)
+      ? MINE_FOODS
+      : buildingInputs(b.kind).map((i) => i.resource);
+    if (inputKinds.length > 0) {
+      const queuedInputs: ResourceType[] = [];
+      for (const r of inputKinds) {
+        const avail = b.inputBuffer[r as number] ?? 0;
+        for (let c = 0; c < avail && queuedInputs.length < 4; c++) {
+          queuedInputs.push(r);
+        }
+        if (queuedInputs.length >= 4) break;
+      }
+      if (queuedInputs.length > 0) {
+        const ix = b.x + layout.inputPile.dx;
+        const iy = b.y + layout.inputPile.dy;
+        const iElev = loop.map.get(Math.round(ix), Math.round(iy))?.elevation ?? loop.map.get(b.x, b.y)?.elevation ?? 0;
+        const iPos = tileToIso(ix, iy, iElev);
+        for (let k = 0; k < queuedInputs.length; k++) {
+          const sp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(queuedInputs[k])));
+          sp.anchor.set(0.5, 0.7);
+          sp.scale.set(GROUND_WARE_SCALE);
+          sp.position.set(iPos.x + (k % 2 - 0.5) * 6.5, iPos.y + 2 - Math.floor(k / 2) * 5);
+          sp.zIndex = isoDepth(ix, iy, 14 + k * 0.1);
+        }
+      }
     }
 
     if (animState.isProducing) {
@@ -1180,9 +1331,9 @@ export class IsoWorldRenderer {
           const glowF = Math.floor(t * 5.2 + b.index) % 3;
           const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
           glSp.anchor.set(0.5, 0.5);
-          glSp.position.set(pos.x - 10, pos.y - 10);
+          glSp.position.set(pos.x + 18, pos.y - 8);
           glSp.scale.set(0.8);
-          glSp.alpha = 0.44;
+          glSp.alpha = 0.48;
           glSp.zIndex = isoDepth(b.x, b.y, 23);
 
           const stF = Math.floor(t * 2.8 + b.index) % 3;

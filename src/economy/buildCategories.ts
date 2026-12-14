@@ -1,0 +1,61 @@
+/**
+ * S4WN — Building Menu Categories (Pure Simulation Metadata, Pixi/DOM-Free)
+ *
+ * Splits production, processing, civilian town, military, and decoration buildings
+ * into distinct tabs for mobile portrait & desktop usability.
+ */
+
+import { BuildingType } from './types';
+
+export type BuildSubTab = 'raw' | 'food' | 'smiths' | 'settlement' | 'military' | 'decor';
+
+export interface BuildingMenuItem {
+  kind: BuildingType;
+  icon: string;
+}
+
+export const BUILD_SUBTAB_ORDER: ReadonlyArray<BuildSubTab> = [
+  'raw',
+  'food',
+  'smiths',
+  'settlement',
+  'military',
+  'decor',
+];
+
+export const BUILD_MENU_ITEMS: Record<Exclude<BuildSubTab, 'decor'>, ReadonlyArray<BuildingMenuItem>> = {
+  raw: [
+    { kind: BuildingType.Woodcutter, icon: '🪓' },
+    { kind: BuildingType.Forester, icon: '🌲' },
+    { kind: BuildingType.Sawmill, icon: '🪚' },
+    { kind: BuildingType.Stonecutter, icon: '⛏️' },
+    { kind: BuildingType.CoalMine, icon: '⚫' },
+    { kind: BuildingType.IronOreMine, icon: '🪨' },
+    { kind: BuildingType.GoldMine, icon: '✨' },
+  ],
+  food: [
+    { kind: BuildingType.Fisherman, icon: '🐟' },
+    { kind: BuildingType.Waterworks, icon: '💧' },
+    { kind: BuildingType.Farm, icon: '🌾' },
+    { kind: BuildingType.Mill, icon: '🌬️' },
+    { kind: BuildingType.Bakery, icon: '🍞' },
+    { kind: BuildingType.Butcher, icon: '🥩' },
+  ],
+  smiths: [
+    { kind: BuildingType.IronSmelter, icon: '🔥' },
+    { kind: BuildingType.GoldSmelter, icon: '🪙' },
+    { kind: BuildingType.Toolsmith, icon: '🔨' },
+    { kind: BuildingType.Weaponsmith, icon: '⚔️' },
+  ],
+  settlement: [
+    { kind: BuildingType.SmallResidence, icon: '🏠' },
+    { kind: BuildingType.MediumResidence, icon: '🏘️' },
+    { kind: BuildingType.StorageYard, icon: '📦' },
+  ],
+  military: [
+    { kind: BuildingType.GuardTower, icon: '🗼' },
+    { kind: BuildingType.Fortress, icon: '🏰' },
+    { kind: BuildingType.Barracks, icon: '🛡️' },
+    { kind: BuildingType.Healer, icon: '💚' },
+  ],
+};

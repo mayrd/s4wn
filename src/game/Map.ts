@@ -258,6 +258,44 @@ export class Map {
     }
   }
 
+  /**
+   * Ensure every tile owned by a visible player (plus a `margin`-tile Chebyshev
+   * 8-neighborhood buffer outside the border) is both visible and explored so
+   * territory border lines and corners are always clearly visible outside fog of war.
+   */
+  revealTerritoryWithMargin(
+    isVisibleOwner: (ownerId: number) => boolean,
+    margin = 1,
+  ): void {
+    const pad = Math.max(0, Math.floor(margin));
+    for (let y = 0; y < this.height; y++) {
+      const row = this.tiles[y];
+      const expRowSelf = this.explored[y];
+      for (let x = 0; x < this.width; x++) {
+        const ownerId = row[x].territory;
+        if (ownerId <= 0 || !isVisibleOwner(ownerId)) continue;
+
+        if (row[x].visibility < 0.5) row[x].visibility = 0.5;
+        if (expRowSelf) expRowSelf[x] = true;
+
+        if (pad === 0) continue;
+
+        const minY = Math.max(0, y - pad);
+        const maxY = Math.min(this.height - 1, y + pad);
+        const minX = Math.max(0, x - pad);
+        const maxX = Math.min(this.width - 1, x + pad);
+        for (let ny = minY; ny <= maxY; ny++) {
+          const nRow = this.tiles[ny];
+          const expRow = this.explored[ny];
+          for (let nx = minX; nx <= maxX; nx++) {
+            if (nRow[nx].visibility < 0.35) nRow[nx].visibility = 0.35;
+            if (expRow) expRow[nx] = true;
+          }
+        }
+      }
+    }
+  }
+
   setAllVisible(): void {
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {

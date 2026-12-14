@@ -110,7 +110,7 @@ describe('Diplomacy & Tribute System', () => {
     loop.diplomacy.proposePeace();
     loop.diplomacy.proposeAlliance();
 
-    loop.update(0.2);
+    loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
     expect(map.get(15, 15)!.visibility).toBeGreaterThan(0);
 
     const restored = new DiplomacyManager();
@@ -118,5 +118,33 @@ describe('Diplomacy & Tribute System', () => {
     expect(restored.stance).toBe('allied');
     expect(restored.relation).toBe(90);
     expect(restored.hasSharedVision()).toBe(true);
+  });
+
+  it('reveals +1 tile outside allied territory border via Shared Vision, but hides hostile territory', () => {
+    const map = makeFlatGrassMap(30);
+    for (let y = 12; y <= 14; y++) {
+      for (let x = 12; x <= 14; x++) {
+        map.get(x, y)!.territory = 2;
+      }
+    }
+    const loop = new GameLoop(map);
+
+    // Hostile: Owner 2 territory and its 1-tile outer margin stay fogged
+    loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
+    expect(map.get(13, 13)!.visibility).toBe(0);
+    expect(map.get(11, 11)!.visibility).toBe(0);
+    expect(map.isExplored(11, 11)).toBe(false);
+
+    // Allied (Shared Vision): Owner 2 territory + 1-tile border margin (including diagonal corner) revealed
+    loop.diplomacy.relation = 90;
+    loop.diplomacy.proposePeace();
+    loop.diplomacy.proposeAlliance();
+    loop.refreshVisibility();
+
+    expect(map.get(13, 13)!.visibility).toBeGreaterThan(0);
+    expect(map.get(11, 11)!.visibility).toBeGreaterThan(0);
+    expect(map.isExplored(11, 11)).toBe(true);
+    expect(map.get(15, 15)!.visibility).toBeGreaterThan(0);
+    expect(map.get(10, 13)!.visibility).toBe(0);
   });
 });

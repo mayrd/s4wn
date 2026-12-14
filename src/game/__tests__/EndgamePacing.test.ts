@@ -1,4 +1,5 @@
 import { createRomanSkirmish, PLAYER_ID } from '../SkirmishSetup';
+import { GameLoop } from '../GameLoop';
 import { FOOTPATH_WEAR_THRESHOLD, PACKED_ROAD_WEAR_THRESHOLD } from '../RoadNetwork';
 import { BuildingType, ResourceType } from '../../economy/types';
 import { Terrain, UnitKind } from '../types';
@@ -62,7 +63,7 @@ describe('Economy Depth, Auto-Roads & Pacing', () => {
       }
       headingRight = !headingRight;
       for (let t = 0; t < 45; t++) {
-        loop.update(0.2);
+        loop.update(GameLoop.BASE_TICK_INTERVAL);
       }
     }
 
@@ -86,8 +87,8 @@ describe('Economy Depth, Auto-Roads & Pacing', () => {
     const hard = createRomanSkirmish({ width: 80, height: 80, difficulty: 'hard' });
 
     for (let i = 0; i < 60; i++) {
-      easy.update(0.1);
-      hard.update(0.1);
+      easy.update(GameLoop.BASE_TICK_INTERVAL);
+      hard.update(GameLoop.BASE_TICK_INTERVAL);
     }
 
     expect(easy.getFreeSettlerCount(PLAYER_ID)).toBeGreaterThanOrEqual(14);

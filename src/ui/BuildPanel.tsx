@@ -1,55 +1,24 @@
 import { BuildSubTab, GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType, ResourceType, buildCost } from '../economy/types';
+import { BUILD_MENU_ITEMS, BUILD_SUBTAB_ORDER } from '../economy/buildCategories';
 import { getDecorationsForNation } from '../game/Decorations';
 import { ResourceIcon } from './ResourceIcon';
 import { useTranslation } from '../i18n/i18n';
 import type { TranslationKey } from '../i18n/translations';
 import { tBuildingName } from '../i18n/gameNames';
 
-interface BuildingOption {
-  kind: BuildingType;
-  icon: string;
-}
+const SUBTAB_LABEL_KEYS: Record<BuildSubTab, TranslationKey> = {
+  raw: 'm.build.tab.raw',
+  food: 'm.build.tab.food',
+  smiths: 'm.build.tab.smiths',
+  settlement: 'm.build.tab.settlement',
+  military: 'm.build.tab.military',
+  decor: 'm.build.tab.decor',
+};
 
-const RAW_BUILDINGS: BuildingOption[] = [
-  { kind: BuildingType.Woodcutter, icon: '🪓' },
-  { kind: BuildingType.Forester, icon: '🌲' },
-  { kind: BuildingType.Sawmill, icon: '🪚' },
-  { kind: BuildingType.Stonecutter, icon: '⛏️' },
-  { kind: BuildingType.CoalMine, icon: '⚫' },
-  { kind: BuildingType.IronOreMine, icon: '🪨' },
-  { kind: BuildingType.GoldMine, icon: '✨' },
-];
-
-const FOOD_CRAFT_BUILDINGS: BuildingOption[] = [
-  { kind: BuildingType.Fisherman, icon: '🐟' },
-  { kind: BuildingType.Waterworks, icon: '💧' },
-  { kind: BuildingType.Farm, icon: '🌾' },
-  { kind: BuildingType.Mill, icon: '🌬️' },
-  { kind: BuildingType.Bakery, icon: '🍞' },
-  { kind: BuildingType.Butcher, icon: '🥩' },
-  { kind: BuildingType.IronSmelter, icon: '🔥' },
-  { kind: BuildingType.GoldSmelter, icon: '🪙' },
-  { kind: BuildingType.Toolsmith, icon: '🔨' },
-  { kind: BuildingType.Weaponsmith, icon: '⚔️' },
-];
-
-const TOWN_WAR_BUILDINGS: BuildingOption[] = [
-  { kind: BuildingType.SmallResidence, icon: '🏠' },
-  { kind: BuildingType.MediumResidence, icon: '🏘️' },
-  { kind: BuildingType.StorageYard, icon: '📦' },
-  { kind: BuildingType.GuardTower, icon: '🗼' },
-  { kind: BuildingType.Fortress, icon: '🏰' },
-  { kind: BuildingType.Barracks, icon: '🛡️' },
-  { kind: BuildingType.Healer, icon: '💚' },
-];
-
-const SUBTABS: Array<{ id: BuildSubTab; labelKey: TranslationKey }> = [
-  { id: 'raw', labelKey: 'm.build.tab.raw' },
-  { id: 'food', labelKey: 'm.build.tab.food' },
-  { id: 'settlement', labelKey: 'm.build.tab.settlement' },
-  { id: 'decor', labelKey: 'm.build.tab.decor' },
-];
+const SUBTABS: Array<{ id: BuildSubTab; labelKey: TranslationKey }> = BUILD_SUBTAB_ORDER.map(
+  (id) => ({ id, labelKey: SUBTAB_LABEL_KEYS[id] }),
+);
 
 export function BuildPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
@@ -58,8 +27,7 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
   const canAfford = (kind: BuildingType) =>
     buildCost(kind).every((c) => (state.resources[c.resource] ?? 0) >= c.amount);
 
-  const list =
-    sub === 'raw' ? RAW_BUILDINGS : sub === 'food' ? FOOD_CRAFT_BUILDINGS : TOWN_WAR_BUILDINGS;
+  const list = sub === 'decor' ? [] : BUILD_MENU_ITEMS[sub];
 
   const decorList = getDecorationsForNation(state.nation);
 

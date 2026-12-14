@@ -127,7 +127,7 @@ describe('GameLoop Tick Subscribers', () => {
     gameLoop.onTick(fn);
 
     gameLoop.state.isPaused = true;
-    gameLoop.update(0.2); // 200ms — should not accumulate enough for a tick
+    gameLoop.update(GameLoop.BASE_TICK_INTERVAL + 0.05); // exceeds a full tick interval — still paused
     expect(fn).toHaveBeenCalledTimes(0);
   });
 });

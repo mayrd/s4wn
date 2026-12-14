@@ -261,25 +261,114 @@ def make_textured_edge_blend(
     return Image.fromarray(np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), clipped_a]), "RGBA")
 
 
-def make_textured_road(tex_padded: np.ndarray, S: int, stone: bool) -> Image.Image:
-    u, v = _iso_uv_grid(FRAME_W, FLAT_H)
-    rgb = sample_periodic_bilinear(tex_padded, S, (u + 0.5) * S * (0.65 if stone else 0.75), (v + 0.5) * S * (0.65 if stone else 0.75))
+R_STONE_UV = 0.16
+R_DIRT_UV = 0.215
 
-    mask = Image.new("L", (FRAME_W, FLAT_H), 0)
-    md = ImageDraw.Draw(mask)
+
+def _seg_dist(
+    u: np.ndarray,
+    v: np.ndarray,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+) -> np.ndarray:
+    vx = x1 - x0
+    vy = y1 - y0
+    len_sq = vx * vx + vy * vy
+    if len_sq <= 1e-8:
+        return np.hypot(u - x0, v - y0)
+    t = np.clip(((u - x0) * vx + (v - y0) * vy) / len_sq, 0.0, 1.0)
+    px = x0 + t * vx
+    py = y0 + t * vy
+    return np.hypot(u - px, v - py)
+
+
+def _shade_road_sdf(
+    tex_padded: np.ndarray,
+    S: int,
+    u: np.ndarray,
+    v: np.ndarray,
+    dist: np.ndarray,
+    stone: bool,
+    seed: int,
+    clip_alpha: np.ndarray,
+) -> Image.Image:
+    scale = 1.45 if stone else 1.10
+    rgb = sample_periodic_bilinear(
+        tex_padded,
+        S,
+        (u + 0.5) * S * scale,
+        (v + 0.5) * S * scale,
+    )
+
+    # Edge-safe organic wobble that smoothly vanishes at tile borders (|u|=0.5 or |v|=0.5)
+    interior = np.clip(1.0 - (2.0 * np.abs(u)) ** 4, 0.0, 1.0) * np.clip(1.0 - (2.0 * np.abs(v)) ** 4, 0.0, 1.0)
+    wobble_amp = 0.014 if stone else 0.020
+    wobble = (
+        np.sin(u * 13.7 + v * 9.3 + seed * 1.1) * 0.65
+        + np.cos(u * 21.1 - v * 17.5 + seed * 2.3) * 0.35
+    ) * wobble_amp * interior
+    eff_d = dist + wobble
+
     if stone:
-        pts = diamond_pts(CENTER_X, CENTER_Y, HALF_W - 2, HALF_H - 1)
-        md.polygon(pts, fill=245)
-        mask = mask.filter(ImageFilter.GaussianBlur(radius=2.8))
-        a = np.asarray(mask).astype(np.float32)
+        edge = np.clip((R_STONE_UV + 0.025 - eff_d) / 0.050, 0.0, 1.0)
+        rim_t = np.clip((eff_d - (R_STONE_UV - 0.045)) / 0.070, 0.0, 1.0)
+        rgb = rgb * (1.0 - 0.22 * rim_t)[..., None]
+        a = edge * 245.0 * clip_alpha
     else:
-        md.ellipse([CENTER_X - 42, CENTER_Y - 20, CENTER_X + 42, CENTER_Y + 20], fill=185)
-        md.ellipse([CENTER_X - 28, CENTER_Y - 13, CENTER_X + 28, CENTER_Y + 13], fill=225)
-        mask = mask.filter(ImageFilter.GaussianBlur(radius=4.5))
-        a = np.asarray(mask).astype(np.float32)
+        edge = np.clip((R_DIRT_UV + 0.045 - eff_d) / 0.120, 0.0, 1.0) ** 1.15
+        a = edge * 215.0 * clip_alpha
 
     rgba = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), np.clip(a, 0, 255).astype(np.uint8)])
     return Image.fromarray(rgba, "RGBA")
+
+
+def make_textured_road_tile(tex_padded: np.ndarray, S: int, mask: int, stone: bool) -> Image.Image:
+    u, v = _iso_uv_grid(FRAME_W, FLAT_H)
+
+    if mask == 0:
+        dist = np.hypot(u, v)
+    elif mask == 3:  # N + E smooth C1 curve around (0.5, -0.5)
+        dist = np.abs(np.hypot(u - 0.5, v + 0.5) - 0.5)
+    elif mask == 6:  # E + S smooth C1 curve around (0.5, 0.5)
+        dist = np.abs(np.hypot(u - 0.5, v - 0.5) - 0.5)
+    elif mask == 12:  # S + W smooth C1 curve around (-0.5, 0.5)
+        dist = np.abs(np.hypot(u + 0.5, v - 0.5) - 0.5)
+    elif mask == 9:  # W + N smooth C1 curve around (-0.5, -0.5)
+        dist = np.abs(np.hypot(u + 0.5, v + 0.5) - 0.5)
+    else:
+        dist = np.full_like(u, 10.0)
+        rays = (
+            (1, 0.0, -0.56),
+            (2, 0.56, 0.0),
+            (4, 0.0, 0.56),
+            (8, -0.56, 0.0),
+        )
+        for bit, ex, ey in rays:
+            if mask & bit:
+                dist = np.minimum(dist, _seg_dist(u, v, 0.0, 0.0, ex, ey))
+
+    clip_alpha = np.clip((0.525 - np.maximum(np.abs(u), np.abs(v))) / 0.03, 0.0, 1.0)
+    return _shade_road_sdf(tex_padded, S, u, v, dist, stone, seed=mask, clip_alpha=clip_alpha)
+
+
+def make_textured_road_diag(tex_padded: np.ndarray, S: int, diag: str, stone: bool) -> Image.Image:
+    u, v = _iso_uv_grid(FRAME_W, FLAT_H)
+    dirs = {
+        "ne": (1.0, -1.0, 21),
+        "se": (1.0, 1.0, 22),
+        "sw": (-1.0, 1.0, 23),
+        "nw": (-1.0, -1.0, 24),
+    }
+    dx, dy, seed = dirs[diag]
+    dist = _seg_dist(u, v, 0.0, 0.0, 0.62 * dx, 0.62 * dy)
+    r = R_STONE_UV if stone else R_DIRT_UV
+    hub_cut = np.clip((np.hypot(u, v) - r * 0.72) / (r * 0.45), 0.0, 1.0)
+    proj = u * dx + v * dy
+    diag_clip = np.clip((1.04 - proj) / 0.06, 0.0, 1.0)
+    clip_alpha = hub_cut * diag_clip
+    return _shade_road_sdf(tex_padded, S, u, v, dist, stone, seed=seed, clip_alpha=clip_alpha)
 
 
 def add_water_glints(img: Image.Image, anim_frame: int) -> Image.Image:
@@ -389,8 +478,14 @@ def build_terrain_atlas() -> Dict[str, Image.Image]:
 
     rs_arr, rs_s = loaded["road_stone"]
     rd_arr, rd_s = loaded["road_dirt"]
-    frames["road_stone"] = make_textured_road(rs_arr, rs_s, stone=True)
-    frames["road_dirt"] = make_textured_road(rd_arr, rd_s, stone=False)
+    for mask in range(16):
+        frames[f"road_stone_{mask}"] = make_textured_road_tile(rs_arr, rs_s, mask, stone=True)
+        frames[f"road_dirt_{mask}"] = make_textured_road_tile(rd_arr, rd_s, mask, stone=False)
+    for diag in ("ne", "se", "sw", "nw"):
+        frames[f"road_stone_{diag}"] = make_textured_road_diag(rs_arr, rs_s, diag, stone=True)
+        frames[f"road_dirt_{diag}"] = make_textured_road_diag(rd_arr, rd_s, diag, stone=False)
+    frames["road_stone"] = frames["road_stone_0"]
+    frames["road_dirt"] = frames["road_dirt_0"]
 
     frames["fog_unexplored"] = make_fog_unexplored()
     frames["fog_shroud"] = make_fog_shroud()

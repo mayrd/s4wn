@@ -25,6 +25,7 @@ export interface ReplayCommand {
     | 'toggle_pause_building'
     | 'demolish_building'
     | 'garrison_tower'
+    | 'ungarrison_tower'
     | 'ping_map';
   payload: Record<string, unknown>;
 }

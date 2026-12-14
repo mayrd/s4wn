@@ -19,6 +19,46 @@ export const FOOTPATH_WEAR_THRESHOLD = 0.45;
 /** Wear level where heavy repeated traffic packs a tile into a main road (+25% speed). */
 export const PACKED_ROAD_WEAR_THRESHOLD = 0.85;
 
+export const ROAD_BIT_N = 1;
+export const ROAD_BIT_E = 2;
+export const ROAD_BIT_S = 4;
+export const ROAD_BIT_W = 8;
+
+export type RoadDiagDir = 'ne' | 'se' | 'sw' | 'nw';
+
+export interface RoadConnections {
+  /** 4-bit cardinal connectivity bitmask (N=1, E=2, S=4, W=8) in 0..15. */
+  cardinalMask: number;
+  /** Diagonal bridges needed where a diagonal neighbor has road without a shared cardinal neighbor. */
+  diagonals: RoadDiagDir[];
+}
+
+/** Compute 4-bit cardinal mask + diagonal-only bridges for narrow connected road rendering. */
+export function computeRoadConnections(
+  hasRoadAt: (x: number, y: number) => boolean,
+  tx: number,
+  ty: number,
+): RoadConnections {
+  const n = hasRoadAt(tx, ty - 1);
+  const e = hasRoadAt(tx + 1, ty);
+  const s = hasRoadAt(tx, ty + 1);
+  const w = hasRoadAt(tx - 1, ty);
+
+  const cardinalMask =
+    (n ? ROAD_BIT_N : 0) |
+    (e ? ROAD_BIT_E : 0) |
+    (s ? ROAD_BIT_S : 0) |
+    (w ? ROAD_BIT_W : 0);
+
+  const diagonals: RoadDiagDir[] = [];
+  if (!n && !e && hasRoadAt(tx + 1, ty - 1)) diagonals.push('ne');
+  if (!e && !s && hasRoadAt(tx + 1, ty + 1)) diagonals.push('se');
+  if (!s && !w && hasRoadAt(tx - 1, ty + 1)) diagonals.push('sw');
+  if (!w && !n && hasRoadAt(tx - 1, ty - 1)) diagonals.push('nw');
+
+  return { cardinalMask, diagonals };
+}
+
 export class RoadNetwork {
   public readonly width: number;
   public readonly height: number;

@@ -118,4 +118,26 @@ describe('CombatAI', () => {
 
     expect(a.attackTargetId).toBe(t1.id);
   });
+
+  test('Defensive stance engages nearby hostile units within 5.5 tiles and ignores distant ones', () => {
+    const um = new UnitManager();
+    const def = um.spawnUnit(UnitKind.Swordsman, 10, 10);
+    def.ownerId = 1;
+    def.stance = UnitStance.Defensive;
+
+    const farEnemy = um.spawnUnit(UnitKind.Swordsman, 18, 10); // distance 8 > 5.5
+    farEnemy.ownerId = 2;
+    farEnemy.stance = UnitStance.Passive;
+
+    const ai = new CombatAI(um);
+    ai.tick();
+    expect(def.attackTargetId).toBeNull();
+
+    const nearEnemy = um.spawnUnit(UnitKind.Swordsman, 14, 10); // distance 4 <= 5.5
+    nearEnemy.ownerId = 2;
+    nearEnemy.stance = UnitStance.Passive;
+
+    ai.tick();
+    expect(def.attackTargetId).toBe(nearEnemy.id);
+  });
 });

@@ -19,6 +19,8 @@ export class CombatAI {
     const military = this.unitManager.getAliveUnits().filter(u => u.canFight());
 
     for (const unit of military) {
+      if (unit.isGarrisoned()) continue;
+
       // Clear target immediately if diplomacy turned non-hostile (e.g. Ceasefire / Peace)
       if (unit.attackTargetId !== null) {
         const curTarget = this.unitManager.getUnit(unit.attackTargetId);
@@ -42,7 +44,10 @@ export class CombatAI {
 
       switch (unit.stance) {
         case UnitStance.Aggressive:
-          this.tryEngageNearby(unit);
+          this.tryEngageNearby(unit, 8);
+          break;
+        case UnitStance.Defensive:
+          this.tryEngageNearby(unit, 5.5);
           break;
         case UnitStance.StandGround:
           this.tryAttackInRange(unit);
@@ -54,14 +59,14 @@ export class CombatAI {
     }
   }
 
-  private tryEngageNearby(unit: import('./Unit').Unit): void {
-    const searchRadius = 8;
+  private tryEngageNearby(unit: import('./Unit').Unit, searchRadius = 8): void {
     let bestTarget: import('./Unit').Unit | null = null;
     let bestScore = -1;
 
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
+      if (other.isGarrisoned()) continue;
       if (!this.isHostile(unit.ownerId, other.ownerId)) continue;
 
       const dist = Math.sqrt(
@@ -107,6 +112,7 @@ export class CombatAI {
     for (const other of this.unitManager.getAliveUnits()) {
       if (other.id === unit.id) continue;
       if (!other.canFight()) continue;
+      if (other.isGarrisoned()) continue;
       if (!this.isHostile(unit.ownerId, other.ownerId)) continue;
 
       const dist = Math.sqrt(

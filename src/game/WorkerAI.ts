@@ -11,7 +11,7 @@ import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
 import { BuildingType, ResourceType, buildingInputs, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
-import { tickWorkerActivity, isFieldJobBuilding, WorkerVisualEvent } from './WorkerActivity';
+import { tickWorkerActivity, isWorkerActivityBuilding, WorkerVisualEvent } from './WorkerActivity';
 
 export class WorkerAI {
   private economy: Economy;
@@ -266,8 +266,13 @@ export class WorkerAI {
   }
 
   private processWorkerTasks(): void {
+    const multiBuildings = new Set<BuildingData>();
+    const workingBuildings = new Set<number>();
+    const litBuildings = new Set<number>();
+    const maxDoorByBuilding = new Map<number, number>();
+
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (unit.kind !== UnitKind.Settler) continue;
+      if (unit.kind !== UnitKind.Settler && unit.kind !== UnitKind.Worker) continue;
       if (unit.assignedBuilding === null) continue;
 
       const building = this.economy.getBuilding(unit.assignedBuilding);
@@ -280,6 +285,11 @@ export class WorkerAI {
       }
 
       if (building.constructionProgress >= 1.0) {
+        const isMulti = building.assignedSettlers.length > 1;
+        if (isMulti) {
+          multiBuildings.add(building);
+          building.workerInside = false;
+        }
         const handled = tickWorkerActivity(
           unit,
           building,
@@ -288,6 +298,14 @@ export class WorkerAI {
           this.visualEvents,
           this.tickCount,
         );
+        if (isMulti) {
+          if (unit.workPhase === 'working') workingBuildings.add(building.index);
+          if (building.workerInside) litBuildings.add(building.index);
+          maxDoorByBuilding.set(
+            building.index,
+            Math.max(maxDoorByBuilding.get(building.index) ?? 0, building.doorOpenProgress ?? 0),
+          );
+        }
         if (handled) continue;
       }
 
@@ -298,6 +316,14 @@ export class WorkerAI {
         // Gather for building only while active
         this.handleGathering(unit, building);
       }
+    }
+
+    for (const b of multiBuildings) {
+      b.activelyProducing = workingBuildings.has(b.index);
+      b.workerInside = litBuildings.has(b.index);
+      const dp = maxDoorByBuilding.get(b.index) ?? 0;
+      b.doorOpenProgress = dp;
+      b.doorOpenTimer = dp > 0.01 ? Math.ceil(dp * 4) : 0;
     }
   }
 
@@ -433,7 +459,7 @@ export class WorkerAI {
         unit.unassign();
         continue;
       }
-      if (building.constructionProgress >= 1.0 && isFieldJobBuilding(building.kind)) {
+      if (building.constructionProgress >= 1.0 && isWorkerActivityBuilding(building.kind)) {
         continue;
       }
 

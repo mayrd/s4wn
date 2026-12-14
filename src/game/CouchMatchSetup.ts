@@ -67,6 +67,20 @@ function addBuilding(
   return b;
 }
 
+function garrisonStartingSoldier(
+  loop: GameLoop,
+  building: BuildingData,
+  kind: UnitKind,
+  ownerId: number,
+  stance: UnitStance,
+): void {
+  const u = loop.unitManager.spawnUnit(kind, building.x, building.y);
+  u.ownerId = ownerId;
+  u.stance = stance;
+  loop.economy.garrisonUnit(building.index, u.id);
+  u.garrison(building.index);
+}
+
 function paintDisc(
   map: GameMap,
   cx: number,
@@ -182,7 +196,10 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     stock[ResourceType.Weapons] = 4;
     stock[ResourceType.Gold] = seat.nation === 'mayans' ? 8 : 4;
 
-    addBuilding(eco, BuildingType.Castle, a.x, a.y, seat.playerId);
+    const castle = addBuilding(eco, BuildingType.Castle, a.x, a.y, seat.playerId);
+    const castleStance = seat.kind === 'human' ? UnitStance.Defensive : UnitStance.StandGround;
+    garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
+    garrisonStartingSoldier(loop, castle, UnitKind.Bowman, seat.playerId, castleStance);
 
     // Physical starting crates outside the Castle
     for (let i = 0; i < 3; i++) {
@@ -207,10 +224,11 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
         if (u.canFight()) u.stance = UnitStance.Defensive;
       }
     } else {
-      // AI outpost starts with Castle, GuardTower, defenders & an independent EnemyAI controller
+      // AI outpost starts with Castle, garrisoned GuardTower, defenders & an independent EnemyAI controller
       const tx = a.x + (a.x < cx ? 5 : -5);
       const ty = a.y + (a.y < cy ? 5 : -5);
-      addBuilding(eco, BuildingType.GuardTower, tx, ty, seat.playerId);
+      const tower = addBuilding(eco, BuildingType.GuardTower, tx, ty, seat.playerId);
+      garrisonStartingSoldier(loop, tower, UnitKind.Swordsman, seat.playerId, UnitStance.StandGround);
       const defenders: Array<[UnitKind, number, number]> = [
         [UnitKind.Swordsman, tx - 1, ty],
         [UnitKind.Swordsman, tx + 1, ty],
