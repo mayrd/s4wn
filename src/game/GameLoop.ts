@@ -105,6 +105,7 @@ export class GameLoop {
   private tickSubscribers: Array<(gameLoop: GameLoop) => void> = [];
 
   static readonly BASE_TICK_INTERVAL: number = 1.0 / 5; // 5 Hz normal pace (half of legacy 10 Hz)
+  static readonly TERRITORY_VISIBILITY_MARGIN = 1; // Always reveal 1 tile past visible territory borders
 
   private tickAccumulator: number = 0;
   private readonly TICK_INTERVAL: number = GameLoop.BASE_TICK_INTERVAL;
@@ -711,6 +712,24 @@ export class GameLoop {
     return this.diplomacy.hasSharedVision() && this.diplomacy.areAllies(this.localPlayerId, ownerId);
   }
 
+  private canSeeTerritoryOwner(ownerId: number): boolean {
+    return ownerId > 0 && this.canSeeOwner(ownerId);
+  }
+
+  private applyTerritoryBorderVisibility(): void {
+    if (typeof this.map.revealTerritoryWithMargin === 'function') {
+      this.map.revealTerritoryWithMargin(
+        (ownerId) => this.canSeeTerritoryOwner(ownerId),
+        GameLoop.TERRITORY_VISIBILITY_MARGIN,
+      );
+    }
+  }
+
+  /** Immediately recompute fog-of-war visibility (including the 1-tile territory border margin). */
+  public refreshVisibility(): void {
+    this.updateVisibility();
+  }
+
   private updateVisibility(): void {
     if (this.state.showFullMap) {
       this.map.setAllVisible();
@@ -734,6 +753,7 @@ export class GameLoop {
     }
 
     this.map.computeVisibility(sources);
+    this.applyTerritoryBorderVisibility();
   }
 
   private updateVisibilityCulled(): void {
@@ -767,6 +787,7 @@ export class GameLoop {
     }
 
     this.map.computeVisibility(sources);
+    this.applyTerritoryBorderVisibility();
   }
 
   // ── Controls ─────────────────────────────────────────────────────
@@ -936,6 +957,11 @@ export class GameLoop {
     }
     this.matchStatsSeeded = false;
     this.tickAccumulator = 0;
+    if (this.state.showFullMap) {
+      this.map.setAllVisible();
+    } else {
+      this.applyTerritoryBorderVisibility();
+    }
   }
 
   load(slot = 0): boolean {

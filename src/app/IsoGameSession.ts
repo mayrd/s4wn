@@ -503,11 +503,15 @@ export class IsoGameSession {
       }
       case 'demolish_building': {
         const res = this.loop.economy.demolishBuilding(Number(p.buildingIndex));
-        if (res.ok && ownerId === this.loop.localPlayerId) {
-          this.selectedBuildingIndex = null;
-          this.sound.play('destroy', 0.68);
-          this.store.showToast(i18n.t('m.toast.demolished'));
-        } else if (!res.ok && ownerId === this.loop.localPlayerId && res.reason) {
+        if (res.ok) {
+          this.loop.territoryManager.updateTerritory();
+          this.loop.refreshVisibility();
+          if (ownerId === this.loop.localPlayerId) {
+            this.selectedBuildingIndex = null;
+            this.sound.play('destroy', 0.68);
+            this.store.showToast(i18n.t('m.toast.demolished'));
+          }
+        } else if (ownerId === this.loop.localPlayerId && res.reason) {
           this.sound.play('error', 0.55);
           this.store.showToast(res.reason);
         }
@@ -528,6 +532,7 @@ export class IsoGameSession {
           soldier.x = b.x;
           soldier.y = b.y;
           this.loop.territoryManager.updateTerritory();
+          this.loop.refreshVisibility();
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('select', 0.5);
             this.store.showToast(i18n.t('m.toast.garrisoned'));
@@ -554,6 +559,7 @@ export class IsoGameSession {
             soldier.state = UnitState.Idle;
           }
           this.loop.territoryManager.updateTerritory();
+          this.loop.refreshVisibility();
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('select', 0.5);
             this.store.showToast(i18n.t('m.toast.ungarrisoned'));

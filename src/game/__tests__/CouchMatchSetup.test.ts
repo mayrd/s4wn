@@ -80,4 +80,50 @@ describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
     expect(loop.state.ticks).toBeGreaterThanOrEqual(30);
     expect(evaluateCouchMatchOutcome(loop, 1)).toBe('playing');
   });
+
+  test('always keeps Player 1 territory border + 1-tile outer margin visible even across culled ticks', () => {
+    const loop = createCouchMatch({
+      width: 64,
+      height: 64,
+      localPlayerId: 1,
+      seats: [
+        { playerId: 1, kind: 'human', nation: 'romans', team: 1 },
+        { playerId: 2, kind: 'human', nation: 'vikings', team: 1 },
+        { playerId: 3, kind: 'ai', nation: 'mayans', team: 2, difficulty: 'normal' },
+      ],
+    });
+
+    const assertP1BorderVisible = () => {
+      let ownedCount = 0;
+      for (let y = 0; y < loop.map.height; y++) {
+        for (let x = 0; x < loop.map.width; x++) {
+          if (loop.map.get(x, y)?.territory !== 1) continue;
+          ownedCount++;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              const nt = loop.map.get(nx, ny);
+              if (!nt) continue;
+              expect(nt.visibility).toBeGreaterThan(0);
+              expect(loop.map.isExplored(nx, ny)).toBe(true);
+            }
+          }
+        }
+      }
+      expect(ownedCount).toBeGreaterThan(100);
+    };
+
+    assertP1BorderVisible();
+
+    // Hostile AI castle stays fogged/unexplored
+    const aiCastle = loop.economy.buildings.find((b) => b.ownerId === 3 && b.kind === BuildingType.Castle)!;
+    expect(loop.map.get(aiCastle.x, aiCastle.y)?.visibility).toBe(0);
+    expect(loop.map.isExplored(aiCastle.x, aiCastle.y)).toBe(false);
+
+    // Move camera far away so tick uses updateVisibilityCulled(), then verify border +1 margin stays visible
+    loop.viewCuller.setCenter(0, 0);
+    loop.update(0.21);
+    assertP1BorderVisible();
+  });
 });
