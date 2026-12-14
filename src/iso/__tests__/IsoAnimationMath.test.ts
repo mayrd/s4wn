@@ -4,10 +4,13 @@ import { Map as GameMap } from '../../game/Map';
 import { UnitKind, UnitState } from '../../game/types';
 import {
   BASE_ANIM_PACE,
+  GROUND_WARE_SCALE,
+  GROUND_WARE_VISUAL_CENTER_DY,
   computeBuildingAnimationState,
   computeFallingTreePose,
   computeSproutSaplingScale,
   createUnitMotionTrack,
+  getGroundWareSlotOffset,
   resolveUnitSpriteKey,
   stepUnitMotionTrack,
 } from '../IsoAnimationMath';
@@ -449,5 +452,15 @@ describe('IsoAnimationMath', () => {
         }
       }
     }
+  });
+
+  test('getGroundWareSlotOffset centers single wares at ox=0 and stacks row 1 upward', () => {
+    expect(getGroundWareSlotOffset(0)).toEqual({ ox: 0, oy: 3 });
+    expect(getGroundWareSlotOffset(1)).toEqual({ ox: -7, oy: 3 });
+    expect(getGroundWareSlotOffset(2)).toEqual({ ox: 7, oy: 3 });
+    const row1 = getGroundWareSlotOffset(3);
+    expect(row1.ox).toBe(0);
+    expect(row1.oy).toBeCloseTo(-2.5, 4);
+    expect(GROUND_WARE_VISUAL_CENTER_DY).toBeCloseTo(-0.2 * 18 * GROUND_WARE_SCALE, 5);
   });
 });

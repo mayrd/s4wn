@@ -18,7 +18,11 @@ import { GameLoop } from '../game/GameLoop';
 import { BuildingType, ResourceType, buildingInputs } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { MINE_FOODS, isFoodMine } from '../game/Economy';
-import { getBuildingWorkLayout, type BuildingSpriteNation } from '../game/WorkerActivity';
+import {
+  getBuildingWorkLayout,
+  getForestTreeInfo,
+  type BuildingSpriteNation,
+} from '../game/WorkerActivity';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
@@ -28,6 +32,7 @@ import {
   type BuildingIdleTrack,
   CARRIED_WARE_SCALE,
   GROUND_WARE_SCALE,
+  GROUND_WARE_VISUAL_CENTER_DY,
   UNIT_WORLD_SCALE,
   type UnitMotionTrack,
   type UnitVisualPose,
@@ -39,6 +44,7 @@ import {
   computeSproutSaplingScale,
   createBuildingIdleTrack,
   createUnitMotionTrack,
+  getGroundWareSlotOffset,
   getSettlerRoleSpec,
   resolveSettlerRole,
   stepBuildingIdleTrack,
@@ -341,6 +347,10 @@ export class IsoWorldRenderer {
 
     const map = loop.map;
     const localPlayerId = loop.localPlayerId;
+    const fallingTreeTiles = new Set<string>();
+    for (const ft of overlay.fallingTrees ?? []) {
+      fallingTreeTiles.add(`${Math.round(ft.x)},${Math.round(ft.y)}`);
+    }
 
     // ── 1. Seamless Terrain, Shoreline Blends, Roads, Territory & Nature ──
     for (let ty = bounds.minY; ty <= bounds.maxY; ty++) {
@@ -491,16 +501,16 @@ export class IsoWorldRenderer {
           const hash = Math.abs((tx * 73 + ty * 31) ^ (tx * 17)) & 31;
 
           if (tile.terrain === Terrain.Forest) {
-            if (hash < 19) {
-              const treeKind = hash < 7 ? 'oak' : hash < 13 ? 'pine' : hash < 17 ? 'birch' : 'palm';
-              const fIdx = (swayFrame + ((tx + ty) & 3)) & 3;
-              const treeSp = this.worldPool.acquire(this.sprites.get(`${treeKind}_${fIdx}`));
-              treeSp.anchor.set(0.5, 0.87);
-              const jx = ((tx * 19 + ty * 7) % 11) - 5;
-              const jy = ((tx * 13 + ty * 23) % 7) - 3;
-              treeSp.position.set(pos.x + jx, pos.y + jy);
-              treeSp.zIndex = isoDepth(tx, ty, 6);
-              if (!visible) treeSp.tint = 0x8ea0b2;
+            const treeInfo = getForestTreeInfo(tx, ty);
+            if (treeInfo) {
+              if (!fallingTreeTiles.has(`${tx},${ty}`)) {
+                const fIdx = (swayFrame + ((tx + ty) & 3)) & 3;
+                const treeSp = this.worldPool.acquire(this.sprites.get(`${treeInfo.kind}_${fIdx}`));
+                treeSp.anchor.set(0.5, 0.87);
+                treeSp.position.set(pos.x + treeInfo.jitterX, pos.y + treeInfo.jitterY);
+                treeSp.zIndex = isoDepth(tx, ty, 6);
+                if (!visible) treeSp.tint = 0x8ea0b2;
+              }
             } else if (hash < 24) {
               const propKey = hash < 21 ? `tuft_fern_${(swayFrame + tx) & 1}` : 'fallen_log';
               const pSp = this.worldPool.acquire(this.sprites.get(propKey));
@@ -768,11 +778,10 @@ export class IsoWorldRenderer {
 
       const elev = map.get(Math.round(item.x), Math.round(item.y))?.elevation ?? 0;
       const pos = tileToIso(item.x, item.y, elev);
-      const col = stackIdx % 3;
-      const row = Math.floor(stackIdx / 3);
+      const slot = getGroundWareSlotOffset(stackIdx);
       const sp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(item.type)));
       sp.anchor.set(0.5, 0.7);
-      sp.position.set(pos.x + (col - 1) * 7, pos.y + 3 - row * 5.5);
+      sp.position.set(pos.x + slot.ox, pos.y + slot.oy);
       sp.scale.set(GROUND_WARE_SCALE);
       sp.zIndex = isoDepth(item.x, item.y, 14 + stackIdx * 0.1);
     }
@@ -1026,22 +1035,58 @@ export class IsoWorldRenderer {
         }
       }
 
-      // Visible carried ware held in front of carrier, smoothly lifted/lowered along crouch hand arc
+      // Visible carried ware held in front of carrier, smoothly lifted/lowered onto the exact ground slot
+      const depositAlreadyReleased =
+        u.workPhase === 'depositing' &&
+        !u.carrying &&
+        (!u.pendingWorkshopOutputs || u.pendingWorkshopOutputs.length === 0);
       const visibleWareRes =
         activeCue !== 'none'
-          ? pose.wareVisibleDuringAction
+          ? pose.wareVisibleDuringAction && !depositAlreadyReleased
             ? (u.actionCueResource ?? u.carrying?.resource ?? null)
             : null
           : (u.carrying?.resource ?? null);
       if (!isDying && visibleWareRes !== null) {
         const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(visibleWareRes)));
         wareSp.anchor.set(0.5, 0.5);
-        wareSp.scale.set(CARRIED_WARE_SCALE);
         const roleSpec = getSettlerRoleSpec(pose.role);
-        wareSp.position.set(
-          pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x) + pose.wareOffsetX * UNIT_WORLD_SCALE,
-          pos.y + roleSpec.handOffsetPx.y + pose.wareOffsetY * UNIT_WORLD_SCALE,
-        );
+        const handX = pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x);
+        const handY = pos.y + roleSpec.handOffsetPx.y;
+        let wareX = handX + pose.wareOffsetX * UNIT_WORLD_SCALE;
+        let wareY = handY + pose.wareOffsetY * UNIT_WORLD_SCALE;
+        let wareScale = CARRIED_WARE_SCALE;
+
+        if (
+          (activeCue === 'put_down' || activeCue === 'pick_up') &&
+          u.actionCueX !== null &&
+          u.actionCueY !== null &&
+          Math.hypot(u.actionCueX - u.x, u.actionCueY - u.y) <= 0.85
+        ) {
+          const gx = Math.round(u.actionCueX);
+          const gy = Math.round(u.actionCueY);
+          const targetElev = map.get(gx, gy)?.elevation ?? elev;
+          const targetPos = tileToIso(u.actionCueX, u.actionCueY, targetElev);
+          const slotIdx = Math.min(5, pileCounts.get(`${gx},${gy}`) ?? 0);
+          const slot = getGroundWareSlotOffset(slotIdx);
+          const destX = targetPos.x + slot.ox;
+          const destY = targetPos.y + slot.oy + GROUND_WARE_VISUAL_CENTER_DY;
+          if (activeCue === 'put_down') {
+            const dropT = Math.max(0, Math.min(1, cueProgress / 0.5));
+            const eased = dropT * dropT * (3 - 2 * dropT);
+            wareX = handX + (destX - handX) * eased;
+            wareY = handY + (destY - handY) * eased;
+            wareScale = CARRIED_WARE_SCALE + (GROUND_WARE_SCALE - CARRIED_WARE_SCALE) * eased;
+          } else {
+            const liftT = Math.max(0, Math.min(1, (cueProgress - 0.42) / 0.48));
+            const eased = liftT * liftT * (3 - 2 * liftT);
+            wareX = destX + (handX - destX) * eased;
+            wareY = destY + (handY - destY) * eased;
+            wareScale = GROUND_WARE_SCALE + (CARRIED_WARE_SCALE - GROUND_WARE_SCALE) * eased;
+          }
+        }
+
+        wareSp.scale.set(wareScale);
+        wareSp.position.set(wareX, wareY);
         wareSp.zIndex = unitZ + (pose.backFacing ? -1 : 1);
       }
 
@@ -1899,10 +1944,13 @@ export class IsoWorldRenderer {
 
     // Falling timber trees felled by woodcutters
     for (const ft of overlay.fallingTrees ?? []) {
-      const elev = map.get(Math.round(ft.x), Math.round(ft.y))?.elevation ?? 0;
+      const ix = Math.round(ft.x);
+      const iy = Math.round(ft.y);
+      const elev = map.get(ix, iy)?.elevation ?? 0;
       const pos = tileToIso(ft.x, ft.y, elev);
       const { angleRad, alpha, impactProgress } = computeFallingTreePose(ft.age, ft.duration);
-      const sp = this.worldPool.acquire(this.sprites.get('oak_0'));
+      const treeKind = getForestTreeInfo(ix, iy)?.kind ?? 'oak';
+      const sp = this.worldPool.acquire(this.sprites.get(`${treeKind}_0`));
       sp.anchor.set(0.5, 0.87);
       sp.position.set(pos.x, pos.y);
       sp.rotation = ft.dir * angleRad;

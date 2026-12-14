@@ -32,6 +32,7 @@ export interface WorkerVisualEvent {
   x: number;
   y: number;
   kind?: 'wood' | 'stone' | 'grain';
+  fallDir?: 1 | -1;
 }
 
 export type BuildingSpriteNation = 'romans' | 'vikings' | 'mayans';
@@ -506,9 +507,73 @@ export function getBuildingWorkLayout(
   }
 }
 
+export type ForestTreeKind = 'oak' | 'pine' | 'birch' | 'palm';
+
+export interface ForestTreeInfo {
+  kind: ForestTreeKind;
+  jitterX: number;
+  jitterY: number;
+  trunkX: number;
+  trunkY: number;
+}
+
+/** Deterministic tree species & pixel jitter matching `IsoWorldRenderer` forest tree placement. */
+export function getForestTreeInfo(tx: number, ty: number): ForestTreeInfo | null {
+  const ix = Math.floor(tx);
+  const iy = Math.floor(ty);
+  const hash = Math.abs((ix * 73 + iy * 31) ^ (ix * 17)) & 31;
+  if (hash >= 19) return null;
+  const kind: ForestTreeKind =
+    hash < 7 ? 'oak' : hash < 13 ? 'pine' : hash < 17 ? 'birch' : 'palm';
+  const jitterX = ((ix * 19 + iy * 7) % 11) - 5;
+  const jitterY = ((ix * 13 + iy * 23) % 7) - 3;
+  // Exact inverse of tileToIso(dx, dy) = ((dx - dy) * 32, (dx + dy) * 16)
+  const dx = jitterX / 64 + jitterY / 32;
+  const dy = jitterY / 32 - jitterX / 64;
+  return { kind, jitterX, jitterY, trunkX: ix + dx, trunkY: iy + dy };
+}
+
+/** Compute the exact standing position (~10px beside, +2px in front) so a Woodcutter chops right against the tree trunk. */
+export function computeTreeChopStandPos(
+  trunkX: number,
+  trunkY: number,
+  originX: number,
+  originY: number,
+): { standX: number; standY: number } {
+  const sideSign = (originX - trunkX) - (originY - trunkY) <= 0 ? -1 : 1;
+  const sx = sideSign * 10;
+  const sy = 2;
+  const dx = sx / 64 + sy / 32;
+  const dy = sy / 32 - sx / 64;
+  return {
+    standX: Math.round((trunkX + dx) * 1000) / 1000,
+    standY: Math.round((trunkY + dy) * 1000) / 1000,
+  };
+}
+
+/** Compute the exact standing position (~7px beside, +1px in front) so workers deposit wares directly onto the pile tile. */
+export function computeDepositStandPos(
+  dropX: number,
+  dropY: number,
+  fromX: number,
+  fromY: number,
+): { x: number; y: number } {
+  const sideSign = (fromX - dropX) - (fromY - dropY) >= 0 ? 1 : -1;
+  const sx = sideSign * 7;
+  const sy = 1;
+  const dx = sx / 64 + sy / 32;
+  const dy = sy / 32 - sx / 64;
+  return {
+    x: Math.round((dropX + dx) * 1000) / 1000,
+    y: Math.round((dropY + dy) * 1000) / 1000,
+  };
+}
+
 interface FieldWorkCandidate {
   standX: number;
   standY: number;
+  pathTileX: number;
+  pathTileY: number;
   aimX: number;
   aimY: number;
   dist: number;
@@ -522,6 +587,7 @@ function collectFieldWorkCandidates(
   radius: number,
 ): FieldWorkCandidate[] {
   const candidates: FieldWorkCandidate[] = [];
+  const forestFallback: FieldWorkCandidate[] = [];
   const minX = Math.max(1, Math.floor(originX) - radius);
   const maxX = Math.min(map.width - 2, Math.floor(originX) + radius);
   const minY = Math.max(1, Math.floor(originY) - radius);
@@ -539,20 +605,68 @@ function collectFieldWorkCandidates(
         const dirs: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
         for (const [dx, dy] of dirs) {
           if (map.get(x + dx, y + dy)?.terrain === targetTerrain) {
-            candidates.push({ standX: x, standY: y, aimX: x + dx, aimY: y + dy, dist });
+            candidates.push({
+              standX: x,
+              standY: y,
+              pathTileX: x,
+              pathTileY: y,
+              aimX: x + dx,
+              aimY: y + dy,
+              dist,
+            });
             break;
+          }
+        }
+      } else if (targetTerrain === Terrain.Forest) {
+        if (tile.terrain === Terrain.Forest && Pathfinder.isPassable(map, x, y)) {
+          const tree = getForestTreeInfo(x, y);
+          if (tree) {
+            const { standX, standY } = computeTreeChopStandPos(
+              tree.trunkX,
+              tree.trunkY,
+              originX,
+              originY,
+            );
+            candidates.push({
+              standX,
+              standY,
+              pathTileX: x,
+              pathTileY: y,
+              aimX: tree.trunkX,
+              aimY: tree.trunkY,
+              dist,
+            });
+          } else {
+            forestFallback.push({
+              standX: x,
+              standY: y,
+              pathTileX: x,
+              pathTileY: y,
+              aimX: x,
+              aimY: y,
+              dist,
+            });
           }
         }
       } else {
         if (tile.terrain === targetTerrain && Pathfinder.isPassable(map, x, y)) {
-          candidates.push({ standX: x, standY: y, aimX: x, aimY: y, dist });
+          candidates.push({
+            standX: x,
+            standY: y,
+            pathTileX: x,
+            pathTileY: y,
+            aimX: x,
+            aimY: y,
+            dist,
+          });
         }
       }
     }
   }
 
-  candidates.sort((a, b) => a.dist - b.dist);
-  return candidates;
+  const out = candidates.length > 0 ? candidates : forestFallback;
+  out.sort((a, b) => a.dist - b.dist);
+  return out;
 }
 
 /** Find the nearest passable tile matching the target terrain (or adjacent to it for Water/Mountain). */
@@ -566,7 +680,7 @@ export function findFieldWorkTile(
 ): { x: number; y: number } | null {
   const candidates = collectFieldWorkCandidates(map, originX, originY, targetTerrain, radius);
   if (candidates.length === 0) return null;
-  return { x: candidates[0].standX, y: candidates[0].standY };
+  return { x: candidates[0].pathTileX, y: candidates[0].pathTileY };
 }
 
 function findNearestFieldWorkSite(
@@ -587,14 +701,14 @@ function findNearestFieldWorkSite(
   const maxChecks = Math.min(18, candidates.length);
   for (let i = 0; i < maxChecks; i++) {
     const c = candidates[i];
-    const path = Pathfinder.findPath(map, { x: startX, y: startY }, { x: c.standX, y: c.standY });
+    const path = Pathfinder.findPath(map, { x: startX, y: startY }, { x: c.pathTileX, y: c.pathTileY });
     if (!path) continue;
     if (!firstReachable) {
       firstReachable = c;
-      if (avoidX === null || avoidY === null || c.standX !== avoidX || c.standY !== avoidY) {
+      if (avoidX === null || avoidY === null || c.pathTileX !== avoidX || c.pathTileY !== avoidY) {
         return c;
       }
-    } else if (c.dist <= firstReachable.dist + 1.25 && (c.standX !== avoidX || c.standY !== avoidY)) {
+    } else if (c.dist <= firstReachable.dist + 1.25 && (c.pathTileX !== avoidX || c.pathTileY !== avoidY)) {
       return c;
     } else {
       return firstReachable;
@@ -1006,10 +1120,10 @@ export function tickWorkerActivity(
       const sx = unit.workStandX ?? building.x;
       const sy = unit.workStandY ?? building.y;
       const startTile = findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
-      const path = Pathfinder.findPath(map, startTile, { x: sx, y: sy });
+      const path = Pathfinder.findPath(map, startTile, { x: Math.round(sx), y: Math.round(sy) });
       unit.workPhase = 'walking_to_site';
       if (path) {
-        unit.moveAlong(path);
+        unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
         unit.state = UnitState.Moving;
       } else {
         // Target blocked before stepping out -> walk back in cleanly
@@ -1168,23 +1282,30 @@ export function tickWorkerActivity(
 
     if (dist <= 1.25) {
       unit.path = null;
-      unit.state = UnitState.Working;
-      unit.workPhase = 'working';
-      unit.workTimer = job.workTicks;
-      unit.targetX = unit.workTargetX ?? sx;
-      unit.targetY = unit.workTargetY ?? sy;
-      building.activelyProducing = true;
+      const arrived = stepTowardLocal(unit, sx, sy);
+      if (arrived) {
+        unit.state = UnitState.Working;
+        unit.workPhase = 'working';
+        unit.workTimer = job.workTicks;
+        unit.targetX = unit.workTargetX ?? sx;
+        unit.targetY = unit.workTargetY ?? sy;
+        building.activelyProducing = true;
+      } else {
+        unit.targetX = sx;
+        unit.targetY = sy;
+      }
       return true;
     }
 
     if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
+      const startNode = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y));
       const path = Pathfinder.findPath(
         map,
-        { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-        { x: Math.floor(sx), y: Math.floor(sy) },
+        startNode,
+        { x: Math.round(sx), y: Math.round(sy) },
       );
       if (path) {
-        unit.moveAlong(path);
+        unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
         unit.state = UnitState.Moving;
       } else {
         // Target became unreachable — return cleanly without chopping empty grass
@@ -1235,14 +1356,15 @@ export function tickWorkerActivity(
       }
 
       if (building.kind === BuildingType.Woodcutter) {
-        events.push({ type: 'tree_fall', x: tx, y: ty });
+        const fallDir: 1 | -1 = (unit.x - unit.y) < (tx - ty) ? 1 : -1;
+        events.push({ type: 'tree_fall', x: tx, y: ty, fallDir });
         events.push({ type: 'tree_plant', x: tx + 0.4, y: ty + 0.4 });
       } else if (job.plantsTree) {
         events.push({ type: 'tree_plant', x: tx, y: ty });
       }
 
-      unit.lastHarvestX = unit.workStandX ?? Math.round(tx);
-      unit.lastHarvestY = unit.workStandY ?? Math.round(ty);
+      unit.lastHarvestX = Math.round(tx);
+      unit.lastHarvestY = Math.round(ty);
       unit.workTool = null;
       building.activelyProducing = false;
       building.productionProgress = 1;
@@ -1252,13 +1374,14 @@ export function tickWorkerActivity(
       const goalNode = unit.carrying
         ? dropTile
         : findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
+      const startBack = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y));
       const path = Pathfinder.findPath(
         map,
-        { x: Math.floor(unit.x), y: Math.floor(unit.y) },
+        startBack,
         goalNode,
       );
       if (path) {
-        unit.moveAlong(path);
+        unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
         unit.state = UnitState.Moving;
       }
       return true;
@@ -1335,36 +1458,51 @@ export function tickWorkerActivity(
     building.workerInside = false;
     unit.workTool = null;
 
-    const targetX = unit.carrying ? dropTile.x : doorFrontX;
-    const targetY = unit.carrying ? dropTile.y : doorFrontY;
-    const arriveDist = unit.carrying ? 1.15 : 1.25;
-    const dist = Math.hypot(unit.x - targetX, unit.y - targetY);
-
-    if (dist <= arriveDist) {
-      unit.path = null;
-      if (unit.carrying) {
-        unit.state = UnitState.Idle;
-        unit.workPhase = 'depositing';
-        unit.workTimer = DEPOSIT_PAUSE_TICKS;
-      } else {
+    if (unit.carrying) {
+      const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
+      const dist = Math.hypot(unit.x - dropStand.x, unit.y - dropStand.y);
+      if (dist <= 1.25) {
+        unit.path = null;
+        const arrived = stepTowardLocal(unit, dropStand.x, dropStand.y);
+        if (arrived) {
+          const dropRes = unit.carrying.resource;
+          unit.state = UnitState.Idle;
+          unit.workPhase = 'depositing';
+          unit.workTimer = DEPOSIT_PAUSE_TICKS - 1;
+          unit.startActionCue('put_down', DEPOSIT_PAUSE_TICKS, dropRes, dropTile.x, dropTile.y);
+        } else {
+          unit.targetX = dropTile.x;
+          unit.targetY = dropTile.y;
+        }
+        return true;
+      }
+    } else {
+      const dist = Math.hypot(unit.x - doorFrontX, unit.y - doorFrontY);
+      if (dist <= 1.25) {
+        unit.path = null;
         unit.workPhase = 'walking_to_door';
         unit.workTimer = DOOR_ANIM_TICKS;
+        return true;
       }
-    } else if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
+    }
+
+    if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
       const goalNode = unit.carrying
         ? dropTile
         : findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
+      const startNode = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y));
       const path = Pathfinder.findPath(
         map,
-        { x: Math.floor(unit.x), y: Math.floor(unit.y) },
+        startNode,
         goalNode,
       );
       if (path) {
-        unit.moveAlong(path);
+        unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
         unit.state = UnitState.Moving;
       } else if (unit.carrying) {
         unit.workPhase = 'depositing';
-        unit.workTimer = DEPOSIT_PAUSE_TICKS;
+        unit.workTimer = DEPOSIT_PAUSE_TICKS - 1;
+        unit.startActionCue('put_down', DEPOSIT_PAUSE_TICKS, unit.carrying.resource, dropTile.x, dropTile.y);
       } else {
         unit.workPhase = 'walking_to_door';
         unit.workTimer = DOOR_ANIM_TICKS;
@@ -1379,12 +1517,15 @@ export function tickWorkerActivity(
     building.workerInside = false;
     unit.workTool = null;
 
-    const arrived = stepTowardLocal(unit, dropTile.x, dropTile.y);
+    const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
+    const arrived = stepTowardLocal(unit, dropStand.x, dropStand.y);
     if (!arrived) return true;
 
+    const outRes = unit.carrying?.resource ?? unit.pendingWorkshopOutputs?.[0]?.resource ?? null;
     unit.state = UnitState.Idle;
     unit.workPhase = 'depositing';
-    unit.workTimer = DEPOSIT_PAUSE_TICKS;
+    unit.workTimer = DEPOSIT_PAUSE_TICKS - 1;
+    unit.startActionCue('put_down', DEPOSIT_PAUSE_TICKS, outRes, dropTile.x, dropTile.y);
     return true;
   }
 
@@ -1395,10 +1536,23 @@ export function tickWorkerActivity(
     unit.workTool = null;
     unit.state = UnitState.Idle;
 
-    if (unit.carrying || (unit.pendingWorkshopOutputs && unit.pendingWorkshopOutputs.length > 0)) {
+    const hasPendingLoot = Boolean(
+      unit.carrying || (unit.pendingWorkshopOutputs && unit.pendingWorkshopOutputs.length > 0),
+    );
+    if (hasPendingLoot) {
       const dropRes = unit.carrying?.resource ?? unit.pendingWorkshopOutputs?.[0]?.resource ?? null;
-      unit.startActionCue('put_down', Math.max(2, unit.workTimer || DEPOSIT_PAUSE_TICKS), dropRes, dropTile.x, dropTile.y);
-      depositProductionLoot(unit, building, economy, map, events);
+      if (unit.actionCue !== 'put_down') {
+        unit.startActionCue(
+          'put_down',
+          Math.max(2, unit.workTimer || DEPOSIT_PAUSE_TICKS),
+          dropRes,
+          dropTile.x,
+          dropTile.y,
+        );
+      }
+      if (unit.workTimer <= Math.floor(DEPOSIT_PAUSE_TICKS / 2)) {
+        depositProductionLoot(unit, building, economy, map, events);
+      }
     }
 
     if (unit.workTimer > 0) {

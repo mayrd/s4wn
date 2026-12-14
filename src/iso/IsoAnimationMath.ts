@@ -47,6 +47,21 @@ export const WILDLIFE_GRAZER_SCALE = 0.54;
 export const WILDLIFE_BUTTERFLY_SCALE = 0.38;
 export const WILDLIFE_BIRD_SCALE = 0.52;
 
+const GROUND_WARE_COL_OFFSETS = [0, -7, 7] as const;
+/** Logical sprite height (18px) × anchor delta (0.7 - 0.5 = 0.2) × GROUND_WARE_SCALE. */
+export const GROUND_WARE_VISUAL_CENTER_DY = -0.2 * 18 * GROUND_WARE_SCALE;
+
+/** Deterministic pixel offset of the `stackIdx`-th ground ware on a tile (center-first, 2 rows of 3). */
+export function getGroundWareSlotOffset(stackIdx: number): { ox: number; oy: number } {
+  const clamped = Math.max(0, Math.min(5, Math.floor(stackIdx)));
+  const col = clamped % 3;
+  const row = Math.floor(clamped / 3);
+  return {
+    ox: GROUND_WARE_COL_OFFSETS[col],
+    oy: 3 - row * 5.5,
+  };
+}
+
 export type SettlerIdleFx =
   | 'none'
   | 'sigh'

@@ -10,6 +10,8 @@ import {
   BuildingSpriteNation,
   computeBuildingProductionInfo,
   getBuildingWorkLayout,
+  getForestTreeInfo,
+  resolveDoorwayDropTile,
   tickWorkerActivity,
   WorkerVisualEvent,
 } from '../WorkerActivity';
@@ -587,5 +589,95 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
       }
     }
     expect(exitedAtMayanDoor).toBe(true);
+  });
+
+  test('woodcutter skips tree-less forest tiles, chops directly beside rendered trunk, emits fallDir, and releases log mid-crouch beside dropTile', () => {
+    const map = createFlatGrassMap(24);
+
+    // Find a tree-less Forest tile closer to hut (10,10) and a tree-bearing tile slightly farther
+    let bareX = -1;
+    let bareY = -1;
+    let treeX = -1;
+    let treeY = -1;
+    for (let x = 12; x <= 18; x++) {
+      const y = 10;
+      const info = getForestTreeInfo(x, y);
+      if (!info && bareX < 0 && x <= 14) {
+        bareX = x;
+        bareY = y;
+      } else if (info && bareX >= 0 && x > bareX && treeX < 0) {
+        treeX = x;
+        treeY = y;
+      }
+    }
+    expect(bareX).toBeGreaterThan(0);
+    expect(treeX).toBeGreaterThan(bareX);
+    map.setTerrain(bareX, bareY, Terrain.Forest);
+    map.setTerrain(treeX, treeY, Terrain.Forest);
+    const treeInfo = getForestTreeInfo(treeX, treeY)!;
+    expect(treeInfo).not.toBeNull();
+
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+    const hut = economy.tryPlaceBuilding(BuildingType.Woodcutter, 10, 10, map, 1)!;
+    hut.constructionProgress = 1.0;
+    hut.isActive = true;
+    const dropTile = resolveDoorwayDropTile(map, hut.x, hut.y);
+
+    const um = new UnitManager();
+    const unit = um.spawnUnit(UnitKind.Settler, 10, 11.2);
+    unit.ownerId = 1;
+    unit.assignTo(hut.index);
+    hut.assignedSettlers.push(unit.id);
+
+    const events: WorkerVisualEvent[] = [];
+    let checkedChopAlignment = false;
+    let sawFirstDepositTick = false;
+    let groundLogsOnFirstDepositTick = -1;
+    let sawMidCrouchRelease = false;
+
+    for (let t = 0; t < 280; t++) {
+      um.tick(map);
+      tickWorkerActivity(unit, hut, economy, map, events, t);
+
+      if (unit.workPhase === 'working' && !checkedChopAlignment) {
+        checkedChopAlignment = true;
+        // Must have skipped the closer bare forest tile and walked directly beside the rendered trunk
+        expect(Math.hypot(unit.x - treeInfo.trunkX, unit.y - treeInfo.trunkY)).toBeLessThanOrEqual(0.35);
+        const unitIso = tileToIso(unit.x, unit.y);
+        const trunkIso = tileToIso(treeInfo.trunkX, treeInfo.trunkY);
+        expect(Math.abs(unitIso.x - trunkIso.x)).toBeLessThanOrEqual(12);
+      }
+
+      if (unit.workPhase === 'depositing' && !sawFirstDepositTick) {
+        sawFirstDepositTick = true;
+        expect(Math.hypot(unit.x - dropTile.x, unit.y - dropTile.y)).toBeLessThanOrEqual(0.30);
+        expect(unit.actionCue).toBe('put_down');
+        // Before reaching mid-crouch, the ground log must not spawn simultaneously with the carried log
+        groundLogsOnFirstDepositTick = economy.logistics.getItems().filter((i) => i.type === ResourceType.Wood).length;
+      }
+
+      if (sawFirstDepositTick && unit.workPhase === 'depositing' && unit.carrying === null) {
+        const logs = economy.logistics.getItems().filter((i) => i.type === ResourceType.Wood);
+        if (logs.length === 1) {
+          sawMidCrouchRelease = true;
+          expect(logs[0].x).toBe(dropTile.x);
+          expect(logs[0].y).toBe(dropTile.y);
+          break;
+        }
+      }
+    }
+
+    expect(checkedChopAlignment).toBe(true);
+    expect(sawFirstDepositTick).toBe(true);
+    expect(groundLogsOnFirstDepositTick).toBe(0);
+    expect(sawMidCrouchRelease).toBe(true);
+
+    const fallEv = events.find((e) => e.type === 'tree_fall');
+    expect(fallEv).toBeDefined();
+    expect(fallEv!.x).toBeCloseTo(treeInfo.trunkX, 4);
+    expect(fallEv!.y).toBeCloseTo(treeInfo.trunkY, 4);
+    expect(fallEv!.fallDir === 1 || fallEv!.fallDir === -1).toBe(true);
   });
 });

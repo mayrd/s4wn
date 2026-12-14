@@ -81,7 +81,7 @@ export class WorkerAI {
         const dist = Math.hypot(unit.x - item.x, unit.y - item.y);
         // Walk right up beside unblocked ground items before bending down to lift them;
         // keep r=2 fallback only when the item itself sits inside a blocked building tile.
-        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 1.05;
+        const pickupDist = this.map.isBlockedByBuilding(Math.round(item.x), Math.round(item.y)) ? 2.95 : 0.5;
         if (dist <= pickupDist) {
           // Pick up item and trigger smooth crouch-and-lift choreography before striding away
           this.economy.logistics.removeItem(item.id);
@@ -95,7 +95,7 @@ export class WorkerAI {
             const path = Pathfinder.findPath(
               this.map,
               { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-              { x: Math.floor(item.x), y: Math.floor(item.y) }
+              { x: Math.round(item.x), y: Math.round(item.y) }
             );
             if (path) {
               unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
@@ -250,14 +250,14 @@ export class WorkerAI {
         const carrier = pool[bestIdx];
 
         const distToItem = Math.sqrt(bestDistSq);
-        const pickupDist = this.map.isBlockedByBuilding(item.x, item.y) ? 2.95 : 1.05;
+        const pickupDist = this.map.isBlockedByBuilding(Math.round(item.x), Math.round(item.y)) ? 2.95 : 0.5;
         const path =
           distToItem <= pickupDist
             ? null
             : Pathfinder.findPath(
                 this.map,
                 { x: Math.floor(carrier.x), y: Math.floor(carrier.y) },
-                { x: Math.floor(item.x), y: Math.floor(item.y) },
+                { x: Math.round(item.x), y: Math.round(item.y) },
               );
 
         if (distToItem > pickupDist && !path) {
