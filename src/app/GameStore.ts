@@ -62,6 +62,7 @@ export interface ArmySummary {
   housingUsed: number;
   housingCap: number;
   combatStrength: number;
+  barracksCount: number;
 }
 
 export interface GameStoreState {
@@ -120,6 +121,7 @@ export interface GameCommands {
   // Camera & speed
   setZoom: (z: number) => void;
   focusCastle: () => void;
+  focusBarracks: () => void;
   focusTile: (x: number, y: number) => void;
   togglePause: () => void;
   cycleGameSpeed: () => void;
@@ -133,7 +135,7 @@ export interface GameCommands {
   // Building Context actions
   toggleSelectedBuildingPause: () => void;
   startSetWorkArea: () => void;
-  recruitFromSelected: (kind: 'swordsman' | 'archer' | 'geologist') => void;
+  recruitFromSelected: (kind: 'swordsman' | 'archer') => void;
   garrisonSelectedTower: () => void;
   ungarrisonSelectedTower: () => void;
   demolishSelectedBuilding: () => void;
@@ -143,7 +145,7 @@ export interface GameCommands {
   // Settlers & Army actions
   selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'geologists') => void;
   issueUnitStanceOrStop: (action: 'stop' | 'attack_move_nearest') => void;
-  recruitQuickUnit: (kind: 'swordsman' | 'archer' | 'geologist') => void;
+  recruitQuickUnit: (kind: 'geologist') => void;
 
   // Economy Distribution
   setDistributionPriority: (resource: number, building: number, weight: number) => void;
@@ -214,6 +216,7 @@ export class GameStore {
         housingUsed: 0,
         housingCap: 28,
         combatStrength: 100,
+        barracksCount: 0,
       },
       alerts: [],
       toast: null,

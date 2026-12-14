@@ -19,7 +19,7 @@ import {
   evaluateCouchMatchOutcome,
 } from '../game/CouchMatchSetup';
 import { BuildingType, ResourceType, garrisonCapacity } from '../economy/types';
-import { Terrain, UnitKind, UnitState } from '../game/types';
+import { Terrain, UnitKind, UnitStance, UnitState } from '../game/types';
 import { DecorationTier } from '../game/Decorations';
 import {
   evaluateBuildingStatus,
@@ -678,18 +678,30 @@ export class IsoGameSession {
   }
 
   private executeRecruit(ownerId: SeatPlayerId, role: string, buildingIndex: number): void {
-    const spawnBuilding =
-      this.loop.economy.getBuilding(buildingIndex) ??
-      this.loop.economy.buildings.find((b) => b.ownerId === ownerId && b.kind === BuildingType.Barracks && b.constructionProgress >= 1.0) ??
-      this.loop.economy.buildings.find((b) => b.ownerId === ownerId && b.kind === BuildingType.Castle && b.hp > 0);
-    if (!spawnBuilding) return;
-
-    const freeSettler = this.loop.unitManager
-      .getAliveUnits()
-      .find((u) => u.ownerId === ownerId && u.kind === UnitKind.Settler && u.assignedBuilding === null && !u.carrying);
-
     const isMilitary = role === 'swordsman' || role === 'archer';
+
     if (isMilitary) {
+      const target = this.loop.economy.getBuilding(buildingIndex);
+      const validBarracks =
+        target &&
+        target.ownerId === ownerId &&
+        target.kind === BuildingType.Barracks &&
+        target.constructionProgress >= 1.0 &&
+        target.hp > 0
+          ? target
+          : null;
+      if (!validBarracks) {
+        if (ownerId === this.loop.localPlayerId) {
+          this.sound.play('error', 0.55);
+          this.store.showToast(i18n.t('m.drawer.needBarracks'));
+        }
+        return;
+      }
+
+      const freeSettler = this.loop.unitManager
+        .getAliveUnits()
+        .find((u) => u.ownerId === ownerId && u.kind === UnitKind.Settler && u.assignedBuilding === null && !u.carrying);
+
       if (this.loop.economy.getResource(ResourceType.Weapons, ownerId) < 1) {
         if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
@@ -706,9 +718,18 @@ export class IsoGameSession {
       }
       this.loop.economy.removeResource(ResourceType.Weapons, 1, ownerId);
       freeSettler.kind = role === 'archer' ? UnitKind.Bowman : UnitKind.Swordsman;
-      freeSettler.x = spawnBuilding.x + 1;
-      freeSettler.y = spawnBuilding.y + 1;
+      freeSettler.stance = UnitStance.Aggressive;
+      freeSettler.x = validBarracks.x + 1;
+      freeSettler.y = validBarracks.y + 1;
       freeSettler.hp = freeSettler.getMaxHp();
+      if (validBarracks.workCenterX !== undefined && validBarracks.workCenterY !== undefined) {
+        this.loop.unitManager.moveUnitTo(
+          freeSettler.id,
+          validBarracks.workCenterX,
+          validBarracks.workCenterY,
+          this.loop.map,
+        );
+      }
       if (ownerId === this.loop.localPlayerId) {
         this.sound.play('recruit', 0.65);
         this.store.showToast(
@@ -719,6 +740,15 @@ export class IsoGameSession {
     }
 
     // Specialist conversion (Geologist)
+    const spawnBuilding =
+      this.loop.economy.getBuilding(buildingIndex) ??
+      this.loop.economy.buildings.find((b) => b.ownerId === ownerId && b.kind === BuildingType.Castle && b.hp > 0);
+    if (!spawnBuilding) return;
+
+    const freeSettler = this.loop.unitManager
+      .getAliveUnits()
+      .find((u) => u.ownerId === ownerId && u.kind === UnitKind.Settler && u.assignedBuilding === null && !u.carrying);
+
     if (!freeSettler) {
       if (ownerId === this.loop.localPlayerId) {
         this.sound.play('error', 0.55);
@@ -923,6 +953,30 @@ export class IsoGameSession {
     } else {
       this.camera.focusTile(this.loop.map.width * 0.5, this.loop.map.height * 0.5, 0, instant);
     }
+  }
+
+  focusBarracks(): void {
+    const localId = this.loop.localPlayerId;
+    const barracksList = this.loop.economy.buildings.filter(
+      (b) =>
+        b.ownerId === localId &&
+        b.kind === BuildingType.Barracks &&
+        b.constructionProgress >= 1.0 &&
+        b.hp > 0,
+    );
+    if (barracksList.length === 0) {
+      this.sound.play('error', 0.55);
+      this.store.showToast(i18n.t('m.drawer.needBarracks'));
+      return;
+    }
+    const curIdx = barracksList.findIndex((b) => b.index === this.selectedBuildingIndex);
+    const next = barracksList[(curIdx + 1) % barracksList.length];
+    this.selectedUnitIds.clear();
+    this.selectedBuildingIndex = next.index;
+    this.focusTile(next.x, next.y);
+    this.store.update({ activeTab: 'none' });
+    this.sound.play('select', 0.45);
+    this.syncStore();
   }
 
   focusTile(x: number, y: number): void {
@@ -1299,6 +1353,13 @@ export class IsoGameSession {
         housingUsed: alive.length,
         housingCap: this.loop.getHousingCap(localId),
         combatStrength: Math.round(100 + this.loop.economy.combatStrength),
+        barracksCount: this.loop.economy.buildings.filter(
+          (b) =>
+            b.ownerId === localId &&
+            b.kind === BuildingType.Barracks &&
+            b.constructionProgress >= 1.0 &&
+            b.hp > 0,
+        ).length,
       },
       alerts: this.loop.alertInbox.getAlerts().slice(0, 6),
       matchStats: outcome !== 'playing' ? this.loop.matchStats.serialize() : null,

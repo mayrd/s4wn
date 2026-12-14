@@ -173,10 +173,39 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
     expect(map.get(20, 20)!.territory).toBe(1);
   });
 
-  test('Phase 3a: recruitPlayerUnit converts 1 Free Settler + Weapon/Tool and fails if no settlers free', () => {
+  test('Phase 3a: recruitPlayerUnit requires Barracks for soldiers, converts 1 Free Settler + Weapon/Tool, and fails if no settlers free', () => {
     const loop = createRomanSkirmish();
     const freeBefore = loop.getFreeSettlerCount(PLAYER_ID);
     const weaponsBefore = loop.economy.resources[ResourceType.Weapons];
+
+    // Soldiers cannot be recruited without a completed Barracks
+    const noBarracks = recruitPlayerUnit(loop, UnitKind.Swordsman);
+    expect(noBarracks.ok).toBe(false);
+    expect(noBarracks.reason).toMatch(/Barracks/i);
+    expect(loop.economy.resources[ResourceType.Weapons]).toBe(weaponsBefore);
+
+    // Place a completed Barracks -> Swordsman recruitment succeeds
+    const castle = loop.economy.buildings.find((b) => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle)!;
+    loop.economy.buildings.push({
+      index: loop.economy.nextBuildingIndex++,
+      kind: BuildingType.Barracks,
+      x: castle.x + 4,
+      y: castle.y,
+      hp: 240,
+      maxHp: 240,
+      constructionProgress: 1.0,
+      isActive: true,
+      productionProgress: 0,
+      productionCounter: 0,
+      inputBuffer: new Array(29).fill(0),
+      outputBuffer: new Array(29).fill(0),
+      assignedSettlers: [],
+      maxSettlers: 0,
+      destructionTimer: null,
+      destructionProgress: null,
+      ownerId: PLAYER_ID,
+      garrisonUnitIds: [],
+    });
 
     const r1 = recruitPlayerUnit(loop, UnitKind.Swordsman);
     expect(r1.ok).toBe(true);
