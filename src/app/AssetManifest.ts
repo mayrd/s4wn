@@ -5,7 +5,7 @@
  * and PWA UI asset. Validated at build time by `scripts/validate_assets.mjs`.
  */
 
-export const ASSET_VERSION = 'iso-v10';
+export const ASSET_VERSION = 'iso-v11';
 
 export function versionedAssetUrl(url: string): string {
   return `${url}?v=${ASSET_VERSION}`;
@@ -112,6 +112,8 @@ export const SPRITE_ATLASES = {
   buildingsImage: '/sprites/buildings_atlas.webp',
   unitsJson: '/sprites/units_atlas.json',
   unitsImage: '/sprites/units_atlas.webp',
+  unitsWalkJson: '/sprites/units_walk_atlas.json',
+  unitsWalkImage: '/sprites/units_walk_atlas.webp',
 } as const;
 
 export const UI_ASSETS = {

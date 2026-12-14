@@ -115,6 +115,62 @@ export function getVisibleTileBounds(
  * for choosing settler walk-cycle facing (`se` | `sw` | `ne` | `nw`).
  */
 export type IsoFacing = 'se' | 'sw' | 'ne' | 'nw';
+export type IsoFacing8 = 's' | 'se' | 'e' | 'ne' | 'n' | 'nw' | 'w' | 'sw';
+export type CanonicalWalkDir = 's' | 'se' | 'e' | 'ne' | 'n';
+
+const FACING8_ORDER: readonly IsoFacing8[] = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
+
+function wrapRad(rad: number): number {
+  let out = rad;
+  while (out > Math.PI) out -= Math.PI * 2;
+  while (out <= -Math.PI) out += Math.PI * 2;
+  return out;
+}
+
+/**
+ * Convert continuous screen-space isometric heading (rad, matching
+ * `Math.atan2(dx + dy, dx - dy)` where 0 = E, +PI/2 = S, ±PI = W, -PI/2 = N)
+ * into an 8-sector compass direction with configurable boundary hysteresis.
+ */
+export function headingToIsoFacing8(
+  headingRad: number,
+  prevFacing?: IsoFacing8,
+  hysteresisRad = (8 * Math.PI) / 180,
+): IsoFacing8 {
+  if (prevFacing !== undefined) {
+    const prevIdx = FACING8_ORDER.indexOf(prevFacing);
+    if (prevIdx >= 0) {
+      const centerAngle = wrapRad(prevIdx * (Math.PI / 4));
+      const dist = Math.abs(wrapRad(headingRad - centerAngle));
+      const maxHyst = Math.min(Math.max(0, hysteresisRad), Math.PI / 8 - 0.01);
+      if (dist <= Math.PI / 8 + maxHyst) {
+        return prevFacing;
+      }
+    }
+  }
+  const sector = ((Math.round(headingRad / (Math.PI / 4)) % 8) + 8) % 8;
+  return FACING8_ORDER[sector];
+}
+
+/**
+ * Map any 8-direction compass facing to one of the 5 canonical painted walk
+ * sprite directions plus runtime horizontal mirror flag.
+ */
+export function resolveWalkDir8(facing: IsoFacing8): {
+  dir: CanonicalWalkDir;
+  mirrorX: boolean;
+} {
+  switch (facing) {
+    case 'sw':
+      return { dir: 'se', mirrorX: true };
+    case 'w':
+      return { dir: 'e', mirrorX: true };
+    case 'nw':
+      return { dir: 'ne', mirrorX: true };
+    default:
+      return { dir: facing, mirrorX: false };
+  }
+}
 
 export function velocityToIsoFacing(dtx: number, dty: number): IsoFacing {
   // In isometric screen space: sx = dtx - dty, sy = dtx + dty

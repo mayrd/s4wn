@@ -7,6 +7,18 @@
  */
 
 import { UnitKind } from '../game/types';
+import type { CanonicalWalkDir } from './IsoProjection';
+
+export const WALK_DIRECTIONS_CANONICAL: readonly CanonicalWalkDir[] = ['s', 'se', 'e', 'ne', 'n'];
+
+/** Per-direction chest/palm carry anchor (logical world px above foot origin) & depth front/behind flag. */
+export const CARRY_HAND_OFFSETS_8: Record<CanonicalWalkDir, { x: number; y: number; inFront: boolean }> = {
+  s: { x: 0.0, y: -9.8, inFront: true },
+  se: { x: 5.2, y: -10.2, inFront: true },
+  e: { x: 6.4, y: -10.2, inFront: true },
+  ne: { x: 4.2, y: -10.8, inFront: false },
+  n: { x: 0.0, y: -11.0, inFront: false },
+};
 
 export type SettlerSpriteRole =
   | 'settler'
@@ -82,7 +94,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 9.2,
     turnSquashMin: 0.78,
     hysteresisRad: 14 * DEG,
-    cyclesPerTile: 1.35,
+    cyclesPerTile: 1.85,
     workRateHz: 2.2,
     strikeApexFrames: [],
     mouthOffsetPx: { x: 2.5, y: -15.5 },
@@ -105,7 +117,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 7.8,
     turnSquashMin: 0.82,
     hysteresisRad: 16 * DEG,
-    cyclesPerTile: 1.45,
+    cyclesPerTile: 2.00,
     workRateHz: 2.0,
     strikeApexFrames: [],
     mouthOffsetPx: { x: 2.0, y: -15.5 },
@@ -119,7 +131,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 8.6,
     turnSquashMin: 0.80,
     hysteresisRad: 14 * DEG,
-    cyclesPerTile: 1.35,
+    cyclesPerTile: 1.85,
     workRateHz: 2.5,
     strikeApexFrames: [2, 3],
     mouthOffsetPx: { x: 2.0, y: -16.0 },
@@ -141,7 +153,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 8.2,
     turnSquashMin: 0.80,
     hysteresisRad: 15 * DEG,
-    cyclesPerTile: 1.38,
+    cyclesPerTile: 1.90,
     workRateHz: 2.3,
     strikeApexFrames: [2, 3],
     mouthOffsetPx: { x: 2.2, y: -15.5 },
@@ -163,7 +175,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 9.0,
     turnSquashMin: 0.79,
     hysteresisRad: 14 * DEG,
-    cyclesPerTile: 1.40,
+    cyclesPerTile: 1.90,
     workRateHz: 2.8,
     strikeApexFrames: [2, 4],
     mouthOffsetPx: { x: 2.2, y: -15.5 },
@@ -186,7 +198,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 8.8,
     turnSquashMin: 0.79,
     hysteresisRad: 14 * DEG,
-    cyclesPerTile: 1.32,
+    cyclesPerTile: 1.80,
     workRateHz: 2.2,
     strikeApexFrames: [2, 3],
     mouthOffsetPx: { x: 2.2, y: -15.5 },
@@ -208,7 +220,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 9.0,
     turnSquashMin: 0.80,
     hysteresisRad: 14 * DEG,
-    cyclesPerTile: 1.40,
+    cyclesPerTile: 1.92,
     workRateHz: 2.4,
     strikeApexFrames: [2, 4],
     mouthOffsetPx: { x: 2.2, y: -16.0 },
@@ -229,7 +241,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 10.2,
     turnSquashMin: 0.80,
     hysteresisRad: 13 * DEG,
-    cyclesPerTile: 1.42,
+    cyclesPerTile: 1.95,
     workRateHz: 3.6,
     strikeApexFrames: [2, 3],
     mouthOffsetPx: { x: 2.2, y: -15.5 },
@@ -243,7 +255,7 @@ export const SETTLER_ROLE_SPECS: Record<SettlerSpriteRole, SettlerRoleSpec> = {
     turnRateRadS: 10.5,
     turnSquashMin: 0.79,
     hysteresisRad: 13 * DEG,
-    cyclesPerTile: 1.40,
+    cyclesPerTile: 1.88,
     workRateHz: 3.2,
     strikeApexFrames: [3],
     mouthOffsetPx: { x: 2.2, y: -16.0 },
