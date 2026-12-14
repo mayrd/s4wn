@@ -146,7 +146,12 @@ export class GameLoop {
     this.economy = new Economy();
     this.unitManager = new UnitManager();
     this.nation = new Nation();
-    this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
+    this.workerAI = new WorkerAI(
+      this.economy,
+      this.unitManager,
+      this.map,
+      (ownerId) => this.seatNations[ownerId] ?? 'romans',
+    );
     const isHostile = (a: number, b: number) => this.diplomacy.isHostile(a, b);
     this.combatAI = new CombatAI(this.unitManager, isHostile);
     this.territoryManager = new TerritoryManager(map, this.unitManager, this.economy);
@@ -1196,7 +1201,12 @@ export class GameLoop {
     const isHostile = (a: number, b: number) => this.diplomacy.isHostile(a, b);
 
     // Re-create AI & world subsystems bound to restored instances
-    this.workerAI = new WorkerAI(this.economy, this.unitManager, this.map);
+    this.workerAI = new WorkerAI(
+      this.economy,
+      this.unitManager,
+      this.map,
+      (ownerId) => this.seatNations[ownerId] ?? 'romans',
+    );
     this.combatAI = new CombatAI(this.unitManager, isHostile);
     this.territoryManager = new TerritoryManager(this.map, this.unitManager, this.economy);
     const diff = (data.difficulty === 'easy' || data.difficulty === 'hard'
