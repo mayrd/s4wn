@@ -766,6 +766,23 @@ export class IsoWorldRenderer {
       dSp.zIndex = isoDepth(dec.x, dec.y, 16);
     }
 
+    // ── 4b. Settlers II-Style Ancient Portal Gate Landmark ───────────
+    if (loop.portalGate) {
+      const g = loop.portalGate;
+      if (
+        g.x >= bounds.minX - 2 &&
+        g.x <= bounds.maxX + 2 &&
+        g.y >= bounds.minY - 2 &&
+        g.y <= bounds.maxY + 2 &&
+        (loop.state.showFullMap || map.isExplored(g.x, g.y))
+      ) {
+        const gt = map.get(g.x, g.y);
+        const visible = loop.state.showFullMap || (gt?.visibility ?? 0) > 0;
+        const pos = tileToIso(g.x, g.y, gt?.elevation ?? 0);
+        this.renderPortalGate(g, pos, localPlayerId, visible);
+      }
+    }
+
     // ── 5. Stacked Ground Resource Crates ────────────────────────────
     const pileCounts = new Map<string, number>();
     for (const item of loop.economy.logistics.getItems()) {
@@ -1122,6 +1139,78 @@ export class IsoWorldRenderer {
     this.fogPool.endFrame();
   }
 
+  private renderPortalGate(
+    gate: NonNullable<GameLoop['portalGate']>,
+    pos: { x: number; y: number },
+    localPlayerId: number,
+    visible: boolean,
+  ): void {
+    const t = this.elapsed;
+    const isCaptured = gate.captured || gate.ownerId === localPlayerId;
+    const isEnemy = gate.ownerId !== 0 && !isCaptured;
+    const outerCol = isCaptured ? 0xffd859 : isEnemy ? 0xff5a4a : 0x38d9f5;
+    const coreCol = isCaptured ? 0xfff5b8 : isEnemy ? 0xffb454 : 0x9ef2ff;
+    const dimAlpha = visible ? 1.0 : 0.62;
+
+    const g = this.doorPool.acquire();
+    g.alpha = dimAlpha;
+    g.zIndex = isoDepth(gate.x, gate.y, 21);
+
+    // Ground shadow & stepped Roman stone plinth
+    g.ellipse(pos.x, pos.y + 4, 34, 15).fill({ color: 0x0b151e, alpha: 0.34 });
+    g.ellipse(pos.x, pos.y + 1, 29, 13).fill({ color: 0x6b675e });
+    g.ellipse(pos.x, pos.y - 2, 24, 10.5).fill({ color: 0x9c9689 });
+    g.ellipse(pos.x, pos.y - 4, 19, 8).fill({ color: 0xc8c2b4 });
+
+    // Glowing mystic portal vortex inside the arch
+    const pulse = 1 + Math.sin(t * 3.8) * 0.08;
+    g.ellipse(pos.x, pos.y - 26, 13 * pulse, 20 * pulse).fill({ color: outerCol, alpha: 0.45 });
+    g.ellipse(pos.x, pos.y - 26, 9 * pulse, 15 * pulse).fill({ color: coreCol, alpha: 0.78 });
+    const swirlAng = t * 2.2;
+    g.ellipse(
+      pos.x + Math.cos(swirlAng) * 3.2,
+      pos.y - 26 + Math.sin(swirlAng) * 4.8,
+      3.5,
+      6.2,
+    ).stroke({ color: 0xffffff, width: 1.6, alpha: 0.75 });
+
+    // Twin carved stone pillars & keystone arch
+    g.roundRect(pos.x - 21, pos.y - 44, 9, 43, 2).fill({ color: 0x7e786c });
+    g.roundRect(pos.x - 19, pos.y - 43, 5, 41, 1).fill({ color: 0xbab3a4 });
+    g.roundRect(pos.x + 12, pos.y - 44, 9, 43, 2).fill({ color: 0x7e786c });
+    g.roundRect(pos.x + 14, pos.y - 43, 5, 41, 1).fill({ color: 0xbab3a4 });
+
+    // Top lintel & rounded arch crown
+    g.roundRect(pos.x - 24, pos.y - 51, 48, 10, 3).fill({ color: 0x6f6a5f });
+    g.roundRect(pos.x - 22, pos.y - 49, 44, 6, 2).fill({ color: 0xc8c2b4 });
+    g.roundRect(pos.x - 8, pos.y - 56, 16, 9, 3).fill({ color: outerCol, alpha: 0.92 });
+    g.roundRect(pos.x - 5, pos.y - 53, 10, 4, 1.5).fill({ color: coreCol });
+
+    // Glowing runic side inlays
+    g.rect(pos.x - 17, pos.y - 34, 2, 16).fill({ color: outerCol, alpha: 0.8 });
+    g.rect(pos.x + 15, pos.y - 34, 2, 16).fill({ color: outerCol, alpha: 0.8 });
+
+    // Soft animated halo sprite on top of portal core
+    const glowF = Math.floor(t * 4.5) % 3;
+    const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
+    glSp.anchor.set(0.5, 0.5);
+    glSp.position.set(pos.x, pos.y - 26);
+    glSp.scale.set(1.15);
+    glSp.alpha = (isCaptured ? 0.55 : 0.42) * dimAlpha;
+    glSp.tint = outerCol;
+    glSp.zIndex = isoDepth(gate.x, gate.y, 22);
+
+    // Floating mystic motes rising from the threshold
+    if (visible) {
+      for (let i = 0; i < 3; i++) {
+        const p = (t * 0.65 + i * 0.33) % 1;
+        const mx = pos.x + Math.sin(t * 2.5 + i * 2.1) * 11;
+        const my = pos.y - 10 - p * 44;
+        this.fxGfx.circle(mx, my, 2.0 - p * 0.6).fill({ color: coreCol, alpha: (1 - p) * 0.82 });
+      }
+    }
+  }
+
   private drawWorkshopFleck(x: number, y: number, color: number, seed: number): void {
     const phase = (this.elapsed * 3.5 + seed * 0.7) % 1;
     for (let i = 0; i < 3; i++) {
@@ -1175,6 +1264,7 @@ export class IsoWorldRenderer {
           cMaxY,
           localPlayerId,
           2,
+          loop.economy.blockedLandmark,
         );
         this.cachedBuildSpots = spots.map((s) => ({
           x: s.x,
@@ -1209,12 +1299,13 @@ export class IsoWorldRenderer {
                 x,
                 y,
                 localPlayerId,
+                loop.economy.blockedLandmark,
               )
             : Boolean(
                 tile.territory === localPlayerId &&
                   map.isBuildable(x, y) &&
                   map.isPassable(x, y) &&
-                  hasDecorationBuildingClearance(x, y, loop.economy.buildings),
+                  hasDecorationBuildingClearance(x, y, loop.economy.buildings, loop.economy.blockedLandmark),
               );
         this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, valid ? 0x4be37b : 0xff5a5a, 0.42, valid ? 0x7effa8 : 0xff8080, 2.5);
 

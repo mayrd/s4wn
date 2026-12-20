@@ -8,6 +8,7 @@ import { SelectionPanel } from './SelectionPanel';
 import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDrawers';
 import { PauseModal } from './PauseModal';
 import { OutcomeModal } from './OutcomeModal';
+import { CampaignHud } from './CampaignHud';
 import { useTranslation } from '../i18n/i18n';
 import { tGameAlert } from '../i18n/gameNames';
 
@@ -68,11 +69,14 @@ export function App({ store }: { store: GameStore }) {
         </button>
       </div>
 
+      {/* Collapsible Settlers II Campaign Goal Banner */}
+      {state.campaign && !isPlacing && <CampaignHud state={state} store={store} />}
+
       {/* Floating Alert Jump Pill */}
       {topAlert && topAlertText && !isPlacing && (
         <button
           type="button"
-          class="m-alert-pill"
+          class={`m-alert-pill ${state.campaign ? 'below-campaign' : ''}`}
           data-testid="alert-pill"
           title={topAlertText.detail}
           onClick={() => store.commands.focusTile(topAlert.x, topAlert.y)}

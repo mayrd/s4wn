@@ -2,6 +2,7 @@ import { BuildSubTab, GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType, ResourceType, buildCost } from '../economy/types';
 import { BUILD_MENU_ITEMS, BUILD_SUBTAB_ORDER } from '../economy/buildCategories';
 import { getDecorationsForNation } from '../game/Decorations';
+import { getBuildingUnlockStage } from '../game/CampaignMissions';
 import { ResourceIcon } from './ResourceIcon';
 import { useTranslation } from '../i18n/i18n';
 import type { TranslationKey } from '../i18n/translations';
@@ -23,6 +24,20 @@ const SUBTABS: Array<{ id: BuildSubTab; labelKey: TranslationKey }> = BUILD_SUBT
 export function BuildPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
   const sub = state.buildSubTab;
+  const unlockedSet =
+    state.campaign && state.campaign.unlockedBuildings !== null
+      ? new Set(state.campaign.unlockedBuildings)
+      : null;
+  const decorLocked = Boolean(state.campaign && !state.campaign.decorationsUnlocked);
+
+  const isBuildingLocked = (kind: BuildingType) =>
+    unlockedSet !== null && !unlockedSet.has(kind);
+
+  const isTabLocked = (id: BuildSubTab) => {
+    if (!unlockedSet) return false;
+    if (id === 'decor') return decorLocked;
+    return BUILD_MENU_ITEMS[id].every((item) => !unlockedSet.has(item.kind));
+  };
 
   const canAfford = (kind: BuildingType) =>
     buildCost(kind).every((c) => (state.resources[c.resource] ?? 0) >= c.amount);
@@ -34,44 +49,68 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
   return (
     <section class="m-drawer" data-testid="build-drawer">
       <div class="m-subtabs">
-        {SUBTABS.map((tab) => (
-          <button
-            type="button"
-            key={tab.id}
-            class={`m-pill-tab ${sub === tab.id ? 'active' : ''}`}
-            data-testid={`build-subtab-${tab.id}`}
-            onClick={() => store.update({ buildSubTab: tab.id })}
-          >
-            {t(tab.labelKey)}
-          </button>
-        ))}
+        {SUBTABS.map((tab) => {
+          const locked = isTabLocked(tab.id);
+          return (
+            <button
+              type="button"
+              key={tab.id}
+              class={`m-pill-tab ${sub === tab.id ? 'active' : ''} ${locked ? 'locked' : ''}`}
+              data-testid={`build-subtab-${tab.id}`}
+              onClick={() => store.update({ buildSubTab: tab.id })}
+            >
+              {locked ? '🔒 ' : ''}
+              {t(tab.labelKey)}
+            </button>
+          );
+        })}
       </div>
 
       {sub !== 'decor' ? (
         <div class="m-build-grid">
           {list.map((opt) => {
+            const locked = isBuildingLocked(opt.kind);
+            const unlockStage =
+              locked && state.campaign
+                ? getBuildingUnlockStage(opt.kind, state.campaign.missionId)
+                : 1;
             const costs = buildCost(opt.kind);
             const affordable = canAfford(opt.kind);
             return (
               <button
                 type="button"
                 key={opt.kind}
-                class={`m-build-card ${affordable ? '' : 'dim'}`}
+                class={`m-build-card ${locked ? 'locked' : affordable ? '' : 'dim'}`}
                 data-testid={`build-btn-${opt.kind}`}
-                onClick={() => store.commands.startPlaceBuilding(opt.kind)}
+                data-locked={locked ? 'true' : 'false'}
+                onClick={() => {
+                  if (locked) {
+                    store.showToast(t('m.campaign.lockedToast', { stage: unlockStage }));
+                  } else {
+                    store.commands.startPlaceBuilding(opt.kind);
+                  }
+                }}
               >
                 <div class="m-build-head">
-                  <span class="m-build-emoji">{opt.icon}</span>
+                  <span class="m-build-emoji">{locked ? '🔒' : opt.icon}</span>
                   <span class="m-build-name">{tBuildingName(opt.kind, locale)}</span>
                 </div>
-                <div class="m-cost-row">
-                  {costs.map((c) => (
-                    <span class="m-cost-chip" key={c.resource}>
-                      <ResourceIcon resource={c.resource} size={13} />
-                      <span>{c.amount}</span>
+                {locked ? (
+                  <div class="m-cost-row">
+                    <span class="m-lock-chip">
+                      {t('m.campaign.lockedStage', { stage: unlockStage })}
                     </span>
-                  ))}
-                </div>
+                  </div>
+                ) : (
+                  <div class="m-cost-row">
+                    {costs.map((c) => (
+                      <span class="m-cost-chip" key={c.resource}>
+                        <ResourceIcon resource={c.resource} size={13} />
+                        <span>{c.amount}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </button>
             );
           })}
@@ -80,6 +119,7 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
         <div class="m-build-grid">
           {decorList.map((d) => {
             const ok =
+              !decorLocked &&
               (state.resources[ResourceType.Planks] ?? 0) >= d.cost.planks &&
               (state.resources[ResourceType.Stone] ?? 0) >= d.cost.stone &&
               (state.resources[ResourceType.Gold] ?? 0) >= d.cost.gold;
@@ -87,26 +127,45 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
               <button
                 type="button"
                 key={d.tier}
-                class={`m-build-card ${ok ? '' : 'dim'}`}
-                onClick={() => store.commands.startPlaceDecoration(d.tier)}
+                class={`m-build-card ${decorLocked ? 'locked' : ok ? '' : 'dim'}`}
+                data-locked={decorLocked ? 'true' : 'false'}
+                onClick={() => {
+                  if (decorLocked) {
+                    store.showToast(t('m.campaign.lockedToast', { stage: 5 }));
+                  } else {
+                    store.commands.startPlaceDecoration(d.tier);
+                  }
+                }}
               >
                 <div class="m-build-head">
                   <span class="m-build-emoji">
-                    {d.tier === 'small' ? '🌸' : d.tier === 'medium' ? '⛲' : '🏛️'}
+                    {decorLocked
+                      ? '🔒'
+                      : d.tier === 'small'
+                        ? '🌸'
+                        : d.tier === 'medium'
+                          ? '⛲'
+                          : '🏛️'}
                   </span>
                   <span class="m-build-name">{d.names[locale] ?? d.names.en}</span>
                 </div>
-                <div class="m-cost-row">
-                  <span class="m-cost-chip">+{d.combatBonus}% ⚔️</span>
-                  <span class="m-cost-chip">
-                    <ResourceIcon resource={ResourceType.Stone} size={12} />
-                    {d.cost.stone}
-                  </span>
-                  <span class="m-cost-chip">
-                    <ResourceIcon resource={ResourceType.Gold} size={12} />
-                    {d.cost.gold}
-                  </span>
-                </div>
+                {decorLocked ? (
+                  <div class="m-cost-row">
+                    <span class="m-lock-chip">{t('m.campaign.lockedStage', { stage: 5 })}</span>
+                  </div>
+                ) : (
+                  <div class="m-cost-row">
+                    <span class="m-cost-chip">+{d.combatBonus}% ⚔️</span>
+                    <span class="m-cost-chip">
+                      <ResourceIcon resource={ResourceType.Stone} size={12} />
+                      {d.cost.stone}
+                    </span>
+                    <span class="m-cost-chip">
+                      <ResourceIcon resource={ResourceType.Gold} size={12} />
+                      {d.cost.gold}
+                    </span>
+                  </div>
+                )}
               </button>
             );
           })}

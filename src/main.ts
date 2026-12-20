@@ -16,6 +16,11 @@ import {
   resolveDefaultRelayUrl,
 } from './core/MultiplayerNetcode';
 import { CouchMatchConfig, CouchNation, CouchSeatConfig, SeatPlayerId } from './game/CouchMatchSetup';
+import {
+  CAMPAIGN_MISSIONS,
+  CampaignMissionId,
+  loadCompletedCampaignIds,
+} from './game/CampaignMissions';
 import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
 import { i18n } from './i18n/store';
@@ -38,16 +43,29 @@ function disposeSession(): void {
   }
 }
 
+function resetRenderCanvas(): HTMLCanvasElement {
+  const existing = document.getElementById('renderCanvas');
+  const fresh = document.createElement('canvas');
+  fresh.id = 'renderCanvas';
+  if (existing && existing.parentNode) {
+    existing.parentNode.replaceChild(fresh, existing);
+  } else {
+    const container = document.getElementById('game-container') ?? document.body;
+    container.insertBefore(fresh, container.firstChild);
+  }
+  return fresh;
+}
+
 async function bootSession(
   config: CouchMatchConfig,
   loadSaved = false,
   mpCtx?: ActiveMpContext,
+  campaignMissionId?: CampaignMissionId,
 ): Promise<void> {
   disposeSession();
-  const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement | null;
-  if (!canvas) throw new Error('Missing #renderCanvas');
+  const canvas = resetRenderCanvas();
 
-  const next = new IsoGameSession(canvas, store, config, loadSaved, mpCtx);
+  const next = new IsoGameSession(canvas, store, config, loadSaved, mpCtx, campaignMissionId);
   session = next;
   (window as unknown as { s4wnSession?: IsoGameSession }).s4wnSession = next;
   store.update({
@@ -57,8 +75,25 @@ async function bootSession(
     outcome: 'playing',
     localPlayerId: config.localPlayerId ?? 1,
     mapSize: (config.width as MapSizeOption) ?? 72,
+    campaign: null,
   });
   await next.start();
+}
+
+function bootCampaignSession(missionId: CampaignMissionId): Promise<void> {
+  const mission = CAMPAIGN_MISSIONS[missionId];
+  const seats: CouchSeatConfig[] = mission.hasEnemy
+    ? [
+        { playerId: 1, kind: 'human', nation: 'romans', team: 1 },
+        { playerId: 2, kind: 'ai', nation: 'vikings', team: 2, difficulty: 'easy' },
+      ]
+    : [{ playerId: 1, kind: 'human', nation: 'romans', team: 1 }];
+  return bootSession(
+    { width: mission.mapSize, height: mission.mapSize, seats, localPlayerId: 1 },
+    false,
+    undefined,
+    missionId,
+  );
 }
 
 function buildSeatsFromRoom(room: RoomStatePayload): CouchSeatConfig[] {
@@ -151,6 +186,10 @@ store.commands = {
     void bootSession({ width: mapSize, height: mapSize, seats, localPlayerId: 1 });
   },
 
+  startCampaignMission: (missionId) => {
+    void bootCampaignSession(missionId);
+  },
+
   startCouchMatch: (seats, mapSize, localPlayerId, seed) => {
     void bootSession({ width: mapSize, height: mapSize, seats, localPlayerId, seed });
   },
@@ -180,6 +219,8 @@ store.commands = {
       selectedBuilding: null,
       selectedUnits: null,
       hasSave: SaveManager.hasSave(),
+      campaign: null,
+      completedCampaigns: loadCompletedCampaignIds(),
     });
   },
 

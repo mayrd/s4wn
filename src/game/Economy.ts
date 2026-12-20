@@ -6,7 +6,7 @@
  */
 
 import { BuildingType, ResourceType, RESOURCE_COUNT, ALL_RESOURCES, buildCost, buildingInputs, buildingOutputs, productionInterval, requiresSettler, buildTime, maxHp, maxSettlers, CostItem, garrisonCapacity, buildingCategory, BuildingCategory, ProdIO } from '../economy/types';
-import { hasBuildingCorridorClearance } from './BuildCapabilities';
+import { BlockedLandmark, hasBuildingCorridorClearance } from './BuildCapabilities';
 import { Map as GameMap } from './Map';
 import { LogisticsManager } from './Logistics';
 
@@ -96,6 +96,9 @@ export class Economy {
 
   /** Global Combat Strength (Kampfkraft) modifier derived from gold bars + monuments */
   combatStrength: number = 0;
+
+  /** Optional world landmark exclusion zone (e.g., Ancient Portal Gate) where buildings/decorations cannot be placed. */
+  public blockedLandmark: BlockedLandmark | null = null;
 
   /** Base storage capacity without any StorageYard buildings. */
   static readonly BASE_STORAGE = 50;
@@ -280,8 +283,8 @@ export class Economy {
     const tile = map.get(x, y);
     if (!tile || tile.territory !== ownerId) return null;
 
-    // Check for generous walkable corridor clearance around existing buildings
-    if (!hasBuildingCorridorClearance(x, y, this.buildings, kind)) return null;
+    // Check for generous walkable corridor clearance around existing buildings & landmarks
+    if (!hasBuildingCorridorClearance(x, y, this.buildings, kind, this.blockedLandmark)) return null;
 
     this.spendResources(cost, ownerId);
 

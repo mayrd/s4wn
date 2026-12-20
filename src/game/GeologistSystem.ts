@@ -166,6 +166,29 @@ export class GeologistSystem {
     return this.veins;
   }
 
+  /** Ensure a deterministic mineral vein exists at (x, y) for campaign maps. */
+  ensureVein(x: number, y: number, resource: MineralType, richness = 2): MineralVein {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const maxAmount = Math.max(1, Math.floor(richness)) * 20;
+    const vein: MineralVein = {
+      x: rx,
+      y: ry,
+      resource,
+      richness: Math.max(1, Math.floor(richness)),
+      remaining: maxAmount,
+      maxAmount,
+      discovered: false,
+    };
+    const existingIdx = this.veins.findIndex((v) => v.x === rx && v.y === ry);
+    if (existingIdx >= 0) {
+      this.veins[existingIdx] = vein;
+    } else {
+      this.veins.push(vein);
+    }
+    return vein;
+  }
+
   /**
    * Find the next unsurveyed mountain tile for a Geologist to climb onto and explore.
    * 1. Flood-fills the connected mountain massif touching (or within 2 tiles of) (ux, uy)
