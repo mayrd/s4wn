@@ -127,6 +127,7 @@ export interface RenderOverlayState {
   previewTile: { x: number; y: number } | null;
   selectedBuildingIndex: number | null;
   selectedUnitIds: ReadonlySet<number>;
+  selectedVein?: { x: number; y: number } | null;
   settingWorkArea: boolean;
   pings: ActiveMapPing[];
   groundMarkers: GroundMarkerFx[];
@@ -591,6 +592,13 @@ export class IsoWorldRenderer {
       sp.anchor.set(0.5, 0.84);
       sp.position.set(pos.x, pos.y);
       sp.zIndex = isoDepth(vein.x, vein.y, 12);
+      if (
+        overlay.selectedVein &&
+        overlay.selectedVein.x === vein.x &&
+        overlay.selectedVein.y === vein.y
+      ) {
+        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, 0xffe066, 0.28, 0xffe066, 2.5);
+      }
     }
     for (const tile of loop.geologist.getSurveyedTiles()) {
       if (veinTileKeys.has(`${tile.x},${tile.y}`)) continue;

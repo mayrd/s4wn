@@ -284,6 +284,51 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     });
     await expect(page.getByTestId('selection-sheet')).toBeHidden();
 
+    // 5e. Tapping a discovered mountain mineral vein opens the ore deposit menu with resource & amount
+    const veinCheck = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          handleTapTile: (tx: number, ty: number) => void;
+          loop: {
+            refreshVisibility: () => void;
+            map: {
+              get: (x: number, y: number) => { visibility: number; territory: number } | undefined;
+            };
+            geologist: {
+              getAllVeins: () => Array<{
+                x: number;
+                y: number;
+                resource: number;
+                richness: number;
+                remaining: number;
+                maxAmount: number;
+                discovered: boolean;
+              }>;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const v = s.loop.geologist.getAllVeins()[0];
+      if (!v) throw new Error('No mineral veins seeded on map');
+      v.discovered = true;
+      const t = s.loop.map.get(v.x, v.y);
+      if (t) {
+        t.territory = 1;
+      }
+      s.loop.refreshVisibility();
+      s.handleTapTile(v.x, v.y);
+      return { remaining: v.remaining, maxAmount: v.maxAmount };
+    });
+    await expect(page.getByTestId('vein-info')).toBeVisible();
+    await expect(page.getByTestId('vein-title')).toContainText(/Ore Vein/);
+    await expect(page.getByTestId('vein-amount')).toContainText(
+      `${veinCheck.remaining}/${veinCheck.maxAmount}`,
+    );
+    await expect(page.getByTestId('btn-build-vein-mine')).toBeVisible();
+    await page.getByTestId('btn-close-selection').click();
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
+
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();

@@ -63,7 +63,12 @@ import {
   PlantedSaplingFx,
   WorkBurstFx,
 } from '../iso/IsoWorldRenderer';
-import { GameStore, SelectedBuildingSnapshot, SelectedUnitsSnapshot } from './GameStore';
+import {
+  GameStore,
+  SelectedBuildingSnapshot,
+  SelectedUnitsSnapshot,
+  SelectedVeinSnapshot,
+} from './GameStore';
 
 export interface ActiveMpContext {
   client: MultiplayerClient;
@@ -91,6 +96,7 @@ export class IsoGameSession {
   // Interactive placement / selection state
   private selectedBuildingIndex: number | null = null;
   private selectedUnitIds = new Set<number>();
+  private selectedVeinCoord: { x: number; y: number } | null = null;
   private previewTile: { x: number; y: number } | null = null;
   private hoverTile: { x: number; y: number } | null = null;
 
@@ -375,6 +381,7 @@ export class IsoGameSession {
       previewTile: this.previewTile ?? this.hoverTile,
       selectedBuildingIndex: this.selectedBuildingIndex,
       selectedUnitIds: this.selectedUnitIds,
+      selectedVein: this.selectedVeinCoord,
       settingWorkArea: this.store.state.settingWorkArea,
       pings: this.pings,
       groundMarkers: this.groundMarkers,
@@ -488,6 +495,7 @@ export class IsoGameSession {
           if (ownerId === this.loop.localPlayerId) {
             this.sound.play('build', 0.7);
             this.selectedBuildingIndex = created.index;
+            this.selectedVeinCoord = null;
           }
         } else if (ownerId === this.loop.localPlayerId) {
           this.sound.play('error', 0.55);
@@ -892,6 +900,7 @@ export class IsoGameSession {
       if (clickedOwnBuilding) {
         this.selectedUnitIds.clear();
         this.selectedBuildingIndex = clickedOwnBuilding.index;
+        this.selectedVeinCoord = null;
         this.syncStore();
         return;
       }
@@ -931,11 +940,18 @@ export class IsoGameSession {
       return;
     }
 
-    // 5. Select Building or Unit under finger
+    // 5. Select Building, Unit, or Discovered Ore Vein under finger
+    const tappedVein = this.findVisibleVeinNear(tx, ty, 1.8);
+    const veinDist = tappedVein ? Math.hypot(tappedVein.x - tx, tappedVein.y - ty) : Infinity;
+
     const bld = this.findBuildingNear(tx, ty);
-    if (bld) {
+    const bldDist = bld ? Math.hypot(bld.x - tx, bld.y - ty) : Infinity;
+    const directVeinOverridesBuilding =
+      tappedVein !== null && veinDist <= 1.25 && bldDist > 1.25 && veinDist < bldDist;
+    if (bld && !directVeinOverridesBuilding) {
       this.selectedBuildingIndex = bld.index;
       this.selectedUnitIds.clear();
+      this.selectedVeinCoord = null;
       this.store.update({ activeTab: 'none' });
       this.sound.play('select', 0.45);
       this.syncStore();
@@ -945,8 +961,12 @@ export class IsoGameSession {
     const tappedUnit = this.loop.unitManager
       .getAliveUnits()
       .find((u) => u.ownerId === localId && !u.isGarrisoned() && Math.hypot(u.x - tx, u.y - ty) <= 1.8);
-    if (tappedUnit) {
+    const unitDist = tappedUnit ? Math.hypot(tappedUnit.x - tx, tappedUnit.y - ty) : Infinity;
+    const directVeinOverridesUnit =
+      tappedVein !== null && veinDist <= 1.15 && unitDist > 1.15 && veinDist < unitDist;
+    if (tappedUnit && !directVeinOverridesUnit) {
       this.selectedBuildingIndex = null;
+      this.selectedVeinCoord = null;
       this.selectedUnitIds.clear();
       this.selectedUnitIds.add(tappedUnit.id);
       this.sound.play('select', 0.45);
@@ -972,11 +992,32 @@ export class IsoGameSession {
       return;
     }
 
+    // 5c. Tapping a discovered mountain mineral vein opens the ore deposit menu
+    if (tappedVein) {
+      this.selectedBuildingIndex = null;
+      this.selectedUnitIds.clear();
+      this.selectedVeinCoord = { x: tappedVein.x, y: tappedVein.y };
+      this.store.update({ activeTab: 'none' });
+      this.sound.play('select', 0.45);
+      this.syncStore();
+      return;
+    }
+
     // Clear selection on open ground tap
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
+    this.selectedVeinCoord = null;
     this.store.update({ activeTab: 'none' });
     this.syncStore();
+  }
+
+  private findVisibleVeinNear(tx: number, ty: number, maxDist = 1.8) {
+    const vein = this.loop.geologist.findDiscoveredVeinNear(tx, ty, maxDist);
+    if (!vein) return null;
+    if (!this.loop.state.showFullMap && !this.loop.map.isExplored(vein.x, vein.y)) {
+      return null;
+    }
+    return vein;
   }
 
   private findBuildingNear(tx: number, ty: number, onlyOwner?: number) {
@@ -1041,6 +1082,7 @@ export class IsoGameSession {
     const next = barracksList[(curIdx + 1) % barracksList.length];
     this.selectedUnitIds.clear();
     this.selectedBuildingIndex = next.index;
+    this.selectedVeinCoord = null;
     this.focusTile(next.x, next.y);
     this.store.update({ activeTab: 'none' });
     this.sound.play('select', 0.45);
@@ -1066,10 +1108,14 @@ export class IsoGameSession {
     }
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
+    this.selectedVeinCoord = null;
     this.previewTile = null;
     this.hoverTile = null;
     this.store.update({
       activeTab: 'none',
+      selectedBuilding: null,
+      selectedUnits: null,
+      selectedVein: null,
       placingBuilding: kind,
       placingDecoration: null,
       settingWorkArea: false,
@@ -1086,10 +1132,14 @@ export class IsoGameSession {
     }
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
+    this.selectedVeinCoord = null;
     this.previewTile = null;
     this.hoverTile = null;
     this.store.update({
       activeTab: 'none',
+      selectedBuilding: null,
+      selectedUnits: null,
+      selectedVein: null,
       placingBuilding: null,
       placingDecoration: tier,
       settingWorkArea: false,
@@ -1133,9 +1183,11 @@ export class IsoGameSession {
   clearSelection(): void {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
+    this.selectedVeinCoord = null;
     this.store.update({
       selectedBuilding: null,
       selectedUnits: null,
+      selectedVein: null,
       settingWorkArea: false,
     });
   }
@@ -1183,6 +1235,7 @@ export class IsoGameSession {
       return u.kind === UnitKind.Geologist;
     });
     this.selectedBuildingIndex = null;
+    this.selectedVeinCoord = null;
     this.selectedUnitIds = new Set(matched.map((u) => u.id));
     if (matched.length > 0) {
       this.focusTile(matched[0].x, matched[0].y);
@@ -1402,6 +1455,28 @@ export class IsoGameSession {
       }
     }
 
+    let selectedVein: SelectedVeinSnapshot | null = null;
+    if (this.selectedVeinCoord !== null) {
+      const v = this.loop.geologist.getDiscoveredVeinAt(
+        this.selectedVeinCoord.x,
+        this.selectedVeinCoord.y,
+      );
+      if (v) {
+        const tile = this.loop.map.get(v.x, v.y);
+        selectedVein = {
+          x: v.x,
+          y: v.y,
+          resource: v.resource,
+          richness: v.richness,
+          remaining: v.remaining,
+          maxAmount: v.maxAmount,
+          ownedByLocal: tile?.territory === localId,
+        };
+      } else {
+        this.selectedVeinCoord = null;
+      }
+    }
+
     for (const b of this.loop.economy.buildings) {
       if (b.hp > 0 && b.constructionProgress >= 1.0 && !this.knownCompletedBuildings.has(b.index)) {
         this.knownCompletedBuildings.add(b.index);
@@ -1454,6 +1529,7 @@ export class IsoGameSession {
       resources: this.loop.economy.getResourceCounts(localId),
       selectedBuilding,
       selectedUnits,
+      selectedVein,
       army: {
         totalSoldiers: swordsmen + archers,
         swordsmen,

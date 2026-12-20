@@ -765,6 +765,23 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.m-vein-header-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.m-status-pill.is-depleted {
+  background: rgba(160, 168, 178, 0.2);
+  color: var(--text-muted);
+}
+
+.m-vein-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .m-prod-track {
   height: 5px;
   background: rgba(0, 0, 0, 0.4);
