@@ -256,6 +256,9 @@ export class IsoWorldRenderer {
   private readonly idleSessionSalt = Math.floor(Math.random() * 0x7fffffff);
   private footDust: Array<{ x: number; y: number; age: number; maxAge: number; color: number }> = [];
   private initialized = false;
+  private appInitialized = false;
+  private disposed = false;
+  private boundCanvas: HTMLCanvasElement | null = null;
 
   constructor() {
     this.app = new Application();
@@ -272,16 +275,26 @@ export class IsoWorldRenderer {
   }
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
-    if (this.initialized) return;
-    await this.app.init({
+    if (this.initialized || this.disposed) return;
+    this.boundCanvas = canvas;
+    const baseOpts = {
       canvas,
       resizeTo: window,
       background: '#111e2a',
       antialias: true,
       autoDensity: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
-      preference: 'webgl',
-    });
+    };
+    try {
+      await this.app.init({ ...baseOpts, preference: 'webgl' });
+    } catch {
+      await this.app.init(baseOpts);
+    }
+    this.appInitialized = true;
+    if (this.disposed) {
+      this.destroyApp();
+      return;
+    }
 
     this.worldRoot.addChild(
       this.terrainLayer,
@@ -297,6 +310,7 @@ export class IsoWorldRenderer {
     this.app.stage.addChild(this.worldRoot);
 
     await this.sprites.load();
+    if (this.disposed) return;
     this.initialized = true;
   }
 
@@ -2420,9 +2434,32 @@ export class IsoWorldRenderer {
     }
   }
 
+  private destroyApp(): void {
+    if (!this.appInitialized) return;
+    this.appInitialized = false;
+    const oldCanvas = this.boundCanvas;
+    this.boundCanvas = null;
+    try {
+      this.app.destroy(false, { children: true });
+    } catch {
+      // Ignore secondary destroy errors during rapid teardown
+    }
+    if (oldCanvas) {
+      try {
+        const gl =
+          (oldCanvas.getContext('webgl2') as WebGL2RenderingContext | null) ??
+          (oldCanvas.getContext('webgl') as WebGLRenderingContext | null);
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch {
+        // Ignore if context was already released
+      }
+    }
+  }
+
   dispose(): void {
-    if (!this.initialized) return;
+    this.disposed = true;
     this.initialized = false;
-    this.app.destroy(false, { children: true });
+    this.sprites.disposeSlices();
+    this.destroyApp();
   }
 }

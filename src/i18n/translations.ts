@@ -533,6 +533,7 @@ export const EN_TRANSLATIONS = {
   'm.toast.noUnitsOfType': 'No units of that type yet',
   'm.toast.saved': 'Game saved!',
   'm.toast.saveFailed': 'Save failed',
+  'm.toast.loadFailed': 'Could not load saved game',
   'm.toast.youChat': 'You: {text}',
   'm.toast.playerChat': 'P{player}: {text}',
 
@@ -1179,6 +1180,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.toast.noUnitsOfType': 'Noch keine Einheiten dieses Typs',
   'm.toast.saved': 'Spiel gespeichert!',
   'm.toast.saveFailed': 'Speichern fehlgeschlagen',
+  'm.toast.loadFailed': 'Spielstand konnte nicht geladen werden',
   'm.toast.youChat': 'Du: {text}',
   'm.toast.playerChat': 'S{player}: {text}',
 
@@ -1823,6 +1825,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.toast.noUnitsOfType': 'Aucune unité de ce type',
   'm.toast.saved': 'Partie sauvegardée !',
   'm.toast.saveFailed': 'Échec de sauvegarde',
+  'm.toast.loadFailed': 'Impossible de charger la sauvegarde',
   'm.toast.youChat': 'Toi : {text}',
   'm.toast.playerChat': 'J{player} : {text}',
 
@@ -2467,6 +2470,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.toast.noUnitsOfType': 'Aún no hay unidades de ese tipo',
   'm.toast.saved': '¡Partida guardada!',
   'm.toast.saveFailed': 'Error al guardar',
+  'm.toast.loadFailed': 'No se pudo cargar la partida guardada',
   'm.toast.youChat': 'Tú: {text}',
   'm.toast.playerChat': 'J{player}: {text}',
 

@@ -25,7 +25,7 @@ import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
 import { i18n } from './i18n/store';
 import { tMultiplayerError } from './i18n/gameNames';
-import { App } from './ui/App';
+import { App, AppErrorBoundary } from './ui/App';
 import './ui/styles.css';
 
 errorHandler.init();
@@ -35,6 +35,7 @@ const store = new GameStore(SaveManager.hasSave());
 
 let session: IsoGameSession | null = null;
 let mpClient: MultiplayerClient | null = null;
+let bootNonce = 0;
 
 function disposeSession(): void {
   if (session) {
@@ -62,22 +63,59 @@ async function bootSession(
   mpCtx?: ActiveMpContext,
   campaignMissionId?: CampaignMissionId,
 ): Promise<void> {
+  const myNonce = ++bootNonce;
   disposeSession();
   const canvas = resetRenderCanvas();
 
-  const next = new IsoGameSession(canvas, store, config, loadSaved, mpCtx, campaignMissionId);
-  session = next;
-  (window as unknown as { s4wnSession?: IsoGameSession }).s4wnSession = next;
-  store.update({
-    screen: 'playing',
-    activeTab: 'none',
-    pauseMenuOpen: false,
-    outcome: 'playing',
-    localPlayerId: config.localPlayerId ?? 1,
-    mapSize: (config.width as MapSizeOption) ?? 72,
-    campaign: null,
-  });
-  await next.start();
+  let next: IsoGameSession | null = null;
+  try {
+    next = new IsoGameSession(canvas, store, config, loadSaved, mpCtx, campaignMissionId);
+    if (myNonce !== bootNonce) {
+      next.dispose();
+      return;
+    }
+    session = next;
+    (window as unknown as { s4wnSession?: IsoGameSession }).s4wnSession = next;
+    const loadedW = next.loop.map.width;
+    const mapSize: MapSizeOption = loadedW <= 60 ? 56 : loadedW >= 84 ? 88 : 72;
+    store.update({
+      screen: 'playing',
+      activeTab: 'none',
+      pauseMenuOpen: false,
+      outcome: 'playing',
+      selectedBuilding: null,
+      selectedUnits: null,
+      localPlayerId: (next.loop.localPlayerId as SeatPlayerId) ?? config.localPlayerId ?? 1,
+      mapSize,
+      campaign: null,
+    });
+    await next.start();
+    if (myNonce !== bootNonce) {
+      next.dispose();
+      return;
+    }
+  } catch (err) {
+    console.error('S4WN: failed to boot session', err);
+    if (next) {
+      next.dispose();
+    }
+    if (session === next) {
+      session = null;
+    }
+    if (myNonce === bootNonce) {
+      store.update({
+        screen: 'menu',
+        pauseMenuOpen: false,
+        outcome: 'playing',
+        activeTab: 'none',
+        selectedBuilding: null,
+        selectedUnits: null,
+        hasSave: SaveManager.hasSave(),
+        campaign: null,
+      });
+      store.showToast(i18n.t('m.toast.loadFailed'), 3400);
+    }
+  }
 }
 
 function bootCampaignSession(missionId: CampaignMissionId): Promise<void> {
@@ -195,21 +233,37 @@ store.commands = {
   },
 
   continueSavedGame: () => {
+    const saved = SaveManager.load(0);
+    if (!saved) {
+      store.update({ hasSave: SaveManager.hasSave() });
+      store.showToast(i18n.t('m.toast.loadFailed'), 3400);
+      return;
+    }
+    const rawMap = saved.map as { width?: number; height?: number } | undefined;
+    const width = typeof rawMap?.width === 'number' && rawMap.width >= 16 ? rawMap.width : 72;
+    const height = typeof rawMap?.height === 'number' && rawMap.height >= 16 ? rawMap.height : width;
+    const savedNation: CouchNation =
+      saved.nation === 'vikings' || saved.nation === 'mayans' ? saved.nation : 'romans';
+    const localPlayerId: SeatPlayerId =
+      saved.localPlayerId === 2 || saved.localPlayerId === 3 || saved.localPlayerId === 4
+        ? saved.localPlayerId
+        : 1;
     void bootSession(
       {
-        width: 72,
-        height: 72,
+        width,
+        height,
         seats: [
-          { playerId: 1, kind: 'human', nation: 'romans', team: 1 },
+          { playerId: 1, kind: 'human', nation: savedNation, team: 1 },
           { playerId: 2, kind: 'ai', nation: 'vikings', team: 2, difficulty: 'normal' },
         ],
-        localPlayerId: 1,
+        localPlayerId,
       },
       true,
     );
   },
 
   returnToMenu: () => {
+    bootNonce++;
     disposeSession();
     store.update({
       screen: 'menu',
@@ -325,5 +379,5 @@ store.commands = {
 };
 
 if (uiRoot) {
-  render(h(App, { store }), uiRoot);
+  render(h(AppErrorBoundary, { store, children: h(App, { store }) }), uiRoot);
 }
