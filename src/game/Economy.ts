@@ -49,6 +49,11 @@ export interface BuildingData {
   targetPaused?: boolean;
   /** Per-resource storage filter for StorageYard/Storehouse (undefined or true = allowed, false = blocked). */
   storageAllowed?: Partial<Record<ResourceType, boolean>>;
+  /**
+   * True when construction materials were NOT deducted up front at placement (Settlers IV rules).
+   * Materials are instead deducted from the owner's stockpile as carriers physically deliver them.
+   */
+  constructionDeferredPayment?: boolean;
 }
 
 /** All food types accepted by mines (Settlers IV flexible mine food rule). */
@@ -158,6 +163,13 @@ export class Economy {
    */
   itemOwnerResolver: ((x: number, y: number) => number) | null = null;
 
+  /**
+   * Optional resolver returning the total amount of a resource currently carried by
+   * logistics carriers (assignedBuilding === null) belonging to `ownerId`.
+   * Prevents virtual Castle dispatch from over-spawning crates while carriers are en route.
+   */
+  carriedCountResolver: ((resource: ResourceType, ownerId: number) => number) | null = null;
+
   // ── Resource Management ──────────────────────────────────────────
 
   private playerStockpiles: Map<number, number[]> = new Map();
@@ -227,7 +239,7 @@ export class Economy {
   // ── Building Management ──────────────────────────────────────────
 
   /** Get building cost from nation.json overrides or fallback to hardcoded defaults */
-  private getBuildingCost(kind: BuildingType): CostItem[] {
+  public getBuildingCost(kind: BuildingType): CostItem[] {
     // Try nation.json override first
     if (this.nationManifest?.buildings?.overrides) {
       const buildingName = this.buildingTypeToName(kind);
@@ -273,9 +285,6 @@ export class Economy {
   }
 
   tryPlaceBuilding(kind: BuildingType, x: number, y: number, map: GameMap, ownerId: number): BuildingData | null {
-    const cost = this.getBuildingCost(kind);
-    if (!this.canAfford(cost, ownerId)) return null;
-
     // Check if tile is buildable
     if (!map.isBuildable(x, y)) return null;
 
@@ -285,8 +294,6 @@ export class Economy {
 
     // Check for generous walkable corridor clearance around existing buildings & landmarks
     if (!hasBuildingCorridorClearance(x, y, this.buildings, kind, this.blockedLandmark)) return null;
-
-    this.spendResources(cost, ownerId);
 
     const building: BuildingData = {
       index: this.nextBuildingIndex++,
@@ -307,6 +314,7 @@ export class Economy {
       destructionProgress: null,
       ownerId,
       garrisonUnitIds: [],
+      constructionDeferredPayment: true,
     };
 
     this.buildings.push(building);
@@ -397,9 +405,7 @@ export class Economy {
         : Math.min(c.amount, building.inputBuffer[c.resource as number] ?? 0);
       if (refundAmt > 0) {
         refunded.push({ resource: c.resource, amount: refundAmt });
-        if (building.ownerId === 1) {
-          this.addResource(c.resource, refundAmt);
-        }
+        this.addResource(c.resource, refundAmt, building.ownerId);
         for (let i = 0; i < refundAmt; i++) {
           this.logistics.spawnItem(c.resource, building.x, building.y);
         }
@@ -430,6 +436,7 @@ export class Economy {
     nearY: number,
     allowVirtualStockpile = true,
     forcePaidDispatch = false,
+    carriedCount?: number,
   ): boolean {
     const resolver = this.itemOwnerResolver;
     const existingUnreserved = this.logistics
@@ -466,7 +473,18 @@ export class Economy {
       return true;
     }
 
-    if ((allowVirtualStockpile && ownerId === 1 && (this.resources[disc] ?? 0) > 0) || forcePaidDispatch) {
+    const groundOwnedCount = this.logistics
+      .getItems()
+      .filter(i => i.type === resource && (!resolver || resolver(i.x, i.y) === ownerId)).length;
+    const storedInBuildings = this.buildings
+      .filter(b => b.ownerId === ownerId && b.hp > 0 && b.constructionProgress >= 1.0)
+      .reduce((sum, b) => sum + (b.inputBuffer[disc] ?? 0), 0);
+    const inTransit =
+      carriedCount ?? (this.carriedCountResolver ? this.carriedCountResolver(resource, ownerId) : 0);
+    const virtualAvailable =
+      this.getResource(resource, ownerId) - groundOwnedCount - storedInBuildings - inTransit;
+
+    if ((allowVirtualStockpile && virtualAvailable > 0) || forcePaidDispatch) {
       this.logistics.spawnItem(resource, hub.x, hub.y);
       return true;
     }
@@ -962,6 +980,7 @@ export class Economy {
         ownerId: b.ownerId,
         garrisonUnitIds: [...(b.garrisonUnitIds ?? [])],
         storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
+        constructionDeferredPayment: b.constructionDeferredPayment,
       })),
       nextBuildingIndex: this.nextBuildingIndex,
       storageCapacity: this.storageCapacity,
@@ -1003,6 +1022,7 @@ export class Economy {
       ownerId: b.ownerId,
       garrisonUnitIds: [...(b.garrisonUnitIds || [])],
       storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
+      constructionDeferredPayment: b.constructionDeferredPayment,
     }));
   }
 }

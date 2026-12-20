@@ -1354,6 +1354,14 @@ export class IsoGameSession {
             : null;
         const effectiveStatus = production ? production.status : status;
         const vein = this.loop.geologist.getNearestVeinForMine(b.kind, b.x, b.y);
+        const constructionMaterials =
+          b.constructionProgress < 1.0
+            ? this.loop.economy.getBuildingCost(b.kind).map((c) => ({
+                resource: c.resource,
+                delivered: Math.min(c.amount, b.inputBuffer[c.resource as number] ?? 0),
+                required: c.amount,
+              }))
+            : [];
         selectedBuilding = {
           index: b.index,
           kind: b.kind,
@@ -1364,6 +1372,7 @@ export class IsoGameSession {
           hp: Math.round(b.hp),
           maxHp: Math.round(b.maxHp),
           constructionProgress: b.constructionProgress,
+          constructionMaterials,
           isActive: b.isActive,
           isPaused: !b.isActive,
           settlers: b.assignedSettlers.length,

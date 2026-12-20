@@ -177,6 +177,21 @@ export class GameLoop {
     this.alertInbox = new AlertInbox();
     this.economy.itemOwnerResolver = (x, y) =>
       this.map.get(Math.floor(x), Math.floor(y))?.territory ?? 0;
+    this.economy.carriedCountResolver = (resource, ownerId) => {
+      let count = 0;
+      for (const u of this.unitManager.units) {
+        if (
+          u.hp > 0 &&
+          u.ownerId === ownerId &&
+          u.assignedBuilding === null &&
+          u.carrying &&
+          u.carrying.resource === resource
+        ) {
+          count += u.carrying.amount;
+        }
+      }
+      return count;
+    };
   }
 
   update(dt: number): void {

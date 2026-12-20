@@ -6,8 +6,11 @@
  */
 
 import { Economy } from '../Economy';
+import { ConstructionManager } from '../ConstructionManager';
+import { UnitManager } from '../UnitManager';
+import { WorkerAI } from '../WorkerAI';
 import { Map as GameMap } from '../Map';
-import { Terrain } from '../types';
+import { Terrain, UnitKind } from '../types';
 import { BuildingType, ResourceType } from '../../economy/types';
 
 /** Build a deterministic, fully-grass (buildable) map owned by player 1. */
@@ -92,22 +95,27 @@ describe('Economy — building placement', () => {
     expect(economy.buildings.length).toBe(1);
   });
 
-  test('tryPlaceBuilding deducts cost from resources', () => {
+  test('tryPlaceBuilding defers cost deduction until carriers deliver materials', () => {
     const economy = new Economy();
     const map = makeBuildableMap(10, 10, 1);
-    // Woodcutter costs 2 Planks + 1 Stone (per BASE.md)
-    economy.tryPlaceBuilding(BuildingType.Woodcutter, 5, 5, map, 1);
-    expect(economy.getResource(ResourceType.Planks)).toBe(18);
-    expect(economy.getResource(ResourceType.Stone)).toBe(9);
+    // Woodcutter costs 2 Planks + 1 Stone — not deducted up front under Settlers IV rules
+    const building = economy.tryPlaceBuilding(BuildingType.Woodcutter, 5, 5, map, 1);
+    expect(building).not.toBeNull();
+    expect(building!.constructionDeferredPayment).toBe(true);
+    expect(economy.getResource(ResourceType.Planks)).toBe(20);
+    expect(economy.getResource(ResourceType.Stone)).toBe(10);
   });
 
-  test('tryPlaceBuilding fails when resources insufficient', () => {
+  test('tryPlaceBuilding succeeds even when construction resources are missing', () => {
     const economy = new Economy();
+    economy.resources.fill(0);
     const map = makeBuildableMap(10, 10, 1);
-    // Observatory costs 25 Stone + 10 Gold -- player has no Gold
+    // Observatory costs 25 Stone + 10 Gold -- player has 0 of everything, yet site can still be placed
     const building = economy.tryPlaceBuilding(BuildingType.Observatory, 5, 5, map, 1);
-    expect(building).toBeNull();
-    expect(economy.buildings.length).toBe(0);
+    expect(building).not.toBeNull();
+    expect(building!.constructionProgress).toBe(0);
+    expect(building!.constructionDeferredPayment).toBe(true);
+    expect(economy.buildings.length).toBe(1);
   });
 
   test('tryPlaceBuilding fails on unbuildable (water) tile', () => {
@@ -477,3 +485,138 @@ describe('Economy — StorageYard capacity', () => {
     expect(sawmill.productionProgress).toBeGreaterThan(0);
   });
 });
+
+describe('Economy — deferred-material construction (Settlers IV)', () => {
+  test('dispatchStockpileForDemand never spawns crates beyond actual stockpile across ground, buildings, and carriers', () => {
+    const economy = new Economy();
+    economy.resources.fill(0);
+    economy.resources[ResourceType.Planks] = 2;
+    const map = makeBuildableMap(20, 20, 1);
+    const castle = economy.tryPlaceBuilding(BuildingType.Castle, 4, 4, map, 1)!;
+    castle.constructionProgress = 1.0;
+    castle.isActive = true;
+
+    // 0 crates at Stone -> must NOT dispatch a free crate
+    expect(economy.dispatchStockpileForDemand(ResourceType.Stone, 1, 10, 10, true, false, 0)).toBe(false);
+    expect(economy.logistics.getItems()).toHaveLength(0);
+
+    // 2 Planks in stockpile, 0 on ground, 0 carried -> dispatches 1st Plank
+    expect(economy.dispatchStockpileForDemand(ResourceType.Planks, 1, 10, 10, true, false, 0)).toBe(true);
+    expect(economy.logistics.getItems()).toHaveLength(1);
+
+    // Mark 1st Plank as reserved (carrier walking to pick it up); 2nd Plank still available
+    economy.logistics.getItems()[0].isReserved = true;
+    expect(economy.dispatchStockpileForDemand(ResourceType.Planks, 1, 10, 10, true, false, 0)).toBe(true);
+    expect(economy.logistics.getItems()).toHaveLength(2);
+
+    // Mark 2nd Plank as reserved -> 2 on ground == 2 in stockpile -> must NOT spawn a 3rd free Plank
+    economy.logistics.getItems()[1].isReserved = true;
+    expect(economy.dispatchStockpileForDemand(ResourceType.Planks, 1, 10, 10, true, false, 0)).toBe(false);
+    expect(economy.logistics.getItems()).toHaveLength(2);
+
+    // If 1 Plank was picked up by a carrier (ground=1, carried=1, stock=2) -> still 0 virtual available
+    economy.logistics.removeItem(economy.logistics.getItems()[0].id);
+    expect(economy.dispatchStockpileForDemand(ResourceType.Planks, 1, 10, 10, true, false, 1)).toBe(false);
+  });
+
+  test('deferred construction site accepts available crates, waits for missing ones, and finishes once produced', () => {
+    const map = makeBuildableMap(20, 20, 1);
+    const economy = new Economy();
+    economy.resources.fill(0);
+    // Woodcutter needs 2 Planks + 1 Stone; start with ONLY 1 Plank and 0 Stone
+    economy.resources[ResourceType.Planks] = 1;
+    economy.resources[ResourceType.Stone] = 0;
+
+    const castle = economy.tryPlaceBuilding(BuildingType.Castle, 4, 4, map, 1)!;
+    castle.constructionProgress = 1.0;
+    castle.isActive = true;
+
+    const hut = economy.tryPlaceBuilding(BuildingType.Woodcutter, 10, 4, map, 1)!;
+    expect(hut).not.toBeNull();
+    expect(hut.constructionDeferredPayment).toBe(true);
+
+    const cm = new ConstructionManager();
+    cm.registerSite(hut.index, BuildingType.Woodcutter, hut.x, hut.y, 1, map);
+
+    const um = new UnitManager();
+    // Spawn 2 carriers near Castle
+    const c1 = um.spawnUnit(UnitKind.Settler, 5, 4);
+    c1.ownerId = 1;
+    const c2 = um.spawnUnit(UnitKind.Settler, 6, 4);
+    c2.ownerId = 1;
+    const workerAI = new WorkerAI(economy, um, map);
+
+    const stepAll = (ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        const activeIndices = new Set(cm.getActiveSites().map(s => s.buildingIndex));
+        economy.tick(1.0, activeIndices);
+        cm.tick(um, economy, map);
+        workerAI.tick();
+        workerAI.logisticsTick();
+        um.tick(map);
+      }
+    };
+
+    // Run simulation while player only has 1 Plank and 0 Stone
+    stepAll(80);
+
+    // Exactly 1 Plank should have been delivered & deducted; site waits in 'materials' phase
+    expect(hut.inputBuffer[ResourceType.Planks]).toBe(1);
+    expect(hut.inputBuffer[ResourceType.Stone]).toBe(0);
+    expect(economy.getResource(ResourceType.Planks, 1)).toBe(0);
+    expect(economy.getResource(ResourceType.Stone, 1)).toBe(0);
+    expect(cm.getActiveSites().find(s => s.buildingIndex === hut.index)?.phase).toBe('materials');
+
+    // Now workshops produce the missing 1 Plank and 1 Stone on the map
+    economy.addResource(ResourceType.Planks, 1, 1);
+    economy.logistics.spawnItem(ResourceType.Planks, 6, 6);
+    economy.addResource(ResourceType.Stone, 1, 1);
+    economy.logistics.spawnItem(ResourceType.Stone, 6, 7);
+
+    // Carriers deliver the remaining crates and a builder constructs the Woodcutter
+    stepAll(200);
+
+    expect(hut.constructionProgress).toBe(1.0);
+    expect(hut.isActive).toBe(true);
+    expect(economy.getResource(ResourceType.Planks, 1)).toBe(0);
+    expect(economy.getResource(ResourceType.Stone, 1)).toBe(0);
+  });
+
+  test('demolishing an unpaid deferred site refunds 0, while a partially delivered site refunds exact delivered crates', () => {
+    const map = makeBuildableMap(20, 20, 1);
+    const economy = new Economy();
+    economy.resources.fill(0);
+
+    // Empty unpaid blueprint -> 0 refund (no resource duplication exploit)
+    const emptySite = economy.tryPlaceBuilding(BuildingType.Sawmill, 4, 4, map, 1)!;
+    const emptyRes = economy.demolishBuilding(emptySite.index);
+    expect(emptyRes.ok).toBe(true);
+    expect(emptyRes.refunded).toHaveLength(0);
+    expect(economy.getResource(ResourceType.Planks, 1)).toBe(0);
+    expect(economy.logistics.getItems()).toHaveLength(0);
+
+    // Partially delivered site (1 Plank delivered & previously deducted on delivery) -> refunds 1 Plank
+    const partialSite = economy.tryPlaceBuilding(BuildingType.Sawmill, 10, 10, map, 1)!;
+    partialSite.inputBuffer[ResourceType.Planks] = 1;
+    const partialRes = economy.demolishBuilding(partialSite.index);
+    expect(partialRes.ok).toBe(true);
+    expect(partialRes.refunded).toEqual([{ resource: ResourceType.Planks, amount: 1 }]);
+    expect(economy.getResource(ResourceType.Planks, 1)).toBe(1);
+    expect(economy.logistics.getItems().filter(i => i.type === ResourceType.Planks)).toHaveLength(1);
+  });
+
+  test('save/load preserves constructionDeferredPayment flag on incomplete buildings', () => {
+    const map = makeBuildableMap(12, 12, 1);
+    const economy = new Economy();
+    economy.resources.fill(0);
+    const site = economy.tryPlaceBuilding(BuildingType.Bakery, 5, 5, map, 1)!;
+    expect(site.constructionDeferredPayment).toBe(true);
+
+    const saved = economy.toJSON();
+    const restored = new Economy();
+    restored.restoreFromJSON(saved);
+    const restoredSite = restored.getBuilding(site.index);
+    expect(restoredSite?.constructionDeferredPayment).toBe(true);
+  });
+});
+

@@ -509,6 +509,7 @@ export const EN_TRANSLATIONS = {
   'm.sel.nextReady': 'Next: {sec}s',
   'm.sel.inputStorage': 'Input',
   'm.sel.outputStorage': 'Output',
+  'm.sel.buildMaterials': 'Materials',
 
   'm.outcome.victorySub': 'Your settlement stands triumphant!',
   'm.outcome.defeatSub': 'Your castle has fallen.',
@@ -1155,6 +1156,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.sel.nextReady': 'Nächstes: {sec}s',
   'm.sel.inputStorage': 'Eingang',
   'm.sel.outputStorage': 'Ausgang',
+  'm.sel.buildMaterials': 'Baumaterial',
 
   'm.outcome.victorySub': 'Deine Siedlung triumphiert!',
   'm.outcome.defeatSub': 'Deine Burg ist gefallen.',
@@ -1799,6 +1801,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.sel.nextReady': 'Suiv. : {sec}s',
   'm.sel.inputStorage': 'Entrée',
   'm.sel.outputStorage': 'Sortie',
+  'm.sel.buildMaterials': 'Matériaux',
 
   'm.outcome.victorySub': 'Votre colonie triomphe !',
   'm.outcome.defeatSub': 'Votre château est tombé.',
@@ -2443,6 +2446,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.sel.nextReady': 'Sig.: {sec}s',
   'm.sel.inputStorage': 'Entrada',
   'm.sel.outputStorage': 'Salida',
+  'm.sel.buildMaterials': 'Materiales',
 
   'm.outcome.victorySub': '¡Tu colonia ha triunfado!',
   'm.outcome.defeatSub': 'Tu castillo ha caído.',

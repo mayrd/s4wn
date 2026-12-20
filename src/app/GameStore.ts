@@ -4,7 +4,7 @@
  * Bridges the pure simulation & PixiJS IsoGameSession with lightweight Preact drawers.
  */
 
-import { BuildingType, RESOURCE_COUNT } from '../economy/types';
+import { BuildingType, RESOURCE_COUNT, ResourceType } from '../economy/types';
 import { GameAlert } from '../game/AlertInbox';
 import type { BuildingHealthStatus } from '../game/BuildCapabilities';
 import type { BuildingProductionInfo } from '../game/WorkerActivity';
@@ -25,6 +25,12 @@ export type { BuildSubTab };
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
 export type MapSizeOption = 56 | 72 | 88;
 
+export interface ConstructionMaterialProgress {
+  resource: ResourceType;
+  delivered: number;
+  required: number;
+}
+
 export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
@@ -35,6 +41,7 @@ export interface SelectedBuildingSnapshot {
   hp: number;
   maxHp: number;
   constructionProgress: number;
+  constructionMaterials: ConstructionMaterialProgress[];
   isActive: boolean;
   isPaused: boolean;
   settlers: number;

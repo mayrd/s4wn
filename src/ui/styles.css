@@ -665,6 +665,11 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.m-cost-chip.missing,
+.m-prod-chip.missing {
+  color: #f5b963;
+}
+
 .m-sheet-header,
 .m-drawer-row {
   display: flex;
