@@ -928,7 +928,10 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
 # 4. PAINTERLY UNITS (STAGE 1/2 PIPELINE), COMMODITY WARES & BUILD-HELP BADGES
 # ───────────────────────────────────────────────────────────────────────────
 
-from animate_settlers import build_all_unit_frames_with_tunics  # noqa: E402
+from animate_settlers import (  # noqa: E402
+    build_non_walk_unit_frames_with_tunics,
+    build_walk_atlas_frames_with_tunics,
+)
 
 
 def make_painted_ware(name: str) -> Image.Image:
@@ -974,7 +977,7 @@ def make_build_help_badge(kind: str) -> Image.Image:
 
 
 def build_units_atlases() -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image]]:
-    frames, tunic_frames, _plans = build_all_unit_frames_with_tunics(ART_DIR / "units")
+    frames, tunic_frames, _plans = build_non_walk_unit_frames_with_tunics(ART_DIR / "units")
 
     for wkey in (
         "wood", "planks", "stone", "coal", "ironore", "iron", "gold",
@@ -986,6 +989,11 @@ def build_units_atlases() -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image
         frames[hkey] = make_build_help_badge(hkey)
 
     return frames, tunic_frames
+
+
+def build_units_walk_atlases() -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image]]:
+    """Load the 540 full-stride 12-frame 8-direction walk frames + matching 540 player-colorable tunic overlays."""
+    return build_walk_atlas_frames_with_tunics()
 
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -1058,14 +1066,35 @@ def pack_and_save(name: str, sprites: Dict[str, Image.Image], max_width: int = 2
 
 
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description="Build painterly isometric sprite atlases.")
+    ap.add_argument(
+        "--units-only",
+        action="store_true",
+        help="Rebuild only unit base/walk/tunic atlases (skips terrain/nature/buildings).",
+    )
+    args = ap.parse_args()
+
     unit_frames, unit_tunic_frames = build_units_atlases()
-    atlases = [
-        ("terrain_atlas", build_terrain_atlas()),
-        ("nature_atlas", build_nature_atlas()),
-        ("buildings_atlas", build_buildings_atlas()),
-        ("units_atlas", unit_frames),
-        ("units_tunic_atlas", unit_tunic_frames),
-    ]
+    walk_frames, walk_tunic_frames = build_units_walk_atlases()
+    if args.units_only:
+        atlases = [
+            ("units_atlas", unit_frames),
+            ("units_tunic_atlas", unit_tunic_frames),
+            ("units_walk_atlas", walk_frames),
+            ("units_walk_tunic_atlas", walk_tunic_frames),
+        ]
+    else:
+        atlases = [
+            ("terrain_atlas", build_terrain_atlas()),
+            ("nature_atlas", build_nature_atlas()),
+            ("buildings_atlas", build_buildings_atlas()),
+            ("units_atlas", unit_frames),
+            ("units_tunic_atlas", unit_tunic_frames),
+            ("units_walk_atlas", walk_frames),
+            ("units_walk_tunic_atlas", walk_tunic_frames),
+        ]
+
     total_bytes = 0
     total_frames = 0
     for name, sprites in atlases:

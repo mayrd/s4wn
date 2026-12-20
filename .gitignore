@@ -27,3 +27,4 @@ test-results/
 playwright-report/
 *.js.map.hermes/
 __pycache__/
+art_src/painted/walk_frames_v2/

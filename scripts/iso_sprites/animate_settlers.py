@@ -44,6 +44,7 @@ from settler_choreography import (
 
 ROOT = Path(__file__).resolve().parents[2]
 UNIT_ART_DIR = ROOT / "art_src" / "painted" / "units"
+WALK_FRAMES_DIR = ROOT / "art_src" / "painted" / "walk_frames"
 
 FRAME_W = 76
 FRAME_H = 92
@@ -375,14 +376,12 @@ def render_work_frame(
     )
 
 
-def build_all_unit_frames_with_tunics(
+def build_non_walk_unit_frames_with_tunics(
     art_dir: Path = UNIT_ART_DIR,
 ) -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
     """
-    Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return:
-      • base_frames:  Full character frames (tunic neutralized to grayscale underneath)
-      • tunic_frames: Pixel-aligned grayscale shaded tunic overlays (`{key}_tunic`, no shadow)
-      • plans:        Validated choreography plans
+    Render idle (2f), crouch (4f), and profession work (6f) frames for `units_atlas`
+    alongside pixel-aligned grayscale shaded tunic overlays (`{key}_tunic`) for `units_tunic_atlas`.
     """
     plans = build_settler_plans()
     validate_plans(plans)
@@ -398,10 +397,6 @@ def build_all_unit_frames_with_tunics(
             base_cut, tunic_cut = split_player_tunic(raw_cut)
             split_cache[dir_key] = (base_cut, tunic_cut)
 
-            for f in range(plan.walk.frames):
-                k = f"{role}_{dir_key}_{f}"
-                base_frames[k] = render_walk_frame(base_cut, plan, f, draw_shadow=True)
-                tunic_frames[f"{k}_tunic"] = render_walk_frame(tunic_cut, plan, f, draw_shadow=False)
             for f in range(2):
                 k = f"{role}_idle_{dir_key}_{f}"
                 base_frames[k] = render_idle_frame(base_cut, plan, f, draw_shadow=True)
@@ -425,12 +420,70 @@ def build_all_unit_frames_with_tunics(
     return base_frames, tunic_frames, plans
 
 
+def build_non_walk_unit_frames(
+    art_dir: Path = UNIT_ART_DIR,
+) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
+    base_frames, _tunic_frames, plans = build_non_walk_unit_frames_with_tunics(art_dir)
+    return base_frames, plans
+
+
 def build_all_unit_frames(
     art_dir: Path = UNIT_ART_DIR,
 ) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
-    """Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return base unit sprite frames."""
-    base_frames, _tunic_frames, plans = build_all_unit_frames_with_tunics(art_dir)
+    """Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return non-walk + walk base frames."""
+    base_frames, _tunic_frames, plans = build_non_walk_unit_frames_with_tunics(art_dir)
     return base_frames, plans
+
+
+def build_walk_atlas_frames_with_tunics(
+    walk_dir: Path | None = None,
+) -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image]]:
+    """Load all 540 full-stride 8-direction walk frames + matching 540 player-colorable tunic overlays."""
+    from synthesize_full_walk_cycles import (
+        ALL_ROLES,
+        CANONICAL_DIRS,
+        FRAME_COUNT,
+        WALK_SYNTH_DIR,
+    )
+
+    src_dir = walk_dir if walk_dir is not None else WALK_SYNTH_DIR
+    frames: Dict[str, Image.Image] = {}
+    tunic_frames: Dict[str, Image.Image] = {}
+    for role in ALL_ROLES:
+        for dir_key in CANONICAL_DIRS:
+            for f in range(FRAME_COUNT):
+                fpath = src_dir / role / f"{dir_key}_{f}.webp"
+                tpath = src_dir / role / f"{dir_key}_{f}_tunic.webp"
+                if not fpath.exists() or not tpath.exists():
+                    raise FileNotFoundError(
+                        f"Missing synthesized walk/tunic frame: {fpath} / {tpath} "
+                        "(run synthesize_full_walk_cycles.py first)"
+                    )
+                k = f"{role}_walk_{dir_key}_{f}"
+                frames[k] = Image.open(fpath).convert("RGBA")
+                tunic_frames[f"{k}_tunic"] = Image.open(tpath).convert("RGBA")
+    return frames, tunic_frames
+
+
+def build_walk_atlas_frames(walk_dir: Path | None = None) -> Dict[str, Image.Image]:
+    frames, _tunic_frames = build_walk_atlas_frames_with_tunics(walk_dir)
+    return frames
+
+
+def build_all_unit_frames(art_dir: Path = UNIT_ART_DIR) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
+    """Run Stage 1 (plan + validate) -> Stage 2 (non-walk + 12-frame 8-dir walk frames) and return all unit sprite frames."""
+    frames, plans = build_non_walk_unit_frames(art_dir)
+    from synthesize_full_walk_cycles import WALK_SYNTH_DIR
+
+    if WALK_SYNTH_DIR.exists():
+        frames.update(build_walk_atlas_frames(WALK_SYNTH_DIR))
+    else:
+        for role, plan in plans.items():
+            for dir_key in ("front", "back"):
+                cut = _fit_cutout(art_dir / f"{role}_{dir_key}.webp", 58, 68)
+                for f in range(plan.walk.frames):
+                    frames[f"{role}_{dir_key}_{f}"] = render_walk_frame(cut, plan, f)
+    return frames, plans
 
 
 def render_qa_sheet(
@@ -462,7 +515,8 @@ def render_qa_sheet(
 
         strip_keys: List[Tuple[int, str, str]] = []
         for f in range(8):
-            strip_keys.append((f, f"{role}_front_{f}", f"w{f}"))
+            wkey = f"{role}_walk_se_{f}" if f"{role}_walk_se_{f}" in frames else f"{role}_front_{f}"
+            strip_keys.append((f, wkey, f"w{f}"))
         for f in range(4):
             strip_keys.append((8 + f, f"{role}_crouch_front_{f}", f"c{f}"))
         if plan.has_work_cycle:
@@ -474,7 +528,8 @@ def render_qa_sheet(
             cx = label_w + c_idx * (FRAME_W + pad_x)
             # Ground baseline guide so any foot-slip is immediately visible
             d.line([(cx + 8, ry + FOOT_CY), (cx + FRAME_W - 8, ry + FOOT_CY)], fill=(70, 96, 78, 255), width=1)
-            sheet.alpha_composite(frames[key], (cx, ry))
+            if key in frames:
+                sheet.alpha_composite(frames[key], (cx, ry))
             d.text((cx + 4, ry + FRAME_H + 1), tag, fill=(185, 198, 188, 255))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -11,14 +11,22 @@ import { BuildingType } from '../economy/types';
 import type { BuildingData } from '../game/Economy';
 import type { UnitActionCue } from '../game/Unit';
 import { UnitKind, UnitState } from '../game/types';
-import { velocityToIsoFacing } from './IsoProjection';
 import {
+  CanonicalWalkDir,
+  IsoFacing8,
+  headingToIsoFacing8,
+  resolveWalkDir8,
+  velocityToIsoFacing,
+} from './IsoProjection';
+import {
+  CARRY_HAND_OFFSETS_8,
   CROUCH_FRAME_COUNT,
   IDLE_FRAME_COUNT,
   IDLE_QUIRK_DURATIONS,
   SETTLER_IDLE_QUIRKS,
   SettlerIdleVariant,
   SettlerSpriteRole,
+  WALK_DIRECTIONS_CANONICAL,
   WALK_FRAME_COUNT,
   WORK_FRAME_COUNT,
   getSettlerRoleSpec,
@@ -26,7 +34,9 @@ import {
 } from './SettlerAnimationSpecs';
 
 export {
+  CARRY_HAND_OFFSETS_8,
   SETTLER_IDLE_QUIRKS,
+  WALK_DIRECTIONS_CANONICAL,
   getSettlerRoleSpec,
   resolveSettlerRole,
   WALK_FRAME_COUNT,
@@ -34,7 +44,7 @@ export {
   CROUCH_FRAME_COUNT,
   WORK_FRAME_COUNT,
 };
-export type { SettlerIdleVariant, SettlerSpriteRole };
+export type { CanonicalWalkDir, IsoFacing8, SettlerIdleVariant, SettlerSpriteRole };
 
 /** Calm animation clock multiplier at 1× speed so visual loops match the relaxed 2.5 Hz simulation pace. */
 export const BASE_ANIM_PACE = 0.6;
@@ -120,6 +130,8 @@ export interface UnitMotionTrack {
   hasHeading: boolean;
   facingFlip: boolean;
   backFacing: boolean;
+  facing8: IsoFacing8;
+  wasMoving: boolean;
   speedBlend: number;
   smoothBobY: number;
   smoothScaleX: number;
@@ -142,8 +154,13 @@ export interface UnitVisualPose {
   renderY: number;
   facingFlip: boolean;
   backFacing: boolean;
+  facing8: IsoFacing8;
+  walkDir: CanonicalWalkDir;
+  walkMirrorX: boolean;
+  isMoving: boolean;
+  stepSide: 'left' | 'right';
   headingRad: number;
-  walkFrame: number; // 0..7
+  walkFrame: number; // 0..11
   idleFrame: number; // 0..1
   crouchFrame: number | null; // 0..3 while picking up / putting down
   workFrame: number; // 0..5
@@ -245,6 +262,8 @@ export function createUnitMotionTrack(
     hasHeading: false,
     facingFlip: false,
     backFacing: false,
+    facing8: 'se',
+    wasMoving: false,
     speedBlend: 0,
     smoothBobY: 0,
     smoothScaleX: 1,
@@ -278,6 +297,7 @@ export function stepUnitMotionTrack(
   workTool?: string | null,
   actionCue: UnitActionCue = 'none',
   actionCueProgress = 0,
+  terrainSlope = 0,
 ): UnitVisualPose {
   const spec = getSettlerRoleSpec(role);
 
@@ -314,7 +334,7 @@ export function stepUnitMotionTrack(
   const isActionCrouch = actionCue === 'pick_up' || actionCue === 'put_down';
   const isMoving = !isActionCrouch && (state === UnitState.Moving || moveStepDist > 0.0025);
 
-  // ── 1. Continuous Heading & Hysteresis-Damped Turning ────────────────────
+  // ── 1. Continuous Heading & Hysteresis-Damped 8-Dir Turning ────────────────
   let desiredHeading: number | null = null;
   if (
     (isActionCrouch || state === UnitState.Working || state === UnitState.Fighting) &&
@@ -344,6 +364,7 @@ export function stepUnitMotionTrack(
       const sy = Math.sin(desiredHeading);
       track.facingFlip = sx < 0;
       track.backFacing = sy < 0;
+      track.facing8 = headingToIsoFacing8(track.headingRad);
     } else {
       const diff = wrapAngleRad(desiredHeading - track.headingRad);
       const maxStep = spec.turnRateRadS * dt;
@@ -366,8 +387,11 @@ export function stepUnitMotionTrack(
       else if (!track.facingFlip && cosH < -hystSin) track.facingFlip = true;
       if (track.backFacing && sinH > hystSin) track.backFacing = false;
       else if (!track.backFacing && sinH < -hystSin) track.backFacing = true;
+      track.facing8 = headingToIsoFacing8(track.headingRad, track.facing8);
     }
   }
+
+  const { dir: walkDir, mirrorX: walkMirrorX } = resolveWalkDir8(track.facing8);
 
   // Smooth start/stop velocity blend
   track.speedBlend = damp(track.speedBlend, isMoving ? 1 : 0, isMoving ? 10 : 8, dt);
@@ -377,6 +401,7 @@ export function stepUnitMotionTrack(
   let idleFrame = 0;
   let crouchFrame: number | null = null;
   let workFrame = 0;
+  let stepSide: 'left' | 'right' = 'left';
   let targetBobY = 0;
   let targetScaleX = turnSquashX;
   let targetScaleY = 1;
@@ -423,16 +448,28 @@ export function stepUnitMotionTrack(
     targetScaleX = turnSquashX;
     targetScaleY = 1;
   } else if (isMoving) {
-    // ── 3. Smooth 8-Frame Periodic Walk Gait (Zero Double-Bounce!) ─────────
+    // ── 3. Smooth 12-Frame Periodic Walk Gait (Zero Double-Bounce!) ────────
     track.idleVariant = 'breathe';
     track.idleTimer = 0;
     if (track.idleDuration < 1.2) track.idleDuration = 1.8;
 
-    track.walkDist += moveStepDist > 0.0005 ? moveStepDist : Math.max(0.012, dt * 0.28);
-    const cyclePos = track.walkDist * spec.cyclesPerTile;
-    walkFrame = Math.floor(cyclePos * WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+    // On Idle -> Moving transition, seed walkDist near passing frame 3 (quarter-cycle) so legs transition smoothly
+    if (!track.wasMoving) {
+      const targetStartCycle = 3.1 / WALK_FRAME_COUNT;
+      track.walkDist = targetStartCycle / spec.cyclesPerTile;
+      track.lastStepHalf = Math.floor(targetStartCycle * 2.0);
+    }
 
-    // Exactly 2 footfalls per stride cycle (frames 0 & 4)
+    const clampedSlope = Math.max(-1, Math.min(1, terrainSlope));
+    const slopeCadence = Math.max(0.78, Math.min(1.12, 1 - clampedSlope * 0.2));
+    const rawStep = moveStepDist > 0.0005 ? moveStepDist : Math.max(0.012, dt * 0.28);
+    track.walkDist += rawStep * slopeCadence;
+
+    const cyclePos = track.walkDist * spec.cyclesPerTile;
+    walkFrame = ((Math.floor(cyclePos * WALK_FRAME_COUNT) % WALK_FRAME_COUNT) + WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+    stepSide = walkFrame < WALK_FRAME_COUNT / 2 ? 'left' : 'right';
+
+    // Exactly 2 footfalls per stride cycle (frames 0 & 6)
     const halfIdx = Math.floor(cyclePos * 2.0);
     if (halfIdx !== track.lastStepHalf) {
       steppedNow = true;
@@ -445,7 +482,11 @@ export function stepUnitMotionTrack(
     targetBobY = 0;
     targetScaleX = turnSquashX;
     targetScaleY = 1;
-    targetRotRad = 0;
+    // Subtle terrain incline torso lean on diagonal & lateral walks (0 when strictly S/N or flat)
+    targetRotRad =
+      walkDir !== 's' && walkDir !== 'n'
+        ? clampedSlope * 0.045 * (walkMirrorX ? -1 : 1)
+        : 0;
     targetWareX = strideWave * (spec.carryMode ? 0.85 : 1.0);
     targetWareY = -Math.abs(strideWave) * (spec.carryMode ? 0.7 : 0.9);
   } else if (state === UnitState.Working || state === UnitState.Fighting) {
@@ -668,11 +709,18 @@ export function stepUnitMotionTrack(
   track.smoothWareX = damp(track.smoothWareX, targetWareX, 16, dt);
   track.smoothWareY = damp(track.smoothWareY, targetWareY, 16, dt);
 
+  track.wasMoving = isMoving;
+
   return {
     renderX,
     renderY,
     facingFlip: facingFlipOut,
     backFacing: track.backFacing,
+    facing8: track.facing8,
+    walkDir,
+    walkMirrorX,
+    isMoving,
+    stepSide,
     headingRad: track.headingRad,
     walkFrame,
     idleFrame,
@@ -814,7 +862,7 @@ export function computeBuildingAnimationState(
   };
 }
 
-/** Resolve animated atlas frame key for any unit, including crouch pickup/put-down & 6-frame job actions. */
+/** Resolve animated atlas frame key for any unit, including 8-direction walk, crouch & 6-frame job actions. */
 export function resolveUnitSpriteKey(
   kind: UnitKind,
   state: UnitState,
@@ -825,6 +873,7 @@ export function resolveUnitSpriteKey(
   idleFrame = 0,
   workFrame = 0,
   crouchFrame: number | null = null,
+  walkDir?: CanonicalWalkDir | null,
 ): string {
   const wf = ((walkFrame % WALK_FRAME_COUNT) + WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
   const af = ((idleFrame % IDLE_FRAME_COUNT) + IDLE_FRAME_COUNT) % IDLE_FRAME_COUNT;
@@ -837,15 +886,16 @@ export function resolveUnitSpriteKey(
     return `${role}_crouch_${dir}_${cf}`;
   }
 
+  const wd: CanonicalWalkDir = walkDir ?? (isBackFacing ? 'ne' : 'se');
   if (role === 'swordsman' || role === 'archer') {
     if (state === UnitState.Fighting) return `${role}_work_${kf}`;
-    return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
+    return state === UnitState.Moving ? `${role}_walk_${wd}_${wf}` : `${role}_idle_${dir}_${af}`;
   }
   if (role === 'geologist' || role === 'woodcutter' || role === 'miner' || role === 'farmer' || role === 'builder') {
     if (state === UnitState.Working) return `${role}_work_${kf}`;
-    return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
+    return state === UnitState.Moving ? `${role}_walk_${wd}_${wf}` : `${role}_idle_${dir}_${af}`;
   }
-  return state === UnitState.Moving ? `${role}_${dir}_${wf}` : `${role}_idle_${dir}_${af}`;
+  return state === UnitState.Moving ? `${role}_walk_${wd}_${wf}` : `${role}_idle_${dir}_${af}`;
 }
 
 export function pickAllowedBuildingIdleVariants(
