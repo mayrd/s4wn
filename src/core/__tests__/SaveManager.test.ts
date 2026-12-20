@@ -250,6 +250,96 @@ describe('SaveManager', () => {
       expect(um.units).toHaveLength(1);
       expect(um.units[0].isAlive()).toBe(true);
     });
+
+    it('should accept version 2 saves and tolerate missing building buffers/arrays without throwing', () => {
+      const map = new Map(16, 16);
+      const legacyV2 = {
+        version: 2,
+        timestamp: 2000,
+        nation: 'vikings',
+        gameState: { gameTime: 42, ticks: 100 },
+        map: map.toJSON(),
+        economy: {
+          resources: [10, 5],
+          buildings: [
+            { index: 0, kind: 0, x: 8, y: 8, hp: 500, ownerId: 1 },
+          ],
+          nextBuildingIndex: 1,
+          storageCapacity: 500,
+        },
+        units: { nextUnitId: 2, units: [{ id: 1, kind: 0, x: 8, y: 9 }] },
+      };
+      localStorage.setItem('s4wn_save', JSON.stringify(legacyV2));
+
+      expect(SaveManager.hasSave(0)).toBe(true);
+      const loaded = SaveManager.load(0);
+      expect(loaded).not.toBeNull();
+      expect(loaded!.version).toBe(2);
+
+      const restoredEconomy = SaveManager.restoreEconomy(loaded!);
+      expect(restoredEconomy.buildings).toHaveLength(1);
+      expect(restoredEconomy.buildings[0].inputBuffer.length).toBeGreaterThan(0);
+      expect(restoredEconomy.buildings[0].assignedSettlers).toEqual([]);
+      expect(restoredEconomy.buildings[0].garrisonUnitIds).toEqual([]);
+    });
+
+    it('should report hasSave() = false for corrupted JSON or unsupported versions', () => {
+      localStorage.setItem('s4wn_save', '{not valid json');
+      expect(SaveManager.hasSave(0)).toBe(false);
+      expect(SaveManager.load(0)).toBeNull();
+
+      localStorage.setItem('s4wn_save', JSON.stringify({ version: 999, map: {}, economy: {} }));
+      expect(SaveManager.hasSave(0)).toBe(false);
+      expect(SaveManager.load(0)).toBeNull();
+    });
+
+    it('should round-trip GameLoop construction sites, work areas, logistics crates, explored fog, and seatNations', async () => {
+      const { GameLoop } = await import('../../game/GameLoop');
+      const { BuildingType } = await import('../../economy/types');
+
+      const map = new Map(24, 24);
+      for (let y = 0; y < 24; y++) {
+        for (let x = 0; x < 24; x++) {
+          const t = map.get(x, y)!;
+          t.terrain = Terrain.Grass;
+          t.elevation = 1;
+          t.territory = 1;
+        }
+      }
+      const loop = new GameLoop(map);
+      loop.seatNations = { 1: 'vikings', 2: 'mayans' };
+      loop.economy.addResource(EconResource.Planks, 30, 1);
+      loop.economy.addResource(EconResource.Stone, 30, 1);
+
+      const wc = loop.economy.tryPlaceBuilding(BuildingType.Woodcutter, 12, 12, loop.map, 1)!;
+      expect(wc).not.toBeNull();
+      wc.workCenterX = 15;
+      wc.workCenterY = 14;
+      const site = loop.constructionManager.registerSite(wc.index, BuildingType.Woodcutter, 12, 12, 1, loop.map);
+      site.deliveredMaterials[EconResource.Planks] = 2;
+      site.phase = 'materials';
+
+      loop.economy.logistics.spawnItem(EconResource.Wood, 10, 10);
+      loop.map.computeVisibility([{ x: 12, y: 12, radius: 5 }]);
+      expect(loop.map.isExplored(12, 12)).toBe(true);
+
+      expect(loop.save(0, 'vikings')).toBe(true);
+
+      const loop2 = new GameLoop(new Map(16, 16));
+      expect(loop2.load(0)).toBe(true);
+      expect(loop2.map.width).toBe(24);
+      expect(loop2.map.isExplored(12, 12)).toBe(true);
+      expect(loop2.seatNations[1]).toBe('vikings');
+      expect(loop2.seatNations[2]).toBe('mayans');
+
+      const restoredWc = loop2.economy.buildings.find((b) => b.kind === BuildingType.Woodcutter)!;
+      expect(restoredWc.workCenterX).toBe(15);
+      expect(restoredWc.workCenterY).toBe(14);
+      const restoredSite = loop2.constructionManager.sites.get(restoredWc.index);
+      expect(restoredSite).toBeDefined();
+      expect(restoredSite!.deliveredMaterials[EconResource.Planks]).toBe(2);
+      expect(loop2.economy.logistics.getItems().some((it) => it.type === EconResource.Wood)).toBe(true);
+    });
   });
 });
 

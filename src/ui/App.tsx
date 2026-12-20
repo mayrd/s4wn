@@ -1,3 +1,4 @@
+import { Component, type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { GameStore, GameStoreState } from '../app/GameStore';
 import { MainMenu } from './MainMenu';
@@ -9,8 +10,47 @@ import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDr
 import { PauseModal } from './PauseModal';
 import { OutcomeModal } from './OutcomeModal';
 import { CampaignHud } from './CampaignHud';
-import { useTranslation } from '../i18n/i18n';
+import { i18n, useTranslation } from '../i18n/i18n';
 import { tGameAlert } from '../i18n/gameNames';
+
+export class AppErrorBoundary extends Component<
+  { store: GameStore; children: ComponentChildren },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(err: unknown): void {
+    console.error('S4WN UI render error:', err);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div class="m-modal-backdrop" style={{ pointerEvents: 'auto' }}>
+          <div class="m-modal-card">
+            <h2>S4WN</h2>
+            <p class="m-muted">{i18n.t('m.toast.loadFailed')}</p>
+            <button
+              type="button"
+              class="m-cta-btn"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.store.commands.returnToMenu();
+              }}
+            >
+              {i18n.t('outcome.returnMenu')}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function App({ store }: { store: GameStore }) {
   const { locale, t } = useTranslation();

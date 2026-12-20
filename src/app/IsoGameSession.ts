@@ -128,7 +128,9 @@ export class IsoGameSession {
         ? createCampaignMatch(campaignMissionId)
         : createCouchMatch(config);
     if (loadSaved) {
-      this.loop.load(0);
+      if (!this.loop.load(0)) {
+        throw new Error('Saved game could not be loaded');
+      }
       this.loop.state.isPaused = false;
     }
     this.wildlife = new WildlifeSim(this.loop.map);

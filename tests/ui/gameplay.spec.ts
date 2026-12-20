@@ -576,9 +576,40 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('dock-map').click();
     await expect(page.getByTestId('map-drawer')).toBeVisible();
 
-    // 7. Open Pause Menu & Save Settlement
+    // 7. Open Pause Menu, Save Settlement, Return to Menu & Continue Saved Game
     await page.getByTestId('btn-menu').click();
     await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await page.getByTestId('pause-modal').getByRole('button', { name: /Save/i }).click();
+    await expect(page.getByTestId('pause-modal')).toBeHidden();
+
+    await page.getByTestId('btn-menu').click();
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await page.getByTestId('pause-modal').getByRole('button', { name: /Menu|Quit/i }).click();
+    await expect(page.getByTestId('main-menu')).toBeVisible();
+    await expect(page.getByTestId('btn-continue-save')).toBeVisible();
+
+    await page.getByTestId('btn-continue-save').click();
+    await expect(page.getByTestId('topbar-resources')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#renderCanvas')).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const s = (window as unknown as {
+              s4wnSession?: {
+                renderer?: { initialized?: boolean; terrainLayer?: { children?: unknown[] } };
+                loop?: { seatNations?: Record<number, string> };
+              };
+            }).s4wnSession;
+            return Boolean(
+              s?.renderer?.initialized &&
+                (s.renderer.terrainLayer?.children?.length ?? 0) > 0 &&
+                s.loop?.seatNations?.[1] === 'vikings',
+            );
+          }),
+        { timeout: 15000 },
+      )
+      .toBe(true);
 
     // 8. Verify zero HTTP 4xx/5xx, page errors, or console errors
     expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);

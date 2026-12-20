@@ -187,6 +187,14 @@ export class IsoSpriteBank {
     return slice;
   }
 
+  /** Destroy derived vertical slice textures without destroying shared atlas TextureSources. */
+  disposeSlices(): void {
+    for (const tex of this.sliceCache.values()) {
+      tex.destroy(false);
+    }
+    this.sliceCache.clear();
+  }
+
   /** Map BuildingType + faction + constructionProgress to sprite texture. */
   buildingTexture(
     kind: BuildingType,
