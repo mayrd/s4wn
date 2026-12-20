@@ -62,6 +62,7 @@ import {
 import {
   scanBuildSpotsInBounds,
   getBuildingInfluenceRadius,
+  hasOutdoorWorkArea,
   isMineBuilding,
   isBuildingCompatibleWithTile,
   hasDecorationBuildingClearance,
@@ -649,15 +650,18 @@ export class IsoWorldRenderer {
         this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, selCol, 0.25, selCol, 2.5);
         const workR = getBuildingInfluenceRadius(b.kind);
         if (workR > 0) {
-          const wx = b.workCenterX ?? b.x;
-          const wy = b.workCenterY ?? b.y;
+          const isOutdoor = hasOutdoorWorkArea(b.kind);
+          const wx = isOutdoor ? (b.workCenterX ?? b.x) : b.x;
+          const wy = isOutdoor ? (b.workCenterY ?? b.y) : b.y;
           const wPos = tileToIso(wx, wy, map.get(wx, wy)?.elevation ?? 0);
           this.overlayGfx.ellipse(wPos.x, wPos.y, workR * ISO_HALF_W, workR * ISO_HALF_H);
-          this.overlayGfx.stroke({ color: 0xf4c44e, width: 2, alpha: 0.78 });
-          const fSp = this.helpPool.acquire(this.sprites.get('help_flag'));
-          fSp.anchor.set(0.5, 0.5);
-          fSp.position.set(wPos.x, wPos.y - 12);
-          fSp.scale.set(0.75);
+          this.overlayGfx.stroke({ color: 0xf4c44e, width: 2, alpha: isOutdoor ? 0.78 : 0.45 });
+          if (isOutdoor) {
+            const fSp = this.helpPool.acquire(this.sprites.get('help_flag'));
+            fSp.anchor.set(0.5, 0.5);
+            fSp.position.set(wPos.x, wPos.y - 12);
+            fSp.scale.set(0.75);
+          }
         }
       }
 

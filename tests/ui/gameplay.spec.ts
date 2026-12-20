@@ -279,6 +279,97 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('prod-eta')).toContainText(/Next:\s*\d+s/);
     await expect(page.getByTestId('prod-inputs')).toContainText(/\d+\/2/);
     await expect(page.getByTestId('prod-outputs')).toContainText(/\d+\/8/);
+    await expect(page.getByTestId('btn-work-area')).toBeHidden();
+
+    // Castle must NOT show Work Area; completed outdoor Woodcutter MUST show "Work Area"
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          syncStore: () => void;
+          loop: {
+            economy: {
+              buildings: Array<{ index: number; kind: number; ownerId: number; hp: number }>;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const castle = s.loop.economy.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+      if (castle) {
+        s.selectedBuildingIndex = castle.index;
+        s.syncStore();
+      }
+    });
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('btn-work-area')).toBeHidden();
+
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          syncStore: () => void;
+          loop: {
+            map: { get: (x: number, y: number) => { territory: number } | undefined };
+            economy: {
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+              }>;
+              addResource: (res: number, amt: number, ownerId?: number) => void;
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => {
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+              } | null;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const econ = s.loop.economy;
+      let wc = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 12 && b.hp > 0) ?? null;
+      if (!wc) {
+        econ.addResource(11, 20, 1);
+        econ.addResource(4, 20, 1);
+        const castle = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+        const cx = castle ? castle.x : 18;
+        const cy = castle ? castle.y : 18;
+        outer: for (let r = 3; r <= 14; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const tx = Math.round(cx + dx);
+              const ty = Math.round(cy + dy);
+              if (s.loop.map.get(tx, ty)?.territory !== 1) continue;
+              const placed = econ.tryPlaceBuilding(12, tx, ty, s.loop.map, 1);
+              if (placed) {
+                wc = placed;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+      if (!wc) throw new Error('Missing or unplaceable Woodcutter for Work Area E2E check');
+      wc.constructionProgress = 1.0;
+      wc.isComplete = true;
+      s.selectedBuildingIndex = wc.index;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('btn-work-area')).toBeVisible();
+    await expect(page.getByTestId('btn-work-area')).toContainText('Work Area');
+
     await page.evaluate(() => {
       (window as unknown as { s4wnSession?: { clearSelection: () => void } }).s4wnSession?.clearSelection();
     });
