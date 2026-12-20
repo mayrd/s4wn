@@ -427,28 +427,39 @@ describe('IsoAnimationMath', () => {
     const trimmed = Pathfinder.trimStart(raw, 10.7, 10.8);
     expect(trimmed.start()).toEqual({ x: 11, y: 11 });
 
-    // Verify generated units_atlas.json & settler_plans.json contain every frame referenced by SettlerAnimationSpecs
+    // Verify generated units_atlas.json, units_tunic_atlas.json & settler_plans.json
+    // contain every frame referenced by SettlerAnimationSpecs
     const atlasPath = path.resolve(__dirname, '../../../assets/sprites/units_atlas.json');
+    const tunicAtlasPath = path.resolve(__dirname, '../../../assets/sprites/units_tunic_atlas.json');
     const plansPath = path.resolve(__dirname, '../../../scripts/iso_sprites/settler_plans.json');
     const atlas = JSON.parse(fs.readFileSync(atlasPath, 'utf8'));
+    const tunicAtlas = JSON.parse(fs.readFileSync(tunicAtlasPath, 'utf8'));
     const plans = JSON.parse(fs.readFileSync(plansPath, 'utf8'));
 
     for (const [role, spec] of Object.entries(SETTLER_ROLE_SPECS)) {
       expect(plans.roles[role]).toBeDefined();
       for (const dir of ['front', 'back']) {
         for (let f = 0; f < 8; f++) {
-          expect(atlas.frames[`${role}_${dir}_${f}`]).toBeDefined();
+          const k = `${role}_${dir}_${f}`;
+          expect(atlas.frames[k]).toBeDefined();
+          expect(tunicAtlas.frames[`${k}_tunic`]).toBeDefined();
         }
         for (let f = 0; f < 2; f++) {
-          expect(atlas.frames[`${role}_idle_${dir}_${f}`]).toBeDefined();
+          const k = `${role}_idle_${dir}_${f}`;
+          expect(atlas.frames[k]).toBeDefined();
+          expect(tunicAtlas.frames[`${k}_tunic`]).toBeDefined();
         }
         for (let f = 0; f < 4; f++) {
-          expect(atlas.frames[`${role}_crouch_${dir}_${f}`]).toBeDefined();
+          const k = `${role}_crouch_${dir}_${f}`;
+          expect(atlas.frames[k]).toBeDefined();
+          expect(tunicAtlas.frames[`${k}_tunic`]).toBeDefined();
         }
       }
       if (spec.hasWorkCycle) {
         for (let f = 0; f < 6; f++) {
-          expect(atlas.frames[`${role}_work_${f}`]).toBeDefined();
+          const k = `${role}_work_${f}`;
+          expect(atlas.frames[k]).toBeDefined();
+          expect(tunicAtlas.frames[`${k}_tunic`]).toBeDefined();
         }
       }
     }

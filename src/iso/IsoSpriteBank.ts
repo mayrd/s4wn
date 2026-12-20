@@ -24,6 +24,7 @@ export class IsoSpriteBank {
       versionedAssetUrl(SPRITE_ATLASES.natureJson),
       versionedAssetUrl(SPRITE_ATLASES.buildingsJson),
       versionedAssetUrl(SPRITE_ATLASES.unitsJson),
+      versionedAssetUrl(SPRITE_ATLASES.unitsTunicJson),
     ];
 
     const sheets = await Promise.all(
@@ -249,6 +250,33 @@ export class IsoSpriteBank {
         workFrame,
         crouchFrame,
       ),
+    );
+  }
+
+  /** Matching grayscale shaded tunic overlay (`{key}_tunic`) tinted with the owning player's color. */
+  unitTunicTexture(
+    kind: UnitKind,
+    state: UnitState,
+    carrying: boolean,
+    workTool: string | null | undefined,
+    isBackFacing: boolean,
+    walkFrame: number,
+    idleFrame = 0,
+    workFrame = 0,
+    crouchFrame: number | null = null,
+  ): Texture {
+    return this.get(
+      `${resolveUnitSpriteKey(
+        kind,
+        state,
+        carrying,
+        workTool,
+        isBackFacing,
+        walkFrame,
+        idleFrame,
+        workFrame,
+        crouchFrame,
+      )}_tunic`,
     );
   }
 }

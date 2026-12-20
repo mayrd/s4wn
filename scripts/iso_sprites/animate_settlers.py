@@ -64,6 +64,68 @@ def _smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
     return t * t * (3.0 - 2.0 * t)
 
 
+def split_player_tunic(cut: Image.Image) -> Tuple[Image.Image, Image.Image]:
+    """
+    Split a unified-style settler cutout (wearing a vivid royal cobalt-blue #1E6BFF tunic)
+    into two pixel-aligned RGBA layers:
+      1. base_cut:  Full character with the royal-blue tunic neutralized to soft grayscale
+                    so zero blue fringe can bleed around edges during bilinear filtering.
+      2. tunic_cut: Grayscale shaded cloth mask (white highlights -> dark-gray creases)
+                    designed to be tinted at runtime with any player color (`tSp.tint = pCol`).
+    """
+    arr = np.asarray(cut.convert("RGBA"), dtype=np.float32)
+    r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+
+    max_c = np.maximum(np.maximum(r, g), b)
+    min_c = np.minimum(np.minimum(r, g), b)
+    sat = (max_c - min_c) / np.maximum(max_c, 1.0)
+
+    # Smooth cobalt-blue cloth mask (excludes neutral steel helmets/weapons and warm leather/skin)
+    w_br = _smoothstep(16.0, 42.0, b - r)
+    w_bg = _smoothstep(6.0, 26.0, b - g)
+    w_sat = _smoothstep(0.24, 0.44, sat)
+    w_raw = w_br * w_bg * w_sat * (a > 12.0).astype(np.float32)
+
+    # Drop tiny isolated stray specks (< 12 px) so metallic highlights never tint
+    core = w_raw > 0.20
+    labels, n_comp = ndimage.label(core)
+    if n_comp > 0:
+        sizes = ndimage.sum(core, labels, index=np.arange(1, n_comp + 1))
+        keep_ids = np.nonzero(sizes >= 12)[0] + 1
+        keep_mask = np.isin(labels, keep_ids)
+        # Allow a 1px soft halo around kept cloth regions for anti-aliased outlines
+        keep_dilated = ndimage.binary_dilation(keep_mask, iterations=1)
+        w_tunic = np.where(keep_dilated, w_raw, 0.0)
+    else:
+        w_tunic = np.zeros_like(w_raw)
+
+    # Recover true cloth lighting luminance from royal-blue fabric channels
+    # (blue carries primary fabric brightness; green carries warm sunlit specular lift)
+    cloth_raw = (0.72 * b + 0.24 * g + 0.04 * r) / 255.0
+    shade_v = np.clip((cloth_raw - 0.09) / 0.76, 0.30, 1.0)
+    shade_255 = shade_v * 255.0
+
+    # Tunic overlay: grayscale shaded fabric with smooth anti-aliased alpha
+    tunic_a = np.clip(a * w_tunic, 0.0, 255.0)
+    tunic_arr = np.dstack([shade_255, shade_255, shade_255, tunic_a]).astype(np.uint8)
+    tunic_cut = Image.fromarray(tunic_arr, "RGBA")
+
+    # Base layer: neutralize interior tunic pixels to warm-neutral gray so no blue leaks
+    neutral_255 = np.clip(shade_v * 185.0, 28.0, 210.0)
+    base_r = r * (1.0 - w_tunic) + neutral_255 * w_tunic
+    base_g = g * (1.0 - w_tunic) + neutral_255 * w_tunic
+    base_b = b * (1.0 - w_tunic) + neutral_255 * w_tunic
+    base_arr = np.dstack([
+        np.clip(base_r, 0.0, 255.0),
+        np.clip(base_g, 0.0, 255.0),
+        np.clip(base_b, 0.0, 255.0),
+        a,
+    ]).astype(np.uint8)
+    base_cut = Image.fromarray(base_arr, "RGBA")
+
+    return base_cut, tunic_cut
+
+
 def _render_warped_frame(
     cut: Image.Image,
     plan: SettlerChoreographyPlan,
@@ -84,6 +146,7 @@ def _render_warped_frame(
     breath_sy: float = 1.0,
     shadow_rx: float = 13.5,
     shadow_dx: float = 0.0,
+    draw_shadow: bool = True,
 ) -> Image.Image:
     """Apply smooth 4-zone anatomical inverse warp preserving crisp painterly detail."""
     cw, ch = cut.size
@@ -165,22 +228,36 @@ def _render_warped_frame(
     warped = Image.fromarray(np.clip(out_arr, 0, 255).astype(np.uint8), "RGBA")
 
     canvas = Image.new("RGBA", (FRAME_W, FRAME_H), (0, 0, 0, 0))
-    shad = Image.new("RGBA", (FRAME_W, FRAME_H), (0, 0, 0, 0))
-    scx = FOOT_CX + shadow_dx
-    ImageDraw.Draw(shad).ellipse(
-        [scx - shadow_rx, FOOT_CY - 4.8, scx + shadow_rx, FOOT_CY + 4.8],
-        fill=(16, 24, 14, 92),
-    )
-    shad = shad.filter(ImageFilter.GaussianBlur(radius=2.1))
-    canvas.alpha_composite(shad)
+    if draw_shadow:
+        shad = Image.new("RGBA", (FRAME_W, FRAME_H), (0, 0, 0, 0))
+        scx = FOOT_CX + shadow_dx
+        ImageDraw.Draw(shad).ellipse(
+            [scx - shadow_rx, FOOT_CY - 4.8, scx + shadow_rx, FOOT_CY + 4.8],
+            fill=(16, 24, 14, 92),
+        )
+        shad = shad.filter(ImageFilter.GaussianBlur(radius=2.1))
+        canvas.alpha_composite(shad)
 
     px = (FRAME_W - pw) // 2
-    py = max(0, FOOT_CY - (ch + top_pad) + 3)
-    canvas.alpha_composite(warped, (px, py))
+    py = FOOT_CY - (ch + top_pad) + 3
+    sx0 = max(0, -px)
+    sy0 = max(0, -py)
+    dx0 = max(0, px)
+    dy0 = max(0, py)
+    cw_blit = min(pw - sx0, FRAME_W - dx0)
+    ch_blit = min(ph - sy0, FRAME_H - dy0)
+    if cw_blit > 0 and ch_blit > 0:
+        canvas.alpha_composite(warped, (dx0, dy0), (sx0, sy0, sx0 + cw_blit, sy0 + ch_blit))
     return canvas
 
 
-def render_walk_frame(cut: Image.Image, plan: SettlerChoreographyPlan, idx: int) -> Image.Image:
+def render_walk_frame(
+    cut: Image.Image,
+    plan: SettlerChoreographyPlan,
+    idx: int,
+    *,
+    draw_shadow: bool = True,
+) -> Image.Image:
     w = plan.walk
     phase = (idx % w.frames) * (2.0 * math.pi / w.frames)
     stride = math.sin(phase)
@@ -207,10 +284,17 @@ def render_walk_frame(cut: Image.Image, plan: SettlerChoreographyPlan, idx: int)
         breath_sy=1.0 + (bob_wave - 0.5) * 0.018,
         shadow_rx=13.2 + abs(stride) * 1.9,
         shadow_dx=stride * 0.35,
+        draw_shadow=draw_shadow,
     )
 
 
-def render_idle_frame(cut: Image.Image, plan: SettlerChoreographyPlan, idx: int) -> Image.Image:
+def render_idle_frame(
+    cut: Image.Image,
+    plan: SettlerChoreographyPlan,
+    idx: int,
+    *,
+    draw_shadow: bool = True,
+) -> Image.Image:
     """2 ultra-calm breathing rest frames — smooth base for runtime idle vignettes."""
     if idx % 2 == 0:
         return _render_warped_frame(
@@ -221,6 +305,7 @@ def render_idle_frame(cut: Image.Image, plan: SettlerChoreographyPlan, idx: int)
             breath_sx=1.0,
             breath_sy=1.0,
             shadow_rx=13.5,
+            draw_shadow=draw_shadow,
         )
     return _render_warped_frame(
         cut,
@@ -230,6 +315,7 @@ def render_idle_frame(cut: Image.Image, plan: SettlerChoreographyPlan, idx: int)
         breath_sx=1.012,
         breath_sy=1.016,
         shadow_rx=13.5,
+        draw_shadow=draw_shadow,
     )
 
 
@@ -238,6 +324,8 @@ def render_crouch_frame(
     plan: SettlerChoreographyPlan,
     kf: CrouchKeyframe,
     back_facing: bool = False,
+    *,
+    draw_shadow: bool = True,
 ) -> Image.Image:
     sign = -0.65 if back_facing else 1.0
     return _render_warped_frame(
@@ -256,10 +344,17 @@ def render_crouch_frame(
         breath_sy=kf.squash_y,
         shadow_rx=kf.shadow_rx,
         shadow_dx=kf.reach_x_px * 0.25,
+        draw_shadow=draw_shadow,
     )
 
 
-def render_work_frame(cut: Image.Image, plan: SettlerChoreographyPlan, kf: WorkKeyframe) -> Image.Image:
+def render_work_frame(
+    cut: Image.Image,
+    plan: SettlerChoreographyPlan,
+    kf: WorkKeyframe,
+    *,
+    draw_shadow: bool = True,
+) -> Image.Image:
     return _render_warped_frame(
         cut,
         plan,
@@ -276,34 +371,66 @@ def render_work_frame(cut: Image.Image, plan: SettlerChoreographyPlan, kf: WorkK
         breath_sy=kf.breath_sy,
         shadow_rx=kf.shadow_rx,
         shadow_dx=kf.upper_dx_px * 0.3,
+        draw_shadow=draw_shadow,
     )
 
 
-def build_all_unit_frames(art_dir: Path = UNIT_ART_DIR) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
-    """Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return all unit sprite frames."""
+def build_all_unit_frames_with_tunics(
+    art_dir: Path = UNIT_ART_DIR,
+) -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
+    """
+    Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return:
+      • base_frames:  Full character frames (tunic neutralized to grayscale underneath)
+      • tunic_frames: Pixel-aligned grayscale shaded tunic overlays (`{key}_tunic`, no shadow)
+      • plans:        Validated choreography plans
+    """
     plans = build_settler_plans()
     validate_plans(plans)
     export_plans_json(plans)
 
-    frames: Dict[str, Image.Image] = {}
+    base_frames: Dict[str, Image.Image] = {}
+    tunic_frames: Dict[str, Image.Image] = {}
+
     for role, plan in plans.items():
+        split_cache: Dict[str, Tuple[Image.Image, Image.Image]] = {}
         for dir_key in ("front", "back"):
-            cut = _fit_cutout(art_dir / f"{role}_{dir_key}.webp", 58, 68)
+            raw_cut = _fit_cutout(art_dir / f"{role}_{dir_key}.webp", 68, 68)
+            base_cut, tunic_cut = split_player_tunic(raw_cut)
+            split_cache[dir_key] = (base_cut, tunic_cut)
+
             for f in range(plan.walk.frames):
-                frames[f"{role}_{dir_key}_{f}"] = render_walk_frame(cut, plan, f)
+                k = f"{role}_{dir_key}_{f}"
+                base_frames[k] = render_walk_frame(base_cut, plan, f, draw_shadow=True)
+                tunic_frames[f"{k}_tunic"] = render_walk_frame(tunic_cut, plan, f, draw_shadow=False)
             for f in range(2):
-                frames[f"{role}_idle_{dir_key}_{f}"] = render_idle_frame(cut, plan, f)
+                k = f"{role}_idle_{dir_key}_{f}"
+                base_frames[k] = render_idle_frame(base_cut, plan, f, draw_shadow=True)
+                tunic_frames[f"{k}_tunic"] = render_idle_frame(tunic_cut, plan, f, draw_shadow=False)
             for f, kf in enumerate(plan.crouch):
-                frames[f"{role}_crouch_{dir_key}_{f}"] = render_crouch_frame(
-                    cut, plan, kf, back_facing=(dir_key == "back")
+                k = f"{role}_crouch_{dir_key}_{f}"
+                base_frames[k] = render_crouch_frame(
+                    base_cut, plan, kf, back_facing=(dir_key == "back"), draw_shadow=True
+                )
+                tunic_frames[f"{k}_tunic"] = render_crouch_frame(
+                    tunic_cut, plan, kf, back_facing=(dir_key == "back"), draw_shadow=False
                 )
 
         if plan.has_work_cycle:
-            cut_front = _fit_cutout(art_dir / f"{role}_front.webp", 58, 68)
+            base_front, tunic_front = split_cache["front"]
             for f, kf in enumerate(plan.work):
-                frames[f"{role}_work_{f}"] = render_work_frame(cut_front, plan, kf)
+                k = f"{role}_work_{f}"
+                base_frames[k] = render_work_frame(base_front, plan, kf, draw_shadow=True)
+                tunic_frames[f"{k}_tunic"] = render_work_frame(tunic_front, plan, kf, draw_shadow=False)
 
-    return frames, plans
+    return base_frames, tunic_frames, plans
+
+
+def build_all_unit_frames(
+    art_dir: Path = UNIT_ART_DIR,
+) -> Tuple[Dict[str, Image.Image], Dict[str, SettlerChoreographyPlan]]:
+    """Run Stage 1 (plan + validate) -> Stage 2 (animate all roles) and return base unit sprite frames."""
+    base_frames, _tunic_frames, plans = build_all_unit_frames_with_tunics(art_dir)
+    return base_frames, plans
 
 
 def render_qa_sheet(

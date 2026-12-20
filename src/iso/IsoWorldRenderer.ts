@@ -1006,6 +1006,30 @@ export class IsoWorldRenderer {
       }
       uSp.zIndex = unitZ;
 
+      // Pixel-aligned player-colored upper tunic overlay so every settler, worker,
+      // geologist & soldier clearly displays their owning player's color
+      const tTex = this.sprites.unitTunicTexture(
+        u.kind,
+        u.state,
+        visualCarrying,
+        effectiveTool,
+        pose.backFacing,
+        pose.walkFrame,
+        pose.idleFrame,
+        pose.workFrame,
+        pose.crouchFrame,
+      );
+      if (tTex !== Texture.EMPTY) {
+        const tSp = this.worldPool.acquire(tTex);
+        tSp.anchor.set(0.5, 0.88);
+        tSp.position.set(uSp.position.x, uSp.position.y);
+        tSp.scale.set(uSp.scale.x, uSp.scale.y);
+        tSp.rotation = uSp.rotation;
+        tSp.alpha = uSp.alpha;
+        tSp.tint = pCol;
+        tSp.zIndex = unitZ + 0.01;
+      }
+
       // Charming classic Settlers IV idle vignettes (bubblegum, reading book, jump rope, whistling, loitering...)
       if (!isDying && pose.idleFx !== 'none') {
         this.renderSettlerIdleVignette(pos, pose, u.id);
