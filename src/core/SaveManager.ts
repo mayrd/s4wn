@@ -17,6 +17,7 @@ import { MatchStatsData } from '../game/MatchStats';
 import { SerializedDecorationsState } from '../game/Decorations';
 import { SerializedDiplomacyState } from '../game/Diplomacy';
 import type { SerializedCampaignState } from '../game/CampaignMissions';
+import type { SerializedConstructionSite } from '../game/ConstructionManager';
 
 const STORAGE_KEY = 's4wn_save';
 export const SAVE_VERSION = 3;
@@ -34,6 +35,8 @@ export interface SaveSlotInfo {
 export interface SaveExtras {
   theme?: string;
   difficulty?: string;
+  localPlayerId?: number;
+  seatNations?: Record<number, string>;
   geologist?: SerializedGeologistState;
   roads?: SerializedRoadState;
   controlGroups?: Record<number, number[]>;
@@ -44,6 +47,7 @@ export interface SaveExtras {
   mapSeed?: number | null;
   trainingQueue?: number[];
   campaign?: SerializedCampaignState;
+  constructionSites?: SerializedConstructionSite[];
 }
 
 export interface SaveData extends SaveExtras {
@@ -124,8 +128,16 @@ export class SaveManager {
       const raw = localStorage.getItem(keyForSlot(slot));
       if (!raw) return null;
       const data: SaveData = JSON.parse(raw);
-      if (data.version !== SAVE_VERSION && data.version !== 1) {
-        console.warn(`SaveManager: version mismatch (got ${data.version}, expected ${SAVE_VERSION})`);
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        (data.version !== SAVE_VERSION && data.version !== 2 && data.version !== 1)
+      ) {
+        console.warn(`SaveManager: version mismatch (got ${data?.version}, expected ${SAVE_VERSION})`);
+        return null;
+      }
+      if (!data.map || typeof data.map !== 'object' || !data.economy || typeof data.economy !== 'object') {
+        console.warn('SaveManager: save data missing map or economy');
         return null;
       }
       return data;
@@ -148,33 +160,43 @@ export class SaveManager {
   static restoreUnits(data: SaveData): UnitManager {
     const um = new UnitManager();
     const raw = data.units as { nextUnitId?: number; units?: Array<Record<string, any>> } | undefined;
-    um.nextUnitId = raw?.nextUnitId ?? 1;
-    for (const u of raw?.units ?? []) {
+    um.nextUnitId = typeof raw?.nextUnitId === 'number' && raw.nextUnitId > 0 ? raw.nextUnitId : 1;
+    let maxId = um.nextUnitId;
+    for (const u of Array.isArray(raw?.units) ? raw!.units : []) {
+      if (!u || typeof u !== 'object') continue;
       // Pioneers were removed in v3.2 — old saves load them as free Settlers.
-      const kind = u.kind === UnitKind.Pioneer ? UnitKind.Settler : u.kind;
-      const unit = new Unit(u.id, kind, u.x, u.y);
-      unit.ownerId = u.ownerId ?? 1;
-      unit.hp = typeof u.hp === 'number' ? u.hp : unit.getMaxHp();
-      unit.state = u.state ?? unit.state;
-      unit.stance = u.stance ?? unit.stance;
-      unit.attackTargetId = u.attackTargetId ?? null;
-      unit.assignedBuilding = u.assignedBuilding ?? null;
-      unit.rank = u.rank ?? 0;
-      unit.experience = u.experience ?? 0;
-      unit.dyingTimer = u.dyingTimer ?? null;
-      unit.garrisonBuildingIndex = u.garrisonBuildingIndex ?? null;
-      unit.carrying = u.carrying ? { resource: u.carrying.resource, amount: u.carrying.amount } : null;
-      unit.patrolRoute = u.patrolRoute ? { ...u.patrolRoute } : null;
-      unit.attackMoveTarget = u.attackMoveTarget ? { ...u.attackMoveTarget } : null;
+      const rawKind = typeof u.kind === 'number' ? u.kind : UnitKind.Settler;
+      const kind = rawKind === UnitKind.Pioneer ? UnitKind.Settler : rawKind;
+      const id = typeof u.id === 'number' && Number.isFinite(u.id) ? u.id : maxId++;
+      if (id >= maxId) maxId = id + 1;
+      const ux = typeof u.x === 'number' && Number.isFinite(u.x) ? u.x : 10;
+      const uy = typeof u.y === 'number' && Number.isFinite(u.y) ? u.y : 10;
+      const unit = new Unit(id, kind, ux, uy);
+      unit.ownerId = typeof u.ownerId === 'number' && Number.isFinite(u.ownerId) ? u.ownerId : 1;
+      unit.hp = typeof u.hp === 'number' && Number.isFinite(u.hp) ? u.hp : unit.getMaxHp();
+      unit.state = typeof u.state === 'number' ? u.state : unit.state;
+      unit.stance = typeof u.stance === 'number' ? u.stance : unit.stance;
+      unit.attackTargetId = typeof u.attackTargetId === 'number' ? u.attackTargetId : null;
+      unit.assignedBuilding = typeof u.assignedBuilding === 'number' ? u.assignedBuilding : null;
+      unit.rank = typeof u.rank === 'number' ? u.rank : 0;
+      unit.experience = typeof u.experience === 'number' ? u.experience : 0;
+      unit.dyingTimer = typeof u.dyingTimer === 'number' ? u.dyingTimer : null;
+      unit.garrisonBuildingIndex = typeof u.garrisonBuildingIndex === 'number' ? u.garrisonBuildingIndex : null;
+      unit.carrying = u.carrying && typeof u.carrying.resource === 'number'
+        ? { resource: u.carrying.resource, amount: Number(u.carrying.amount) || 1 }
+        : null;
+      unit.patrolRoute = u.patrolRoute && typeof u.patrolRoute === 'object' ? { ...u.patrolRoute } : null;
+      unit.attackMoveTarget = u.attackMoveTarget && typeof u.attackMoveTarget === 'object' ? { ...u.attackMoveTarget } : null;
       um.units.push(unit);
     }
+    um.nextUnitId = Math.max(um.nextUnitId, maxId);
     return um;
   }
 
   /* ── Slot Management ──────────────────────────────────────── */
 
   static hasSave(slot = 0): boolean {
-    return localStorage.getItem(keyForSlot(slot)) !== null;
+    return SaveManager.load(slot) !== null;
   }
 
   static deleteSave(slot = 0): void {

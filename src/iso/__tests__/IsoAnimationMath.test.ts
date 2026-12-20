@@ -360,13 +360,16 @@ describe('IsoAnimationMath', () => {
     expect(working.doorOpenProgress).toBe(0);
   });
 
-  test('resolveUnitSpriteKey equips assigned Settlers with active tool work, crouch, and carry sprites', () => {
+  test('resolveUnitSpriteKey equips assigned Settlers with active tool work, crouch, and 8-direction walk sprites', () => {
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'axe', false, 0, 0, 4)).toBe('woodcutter_work_4');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'pickaxe', false, 0, 0, 5)).toBe('miner_work_5');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'saw', false, 0, 0, 3)).toBe('builder_work_3');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'hammer', false, 0, 0, 0)).toBe('builder_work_0');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Working, false, 'scythe', false, 0, 0, 2)).toBe('farmer_work_2');
-    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Moving, true, 'saw', true, 7, 0, 0)).toBe('settler_carry_back_7');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Moving, true, 'saw', true, 7, 0, 0)).toBe('settler_carry_walk_ne_7');
+    expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Moving, false, 'axe', false, 3, 0, 0, null, 's')).toBe('woodcutter_walk_s_3');
+    expect(resolveUnitSpriteKey(UnitKind.Swordsman, UnitState.Moving, false, null, false, 5, 0, 0, null, 'e')).toBe('swordsman_walk_e_5');
+    expect(resolveUnitSpriteKey(UnitKind.Bowman, UnitState.Moving, false, null, true, 1, 0, 0, null, 'n')).toBe('archer_walk_n_1');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, false, null, false, 0, 1, 0)).toBe('settler_idle_front_1');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, false, null, false, 0, 0, 0, 3)).toBe('settler_crouch_front_3');
     expect(resolveUnitSpriteKey(UnitKind.Settler, UnitState.Idle, true, null, true, 0, 0, 0, 2)).toBe('settler_carry_crouch_back_2');
@@ -416,34 +419,126 @@ describe('IsoAnimationMath', () => {
     expect(p1.scaleX).toBeLessThan(0.99);
   });
 
-  test('Pathfinder.trimStart prevents walking backwards to integer start tile & units_atlas satisfies all 9 role plans', async () => {
+  test('8-direction walk progression tracks sector turns, slope cadence, alternating stepSide, and passing start', () => {
+    const flatTrack = createUnitMotionTrack(10, 10, 1);
+
+    // Idle -> Moving starts near passing frame 3 (quarter-cycle of 12f) rather than an abrupt wide split at 0
+    const firstStep = stepUnitMotionTrack(flatTrack, 10.02, 10, UnitState.Moving, 2, 1, 0.1, 1, null, null, 'swordsman');
+    expect(firstStep.isMoving).toBe(true);
+    expect(firstStep.walkFrame).toBe(3);
+    expect(firstStep.walkDir).toBe('se');
+    expect(firstStep.walkMirrorX).toBe(false);
+    expect(firstStep.stepSide).toBe('left');
+    expect(firstStep.rotationRad).toBeCloseTo(0, 5);
+
+    // Turning smoothly from SE (+x) -> E (+x, -y) -> NW (-x) updates walkDir cleanly & mirrors NW
+    let pose = firstStep;
+    const seenDirs = new Set<string>([pose.walkDir]);
+    for (let k = 1; k <= 12; k++) {
+      pose = stepUnitMotionTrack(
+        flatTrack,
+        10.02 + k * 0.12,
+        10 - k * 0.12,
+        UnitState.Moving,
+        2 + k,
+        1,
+        0.1 + k * 0.04,
+        1,
+        null,
+        null,
+        'swordsman',
+      );
+      seenDirs.add(pose.walkDir);
+    }
+    expect(seenDirs.has('e')).toBe(true);
+
+    let nwPose = pose;
+    for (let k = 1; k <= 16; k++) {
+      nwPose = stepUnitMotionTrack(
+        flatTrack,
+        11.46 - k * 0.12,
+        8.56,
+        UnitState.Moving,
+        20 + k,
+        1,
+        0.6 + k * 0.04,
+        1,
+        null,
+        null,
+        'swordsman',
+      );
+    }
+    expect(nwPose.walkDir).toBe('ne');
+    expect(nwPose.walkMirrorX).toBe(true);
+
+    // Alternating left/right stepSide across half cycles & slower uphill slope cadence + slight uphill lean on E
+    const flatRef = createUnitMotionTrack(5, 5, 1);
+    const hillTrack = createUnitMotionTrack(5, 5, 1);
+    const sidesSeen = new Set<'left' | 'right'>();
+    let flatTotalDist = 0;
+    let hillTotalDist = 0;
+    for (let k = 0; k < 20; k++) {
+      const fPose = stepUnitMotionTrack(flatRef, 5 + (k + 1) * 0.06, 5 - (k + 1) * 0.06, UnitState.Moving, 2 + k, 1, k * 0.05, 2, null, null, 'settler', null, 'none', 0, 0);
+      const hPose = stepUnitMotionTrack(hillTrack, 5 + (k + 1) * 0.06, 5 - (k + 1) * 0.06, UnitState.Moving, 2 + k, 1, k * 0.05, 3, null, null, 'settler', null, 'none', 0, 0.8);
+      sidesSeen.add(fPose.stepSide);
+      if (k === 19) {
+        flatTotalDist = flatRef.walkDist;
+        hillTotalDist = hillTrack.walkDist;
+        expect(Math.abs(hPose.rotationRad)).toBeGreaterThan(0.01);
+        expect(Math.abs(fPose.rotationRad)).toBeLessThan(0.001);
+      }
+    }
+    expect(sidesSeen.has('left')).toBe(true);
+    expect(sidesSeen.has('right')).toBe(true);
+    expect(hillTotalDist).toBeLessThan(flatTotalDist);
+  });
+
+  test('Pathfinder.trimStart prevents walking backwards to integer start tile & dual unit atlases satisfy all 9 role plans + 540 full-stride walk frames', async () => {
     const fs = await import('fs');
     const path = await import('path');
     const { Path, Pathfinder } = await import('../../game/Pathfinder');
-    const { SETTLER_ROLE_SPECS } = await import('../SettlerAnimationSpecs');
+    const { SETTLER_ROLE_SPECS, WALK_DIRECTIONS_CANONICAL, WALK_FRAME_COUNT } = await import('../SettlerAnimationSpecs');
 
     // Unit at (10.7, 10.8) heading to (12, 11): tiles[0]=(10,10) must be trimmed
     const raw = new Path([{ x: 10, y: 10 }, { x: 11, y: 11 }, { x: 12, y: 11 }]);
     const trimmed = Pathfinder.trimStart(raw, 10.7, 10.8);
     expect(trimmed.start()).toEqual({ x: 11, y: 11 });
 
-    // Verify generated units_atlas.json, units_tunic_atlas.json & settler_plans.json
-    // contain every frame referenced by SettlerAnimationSpecs
+    // Verify units_atlas.json + units_tunic_atlas.json (idle/crouch/work),
+    // units_walk_atlas.json + units_walk_tunic_atlas.json (540 12-frame 8-dir walk frames), and specs
     const atlasPath = path.resolve(__dirname, '../../../assets/sprites/units_atlas.json');
     const tunicAtlasPath = path.resolve(__dirname, '../../../assets/sprites/units_tunic_atlas.json');
+    const walkAtlasPath = path.resolve(__dirname, '../../../assets/sprites/units_walk_atlas.json');
+    const walkTunicAtlasPath = path.resolve(__dirname, '../../../assets/sprites/units_walk_tunic_atlas.json');
     const plansPath = path.resolve(__dirname, '../../../scripts/iso_sprites/settler_plans.json');
+    const walkSpecsPath = path.resolve(__dirname, '../../../scripts/iso_sprites/walk_specs.json');
+
     const atlas = JSON.parse(fs.readFileSync(atlasPath, 'utf8'));
     const tunicAtlas = JSON.parse(fs.readFileSync(tunicAtlasPath, 'utf8'));
+    const walkAtlas = JSON.parse(fs.readFileSync(walkAtlasPath, 'utf8'));
+    const walkTunicAtlas = JSON.parse(fs.readFileSync(walkTunicAtlasPath, 'utf8'));
     const plans = JSON.parse(fs.readFileSync(plansPath, 'utf8'));
+    const walkSpecs = JSON.parse(fs.readFileSync(walkSpecsPath, 'utf8'));
 
+    expect(WALK_FRAME_COUNT).toBe(12);
+    let walkFrameCount = 0;
     for (const [role, spec] of Object.entries(SETTLER_ROLE_SPECS)) {
       expect(plans.roles[role]).toBeDefined();
-      for (const dir of ['front', 'back']) {
-        for (let f = 0; f < 8; f++) {
-          const k = `${role}_${dir}_${f}`;
-          expect(atlas.frames[k]).toBeDefined();
-          expect(tunicAtlas.frames[`${k}_tunic`]).toBeDefined();
+      expect(walkSpecs.roles[role]).toBeDefined();
+
+      for (const dir of WALK_DIRECTIONS_CANONICAL) {
+        for (let f = 0; f < WALK_FRAME_COUNT; f++) {
+          const k = `${role}_walk_${dir}_${f}`;
+          const entry = walkAtlas.frames[k];
+          expect(entry).toBeDefined();
+          expect(entry.frame.w).toBe(walkSpecs.canvas.w);
+          expect(entry.frame.h).toBe(walkSpecs.canvas.h);
+          expect(walkTunicAtlas.frames[`${k}_tunic`]).toBeDefined();
+          walkFrameCount++;
         }
+      }
+
+      for (const dir of ['front', 'back']) {
         for (let f = 0; f < 2; f++) {
           const k = `${role}_idle_${dir}_${f}`;
           expect(atlas.frames[k]).toBeDefined();
@@ -463,6 +558,8 @@ describe('IsoAnimationMath', () => {
         }
       }
     }
+    expect(walkFrameCount).toBe(540);
+    expect(Object.keys(walkAtlas.frames).length).toBe(540);
   });
 
   test('getGroundWareSlotOffset centers single wares at ox=0 and stacks row 1 upward', () => {

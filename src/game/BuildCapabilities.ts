@@ -369,6 +369,7 @@ export function getBuildingInfluenceRadius(kind: BuildingType): number {
     case BuildingType.Stonecutter:
       return 8;
     case BuildingType.Fisherman:
+    case BuildingType.Waterworks:
     case BuildingType.Apiary:
       return 7;
     case BuildingType.Farm:
@@ -385,6 +386,30 @@ export function getBuildingInfluenceRadius(kind: BuildingType): number {
       return 4.5;
     default:
       return 0;
+  }
+}
+
+/**
+ * Return true only for buildings whose workers leave the building to harvest,
+ * gather, or plant outdoors and therefore support a relocatable work area
+ * ("Arbeitsbereich"). Indoor workshops, mines, residences, and fortifications
+ * do not have a movable work area.
+ */
+export function hasOutdoorWorkArea(kind: BuildingType): boolean {
+  switch (kind) {
+    case BuildingType.Woodcutter:
+    case BuildingType.Forester:
+    case BuildingType.Stonecutter:
+    case BuildingType.Fisherman:
+    case BuildingType.Waterworks:
+    case BuildingType.Farm:
+    case BuildingType.TrojanFarm:
+    case BuildingType.AgaveFarm:
+    case BuildingType.MushroomFarm:
+    case BuildingType.Vineyard:
+      return true;
+    default:
+      return false;
   }
 }
 

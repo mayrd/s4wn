@@ -177,6 +177,21 @@ export class GameLoop {
     this.alertInbox = new AlertInbox();
     this.economy.itemOwnerResolver = (x, y) =>
       this.map.get(Math.floor(x), Math.floor(y))?.territory ?? 0;
+    this.economy.carriedCountResolver = (resource, ownerId) => {
+      let count = 0;
+      for (const u of this.unitManager.units) {
+        if (
+          u.hp > 0 &&
+          u.ownerId === ownerId &&
+          u.assignedBuilding === null &&
+          u.carrying &&
+          u.carrying.resource === resource
+        ) {
+          count += u.carrying.amount;
+        }
+      }
+      return count;
+    };
   }
 
   update(dt: number): void {
@@ -1194,12 +1209,15 @@ export class GameLoop {
   save(slot = 0, nation?: string, extras?: SaveExtras): boolean {
     const mergedExtras: SaveExtras = {
       difficulty: this.enemyAI.getDifficulty(),
+      localPlayerId: this.localPlayerId,
+      seatNations: { ...this.seatNations },
       geologist: this.geologist.serialize(),
       roads: this.roadNetwork.serialize(),
       matchStats: this.matchStats.serialize(),
       decorations: this.decorations.serialize(),
       diplomacy: this.diplomacy.serialize(),
       campaign: serializeCampaignState(this),
+      constructionSites: this.constructionManager.serialize(),
       ...(extras ?? {}),
     };
     return SaveManager.save(
@@ -1214,10 +1232,35 @@ export class GameLoop {
   }
 
   applySaveData(data: SaveData): void {
-    this.state = { ...data.gameState, isPaused: true };
+    const gs = data.gameState ?? ({} as Partial<GameState>);
+    this.state = {
+      gameTime: typeof gs.gameTime === 'number' && Number.isFinite(gs.gameTime) ? gs.gameTime : 0,
+      ticks: typeof gs.ticks === 'number' && Number.isFinite(gs.ticks) ? gs.ticks : 0,
+      isPaused: true,
+      gameSpeed: typeof gs.gameSpeed === 'number' && gs.gameSpeed > 0 ? gs.gameSpeed : 1,
+      dayPhase: typeof gs.dayPhase === 'number' && Number.isFinite(gs.dayPhase) ? gs.dayPhase : 0.25,
+      showFullMap: Boolean(gs.showFullMap),
+    };
     this.map = SaveManager.restoreMap(data);
     this.economy = SaveManager.restoreEconomy(data);
     this.unitManager = SaveManager.restoreUnits(data);
+
+    if (typeof data.localPlayerId === 'number' && data.localPlayerId >= 1 && data.localPlayerId <= 4) {
+      this.localPlayerId = data.localPlayerId;
+    }
+    if (data.seatNations && typeof data.seatNations === 'object') {
+      const nextNations: Record<number, 'romans' | 'vikings' | 'mayans'> = {};
+      for (const [k, v] of Object.entries(data.seatNations)) {
+        if (v === 'romans' || v === 'vikings' || v === 'mayans') {
+          nextNations[Number(k)] = v;
+        }
+      }
+      if (Object.keys(nextNations).length > 0) {
+        this.seatNations = nextNations;
+      }
+    } else if (data.nation === 'romans' || data.nation === 'vikings' || data.nation === 'mayans') {
+      this.seatNations[this.localPlayerId] = data.nation;
+    }
 
     this.diplomacy = new DiplomacyManager();
     if (data.diplomacy) {
@@ -1226,6 +1269,19 @@ export class GameLoop {
     const isHostile = (a: number, b: number) => this.diplomacy.isHostile(a, b);
 
     // Re-create AI & world subsystems bound to restored instances
+    this.constructionManager = new ConstructionManager();
+    this.constructionManager.deserialize(data.constructionSites, this.map);
+    for (const b of this.economy.buildings) {
+      if (
+        b.hp > 0 &&
+        b.destructionTimer === null &&
+        b.constructionProgress < 1.0 &&
+        !this.constructionManager.sites.has(b.index)
+      ) {
+        this.constructionManager.registerSite(b.index, b.kind, b.x, b.y, b.ownerId, this.map);
+      }
+    }
+
     this.workerAI = new WorkerAI(
       this.economy,
       this.unitManager,
@@ -1234,6 +1290,7 @@ export class GameLoop {
     );
     this.combatAI = new CombatAI(this.unitManager, isHostile);
     this.territoryManager = new TerritoryManager(this.map, this.unitManager, this.economy);
+    this.territoryManager.currentNationId = this.localPlayerId;
     const diff = (data.difficulty === 'easy' || data.difficulty === 'hard'
       ? data.difficulty
       : 'normal') as DifficultyLevel;
@@ -1265,15 +1322,18 @@ export class GameLoop {
     this.decorations = new DecorationManager();
     if (data.decorations) {
       this.decorations.deserialize(data.decorations);
-      this.economy.decorationCombatBonus = this.decorations.getTotalCombatBonus(1);
+      this.economy.decorationCombatBonus = this.decorations.getTotalCombatBonus(this.localPlayerId);
     }
     this.matchStatsSeeded = false;
     this.autoGarrisonPausedUntil.clear();
     this.tickAccumulator = 0;
+
+    // Ensure territory & visibility are immediately coherent on frame 1 after load
+    this.territoryManager.updateTerritory();
     if (this.state.showFullMap) {
       this.map.setAllVisible();
     } else {
-      this.applyTerritoryBorderVisibility();
+      this.refreshVisibility();
     }
   }
 

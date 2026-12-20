@@ -49,6 +49,11 @@ export interface BuildingData {
   targetPaused?: boolean;
   /** Per-resource storage filter for StorageYard/Storehouse (undefined or true = allowed, false = blocked). */
   storageAllowed?: Partial<Record<ResourceType, boolean>>;
+  /**
+   * True when construction materials were NOT deducted up front at placement (Settlers IV rules).
+   * Materials are instead deducted from the owner's stockpile as carriers physically deliver them.
+   */
+  constructionDeferredPayment?: boolean;
 }
 
 /** All food types accepted by mines (Settlers IV flexible mine food rule). */
@@ -158,6 +163,13 @@ export class Economy {
    */
   itemOwnerResolver: ((x: number, y: number) => number) | null = null;
 
+  /**
+   * Optional resolver returning the total amount of a resource currently carried by
+   * logistics carriers (assignedBuilding === null) belonging to `ownerId`.
+   * Prevents virtual Castle dispatch from over-spawning crates while carriers are en route.
+   */
+  carriedCountResolver: ((resource: ResourceType, ownerId: number) => number) | null = null;
+
   // ── Resource Management ──────────────────────────────────────────
 
   private playerStockpiles: Map<number, number[]> = new Map();
@@ -227,7 +239,7 @@ export class Economy {
   // ── Building Management ──────────────────────────────────────────
 
   /** Get building cost from nation.json overrides or fallback to hardcoded defaults */
-  private getBuildingCost(kind: BuildingType): CostItem[] {
+  public getBuildingCost(kind: BuildingType): CostItem[] {
     // Try nation.json override first
     if (this.nationManifest?.buildings?.overrides) {
       const buildingName = this.buildingTypeToName(kind);
@@ -273,9 +285,6 @@ export class Economy {
   }
 
   tryPlaceBuilding(kind: BuildingType, x: number, y: number, map: GameMap, ownerId: number): BuildingData | null {
-    const cost = this.getBuildingCost(kind);
-    if (!this.canAfford(cost, ownerId)) return null;
-
     // Check if tile is buildable
     if (!map.isBuildable(x, y)) return null;
 
@@ -285,8 +294,6 @@ export class Economy {
 
     // Check for generous walkable corridor clearance around existing buildings & landmarks
     if (!hasBuildingCorridorClearance(x, y, this.buildings, kind, this.blockedLandmark)) return null;
-
-    this.spendResources(cost, ownerId);
 
     const building: BuildingData = {
       index: this.nextBuildingIndex++,
@@ -307,6 +314,7 @@ export class Economy {
       destructionProgress: null,
       ownerId,
       garrisonUnitIds: [],
+      constructionDeferredPayment: true,
     };
 
     this.buildings.push(building);
@@ -397,9 +405,7 @@ export class Economy {
         : Math.min(c.amount, building.inputBuffer[c.resource as number] ?? 0);
       if (refundAmt > 0) {
         refunded.push({ resource: c.resource, amount: refundAmt });
-        if (building.ownerId === 1) {
-          this.addResource(c.resource, refundAmt);
-        }
+        this.addResource(c.resource, refundAmt, building.ownerId);
         for (let i = 0; i < refundAmt; i++) {
           this.logistics.spawnItem(c.resource, building.x, building.y);
         }
@@ -430,6 +436,7 @@ export class Economy {
     nearY: number,
     allowVirtualStockpile = true,
     forcePaidDispatch = false,
+    carriedCount?: number,
   ): boolean {
     const resolver = this.itemOwnerResolver;
     const existingUnreserved = this.logistics
@@ -466,7 +473,18 @@ export class Economy {
       return true;
     }
 
-    if ((allowVirtualStockpile && ownerId === 1 && (this.resources[disc] ?? 0) > 0) || forcePaidDispatch) {
+    const groundOwnedCount = this.logistics
+      .getItems()
+      .filter(i => i.type === resource && (!resolver || resolver(i.x, i.y) === ownerId)).length;
+    const storedInBuildings = this.buildings
+      .filter(b => b.ownerId === ownerId && b.hp > 0 && b.constructionProgress >= 1.0)
+      .reduce((sum, b) => sum + (b.inputBuffer[disc] ?? 0), 0);
+    const inTransit =
+      carriedCount ?? (this.carriedCountResolver ? this.carriedCountResolver(resource, ownerId) : 0);
+    const virtualAvailable =
+      this.getResource(resource, ownerId) - groundOwnedCount - storedInBuildings - inTransit;
+
+    if ((allowVirtualStockpile && virtualAvailable > 0) || forcePaidDispatch) {
       this.logistics.spawnItem(resource, hub.x, hub.y);
       return true;
     }
@@ -950,6 +968,7 @@ export class Economy {
         hp: b.hp,
         maxHp: b.maxHp,
         constructionProgress: b.constructionProgress,
+        isComplete: b.constructionProgress >= 1.0,
         isActive: b.isActive,
         productionProgress: b.productionProgress,
         productionCounter: b.productionCounter,
@@ -962,6 +981,14 @@ export class Economy {
         ownerId: b.ownerId,
         garrisonUnitIds: [...(b.garrisonUnitIds ?? [])],
         storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
+        constructionDeferredPayment: b.constructionDeferredPayment,
+        workCenterX: b.workCenterX,
+        workCenterY: b.workCenterY,
+      })),
+      logistics: this.logistics.getItems().map((it) => ({
+        resource: it.type,
+        x: it.x,
+        y: it.y,
       })),
       nextBuildingIndex: this.nextBuildingIndex,
       storageCapacity: this.storageCapacity,
@@ -971,38 +998,118 @@ export class Economy {
   }
 
   restoreFromJSON(data: any): void {
-    this.resources = [...data.resources];
+    const rawRes = Array.isArray(data?.resources) ? data.resources : [];
+    this.resources = new Array(RESOURCE_COUNT).fill(0);
+    for (let i = 0; i < Math.min(RESOURCE_COUNT, rawRes.length); i++) {
+      const v = Number(rawRes[i]);
+      this.resources[i] = Number.isFinite(v) ? v : 0;
+    }
+
     this.playerStockpiles.clear();
-    if (data.playerStockpiles && typeof data.playerStockpiles === 'object') {
+    if (data?.playerStockpiles && typeof data.playerStockpiles === 'object') {
       for (const [k, v] of Object.entries(data.playerStockpiles)) {
         if (Array.isArray(v)) {
-          this.playerStockpiles.set(Number(k), [...v]);
+          const arr = new Array(RESOURCE_COUNT).fill(0);
+          for (let i = 0; i < Math.min(RESOURCE_COUNT, v.length); i++) {
+            const n = Number(v[i]);
+            arr[i] = Number.isFinite(n) ? n : 0;
+          }
+          this.playerStockpiles.set(Number(k), arr);
         }
       }
     }
-    this.nextBuildingIndex = data.nextBuildingIndex;
-    this.storageCapacity = data.storageCapacity;
-    this.combatStrength = data.combatStrength ?? 0;
-    this.buildings = (data.buildings || []).map((b: any) => ({
-      index: b.index,
-      kind: b.kind,
-      x: b.x,
-      y: b.y,
-      hp: b.hp,
-      maxHp: b.maxHp,
-      constructionProgress: b.constructionProgress,
-      isActive: b.isActive,
-      productionProgress: b.productionProgress,
-      productionCounter: b.productionCounter,
-      inputBuffer: [...b.inputBuffer],
-      outputBuffer: [...b.outputBuffer],
-      assignedSettlers: [...b.assignedSettlers],
-      maxSettlers: b.maxSettlers,
-      destructionTimer: b.destructionTimer,
-      destructionProgress: b.destructionProgress,
-      ownerId: b.ownerId,
-      garrisonUnitIds: [...(b.garrisonUnitIds || [])],
-      storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
-    }));
+
+    this.storageCapacity = typeof data?.storageCapacity === 'number' && data.storageCapacity > 0
+      ? data.storageCapacity
+      : 500;
+    this.combatStrength = typeof data?.combatStrength === 'number' && Number.isFinite(data.combatStrength)
+      ? data.combatStrength
+      : 0;
+
+    let maxIdx = 0;
+    const rawBuildings = Array.isArray(data?.buildings) ? data.buildings : [];
+    this.buildings = rawBuildings
+      .filter((b: any) => b && typeof b === 'object' && typeof b.kind === 'number')
+      .map((b: any, fallbackIdx: number) => {
+        const idx = typeof b.index === 'number' && Number.isFinite(b.index) ? b.index : fallbackIdx;
+        if (idx >= maxIdx) maxIdx = idx + 1;
+        const kind = b.kind as BuildingType;
+        const mHp = typeof b.maxHp === 'number' && b.maxHp > 0 ? b.maxHp : maxHp(kind);
+        const cp = typeof b.constructionProgress === 'number' && Number.isFinite(b.constructionProgress)
+          ? b.constructionProgress
+          : 1.0;
+        const inBuf = new Array(RESOURCE_COUNT).fill(0);
+        if (Array.isArray(b.inputBuffer)) {
+          for (let i = 0; i < Math.min(RESOURCE_COUNT, b.inputBuffer.length); i++) {
+            inBuf[i] = Number(b.inputBuffer[i]) || 0;
+          }
+        }
+        const outBuf = new Array(RESOURCE_COUNT).fill(0);
+        if (Array.isArray(b.outputBuffer)) {
+          for (let i = 0; i < Math.min(RESOURCE_COUNT, b.outputBuffer.length); i++) {
+            outBuf[i] = Number(b.outputBuffer[i]) || 0;
+          }
+        }
+        return {
+          index: idx,
+          kind,
+          x: typeof b.x === 'number' && Number.isFinite(b.x) ? b.x : 0,
+          y: typeof b.y === 'number' && Number.isFinite(b.y) ? b.y : 0,
+          hp: typeof b.hp === 'number' && Number.isFinite(b.hp) ? b.hp : mHp,
+          maxHp: mHp,
+          constructionProgress: cp,
+          isComplete: typeof b.isComplete === 'boolean' ? b.isComplete : cp >= 1.0,
+          isActive: typeof b.isActive === 'boolean' ? b.isActive : true,
+          productionProgress: typeof b.productionProgress === 'number' && Number.isFinite(b.productionProgress)
+            ? b.productionProgress
+            : 0,
+          productionCounter: typeof b.productionCounter === 'number' && Number.isFinite(b.productionCounter)
+            ? b.productionCounter
+            : 0,
+          inputBuffer: inBuf,
+          outputBuffer: outBuf,
+          assignedSettlers: Array.isArray(b.assignedSettlers) ? [...b.assignedSettlers] : [],
+          maxSettlers: typeof b.maxSettlers === 'number' && Number.isFinite(b.maxSettlers)
+            ? b.maxSettlers
+            : maxSettlers(kind),
+          destructionTimer: typeof b.destructionTimer === 'number' ? b.destructionTimer : null,
+          destructionProgress: typeof b.destructionProgress === 'number' ? b.destructionProgress : 0,
+          ownerId: typeof b.ownerId === 'number' && Number.isFinite(b.ownerId) ? b.ownerId : 1,
+          garrisonUnitIds: Array.isArray(b.garrisonUnitIds) ? [...b.garrisonUnitIds] : [],
+          storageAllowed: b.storageAllowed && typeof b.storageAllowed === 'object'
+            ? { ...b.storageAllowed }
+            : undefined,
+          workCenterX: typeof b.workCenterX === 'number' && Number.isFinite(b.workCenterX)
+            ? b.workCenterX
+            : undefined,
+          workCenterY: typeof b.workCenterY === 'number' && Number.isFinite(b.workCenterY)
+            ? b.workCenterY
+            : undefined,
+          constructionDeferredPayment: typeof b.constructionDeferredPayment === 'boolean'
+            ? b.constructionDeferredPayment
+            : undefined,
+        };
+      });
+
+    this.nextBuildingIndex =
+      typeof data?.nextBuildingIndex === 'number' && data.nextBuildingIndex >= maxIdx
+        ? data.nextBuildingIndex
+        : maxIdx;
+
+    this.logistics = new LogisticsManager();
+    if (Array.isArray(data?.logistics)) {
+      for (const it of data.logistics) {
+        if (
+          it &&
+          typeof it.resource === 'number' &&
+          typeof it.x === 'number' &&
+          typeof it.y === 'number' &&
+          Number.isFinite(it.x) &&
+          Number.isFinite(it.y)
+        ) {
+          this.logistics.spawnItem(it.resource as ResourceType, it.x, it.y);
+        }
+      }
+    }
   }
 }

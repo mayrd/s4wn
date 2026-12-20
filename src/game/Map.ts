@@ -550,10 +550,18 @@ export class Map {
   /* ── Save / Load ─────────────────────────────────────────── */
 
   toJSON(): object {
+    let exploredBits = '';
+    for (let y = 0; y < this.height; y++) {
+      const row = this.explored[y];
+      for (let x = 0; x < this.width; x++) {
+        exploredBits += row?.[x] ? '1' : '0';
+      }
+    }
     return {
       width: this.width,
       height: this.height,
       kind: this.kind,
+      exploredBits,
       tiles: this.tiles.map(row => row.map(t => ({
         terrain: t.terrain,
         elevation: t.elevation,
@@ -565,20 +573,31 @@ export class Map {
   }
 
   static fromJSON(data: any): Map {
-    const kind: MapKind = data.kind === 'tutorial' ? 'tutorial' : 'demo';
-    const m = new Map(data.width, data.height, kind);
+    const width = Math.max(1, Math.min(256, Math.round(Number(data?.width) || 64)));
+    const height = Math.max(1, Math.min(256, Math.round(Number(data?.height) || 64)));
+    const kind: MapKind = data?.kind === 'tutorial' ? 'tutorial' : 'demo';
+    const m = new Map(width, height, kind);
+    const tiles = Array.isArray(data?.tiles) ? data.tiles : [];
+    const bits = typeof data?.exploredBits === 'string' ? data.exploredBits : null;
     // Overwrite generated tiles with saved data
-    for (let y = 0; y < data.height; y++) {
-      for (let x = 0; x < data.width; x++) {
-        if (data.tiles[y]?.[x]) {
-          const t = data.tiles[y][x];
+    for (let y = 0; y < height; y++) {
+      const row = Array.isArray(tiles[y]) ? tiles[y] : null;
+      for (let x = 0; x < width; x++) {
+        const t = row?.[x];
+        if (t && typeof t === 'object') {
+          const vis = typeof t.visibility === 'number' && Number.isFinite(t.visibility) ? t.visibility : 0;
           m.tiles[y][x] = {
-            terrain: t.terrain,
-            elevation: t.elevation,
+            terrain: typeof t.terrain === 'string' && t.terrain.length > 0 ? (t.terrain as Terrain) : Terrain.Grass,
+            elevation: typeof t.elevation === 'number' && Number.isFinite(t.elevation) ? t.elevation : 0,
             resource: t.resource ?? null,
-            visibility: t.visibility ?? 0,
-            territory: t.territory ?? 0,
+            visibility: vis,
+            territory: typeof t.territory === 'number' ? t.territory : 0,
           };
+          if (bits && bits.length === width * height) {
+            m.explored[y][x] = bits[y * width + x] === '1';
+          } else if (vis > 0.05) {
+            m.explored[y][x] = true;
+          }
         }
       }
     }

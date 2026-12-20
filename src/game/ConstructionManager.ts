@@ -9,7 +9,7 @@
  */
 
 import { BuildingType, ResourceType, CostItem, buildCost, buildTime } from '../economy/types';
-import { Economy } from './Economy';
+import { BuildingData, Economy } from './Economy';
 import { UnitManager } from './UnitManager';
 import { UnitKind, UnitState } from './types';
 import { Map as GameMap } from './Map';
@@ -287,7 +287,7 @@ export class ConstructionManager {
   private processMaterialsPhase(
     site: ConstructionSite,
     economy: Economy,
-    _unitManager: UnitManager,
+    unitManager: UnitManager,
     _map: GameMap
   ): void {
     const building = economy.getBuilding(site.buildingIndex);
@@ -313,7 +313,7 @@ export class ConstructionManager {
     }
 
     // 3. Request carrier deliveries for missing materials
-    this.requestMaterialDelivery(site, economy);
+    this.requestMaterialDelivery(site, building, economy, unitManager);
   }
 
   // ── Phase: Building ────────────────────────────────────────────────
@@ -481,8 +481,15 @@ export class ConstructionManager {
 
   private requestMaterialDelivery(
     site: ConstructionSite,
-    economy: Economy
+    building: BuildingData,
+    economy: Economy,
+    unitManager: UnitManager,
   ): void {
+    const itemTypeById = new Map<number, number>();
+    for (const item of economy.logistics.getItems()) {
+      itemTypeById.set(item.id, item.type as number);
+    }
+
     for (const cost of site.requiredMaterials) {
       const disc = cost.resource as number;
       const delivered = site.deliveredMaterials[disc] || 0;
@@ -504,14 +511,37 @@ export class ConstructionManager {
           site.highPriority ? 8 : 6,
           true,
         );
-        if (typeof economy.dispatchStockpileForDemand === 'function') {
+
+        let carriedCount = 0;
+        let enRouteToSite = 0;
+        for (const u of unitManager.units) {
+          if (u.hp <= 0 || u.ownerId !== site.ownerId || u.assignedBuilding !== null) continue;
+          if (u.carrying && (u.carrying.resource as number) === disc) {
+            carriedCount += u.carrying.amount;
+            if (u.logisticsTargetBuildingIndex === site.buildingIndex) {
+              enRouteToSite += u.carrying.amount;
+            }
+          } else if (
+            u.logisticsTargetBuildingIndex === site.buildingIndex &&
+            u.logisticsTargetItemId !== null &&
+            itemTypeById.get(u.logisticsTargetItemId) === disc
+          ) {
+            enRouteToSite += 1;
+          }
+        }
+
+        if (
+          delivered + enRouteToSite < cost.amount &&
+          typeof economy.dispatchStockpileForDemand === 'function'
+        ) {
           economy.dispatchStockpileForDemand(
             disc as ResourceType,
             site.ownerId,
             dropX,
             dropY,
             true,
-            true,
+            !building.constructionDeferredPayment,
+            carriedCount,
           );
         }
       }
@@ -634,4 +664,64 @@ export class ConstructionManager {
     site.diggerAssigned = null;
     site.builderAssigned = null;
   }
+
+  serialize(): SerializedConstructionSite[] {
+    const out: SerializedConstructionSite[] = [];
+    for (const s of this.sites.values()) {
+      if (s.phase === 'complete') continue;
+      out.push({
+        buildingIndex: s.buildingIndex,
+        kind: s.kind,
+        x: s.x,
+        y: s.y,
+        ownerId: s.ownerId,
+        deliveredMaterials: [...s.deliveredMaterials],
+        needsDigging: s.needsDigging,
+        diggingProgress: s.diggingProgress,
+        phase: s.phase,
+        highPriority: Boolean(s.highPriority),
+      });
+    }
+    return out;
+  }
+
+  deserialize(data: SerializedConstructionSite[] | undefined, map: GameMap): void {
+    this.sites.clear();
+    if (!Array.isArray(data)) return;
+    for (const raw of data) {
+      if (!raw || typeof raw.buildingIndex !== 'number' || typeof raw.kind !== 'number') continue;
+      const site = this.registerSite(
+        raw.buildingIndex,
+        raw.kind as BuildingType,
+        Math.round(Number(raw.x) || 0),
+        Math.round(Number(raw.y) || 0),
+        Number(raw.ownerId) || 1,
+        map,
+      );
+      if (Array.isArray(raw.deliveredMaterials)) {
+        for (let i = 0; i < Math.min(site.deliveredMaterials.length, raw.deliveredMaterials.length); i++) {
+          site.deliveredMaterials[i] = Math.max(0, Math.round(Number(raw.deliveredMaterials[i]) || 0));
+        }
+      }
+      site.needsDigging = Boolean(raw.needsDigging);
+      site.diggingProgress = Math.max(0, Math.min(1, Number(raw.diggingProgress) || 0));
+      if (raw.phase === 'digging' || raw.phase === 'materials' || raw.phase === 'building') {
+        site.phase = raw.phase;
+      }
+      site.highPriority = Boolean(raw.highPriority);
+    }
+  }
+}
+
+export interface SerializedConstructionSite {
+  buildingIndex: number;
+  kind: BuildingType;
+  x: number;
+  y: number;
+  ownerId: number;
+  deliveredMaterials: number[];
+  needsDigging: boolean;
+  diggingProgress: number;
+  phase: ConstructionPhase;
+  highPriority?: boolean;
 }

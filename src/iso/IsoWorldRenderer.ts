@@ -31,6 +31,7 @@ import {
   type BuildingIdlePose,
   type BuildingIdleTrack,
   CARRIED_WARE_SCALE,
+  CARRY_HAND_OFFSETS_8,
   GROUND_WARE_SCALE,
   GROUND_WARE_VISUAL_CENTER_DY,
   UNIT_WORLD_SCALE,
@@ -51,6 +52,7 @@ import {
   stepUnitMotionTrack,
 } from './IsoAnimationMath';
 import { IsoCamera } from './IsoCamera';
+import { computeTileBorderStones } from './IsoBorderStones';
 import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
 import {
@@ -61,6 +63,7 @@ import {
 import {
   scanBuildSpotsInBounds,
   getBuildingInfluenceRadius,
+  hasOutdoorWorkArea,
   isMineBuilding,
   isBuildingCompatibleWithTile,
   hasDecorationBuildingClearance,
@@ -127,6 +130,7 @@ export interface RenderOverlayState {
   previewTile: { x: number; y: number } | null;
   selectedBuildingIndex: number | null;
   selectedUnitIds: ReadonlySet<number>;
+  selectedVein?: { x: number; y: number } | null;
   settingWorkArea: boolean;
   pings: ActiveMapPing[];
   groundMarkers: GroundMarkerFx[];
@@ -256,6 +260,9 @@ export class IsoWorldRenderer {
   private readonly idleSessionSalt = Math.floor(Math.random() * 0x7fffffff);
   private footDust: Array<{ x: number; y: number; age: number; maxAge: number; color: number }> = [];
   private initialized = false;
+  private appInitialized = false;
+  private disposed = false;
+  private boundCanvas: HTMLCanvasElement | null = null;
 
   constructor() {
     this.app = new Application();
@@ -272,16 +279,26 @@ export class IsoWorldRenderer {
   }
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
-    if (this.initialized) return;
-    await this.app.init({
+    if (this.initialized || this.disposed) return;
+    this.boundCanvas = canvas;
+    const baseOpts = {
       canvas,
       resizeTo: window,
       background: '#111e2a',
       antialias: true,
       autoDensity: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
-      preference: 'webgl',
-    });
+    };
+    try {
+      await this.app.init({ ...baseOpts, preference: 'webgl' });
+    } catch {
+      await this.app.init(baseOpts);
+    }
+    this.appInitialized = true;
+    if (this.disposed) {
+      this.destroyApp();
+      return;
+    }
 
     this.worldRoot.addChild(
       this.terrainLayer,
@@ -297,6 +314,7 @@ export class IsoWorldRenderer {
     this.app.stage.addChild(this.worldRoot);
 
     await this.sprites.load();
+    if (this.disposed) return;
     this.initialized = true;
   }
 
@@ -489,10 +507,9 @@ export class IsoWorldRenderer {
           }
         }
 
-        // Colored territory border edges
-        if (tile.territory > 0) {
-          const col = getPlayerColor(tile.territory).num;
-          this.drawTerritoryBorderEdges(map, tx, ty, tile.territory, pos.x, pos.y, col);
+        // Hand-painted Settlers IV territory border stones (Grenzsteine) on land perimeter
+        if (tile.territory > 0 && !curIsWater) {
+          this.renderTerritoryBorderStones(map, tx, ty, tile.territory, visible);
         }
 
         // Animated Nature & Ambient Biome Scatter
@@ -591,6 +608,13 @@ export class IsoWorldRenderer {
       sp.anchor.set(0.5, 0.84);
       sp.position.set(pos.x, pos.y);
       sp.zIndex = isoDepth(vein.x, vein.y, 12);
+      if (
+        overlay.selectedVein &&
+        overlay.selectedVein.x === vein.x &&
+        overlay.selectedVein.y === vein.y
+      ) {
+        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, 0xffe066, 0.28, 0xffe066, 2.5);
+      }
     }
     for (const tile of loop.geologist.getSurveyedTiles()) {
       if (veinTileKeys.has(`${tile.x},${tile.y}`)) continue;
@@ -641,15 +665,18 @@ export class IsoWorldRenderer {
         this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, selCol, 0.25, selCol, 2.5);
         const workR = getBuildingInfluenceRadius(b.kind);
         if (workR > 0) {
-          const wx = b.workCenterX ?? b.x;
-          const wy = b.workCenterY ?? b.y;
+          const isOutdoor = hasOutdoorWorkArea(b.kind);
+          const wx = isOutdoor ? (b.workCenterX ?? b.x) : b.x;
+          const wy = isOutdoor ? (b.workCenterY ?? b.y) : b.y;
           const wPos = tileToIso(wx, wy, map.get(wx, wy)?.elevation ?? 0);
           this.overlayGfx.ellipse(wPos.x, wPos.y, workR * ISO_HALF_W, workR * ISO_HALF_H);
-          this.overlayGfx.stroke({ color: 0xf4c44e, width: 2, alpha: 0.78 });
-          const fSp = this.helpPool.acquire(this.sprites.get('help_flag'));
-          fSp.anchor.set(0.5, 0.5);
-          fSp.position.set(wPos.x, wPos.y - 12);
-          fSp.scale.set(0.75);
+          this.overlayGfx.stroke({ color: 0xf4c44e, width: 2, alpha: isOutdoor ? 0.78 : 0.45 });
+          if (isOutdoor) {
+            const fSp = this.helpPool.acquire(this.sprites.get('help_flag'));
+            fSp.anchor.set(0.5, 0.5);
+            fSp.position.set(wPos.x, wPos.y - 12);
+            fSp.scale.set(0.75);
+          }
         }
       }
 
@@ -915,6 +942,21 @@ export class IsoWorldRenderer {
             : null);
       const unitRole = resolveSettlerRole(u.kind, Boolean(u.carrying), effectiveTool);
 
+      let terrainSlope = 0;
+      if (u.state === UnitState.Moving) {
+        const vdx = u.x - track.prevX;
+        const vdy = u.y - track.prevY;
+        const vLen = Math.hypot(vdx, vdy);
+        if (vLen > 0.01) {
+          const h0 = map.getHeightAt(track.renderX, track.renderY);
+          const h1 = map.getHeightAt(
+            track.renderX + (vdx / vLen) * 0.45,
+            track.renderY + (vdy / vLen) * 0.45,
+          );
+          terrainSlope = Math.max(-1, Math.min(1, (h1 - h0) * 1.4));
+        }
+      }
+
       const pose = stepUnitMotionTrack(
         track,
         u.x,
@@ -930,13 +972,14 @@ export class IsoWorldRenderer {
         effectiveTool,
         activeCue,
         cueProgress,
+        terrainSlope,
       );
 
       const elev = map.getHeightAt(pose.renderX, pose.renderY) / 0.6;
       const pos = tileToIso(pose.renderX, pose.renderY, elev);
       const pCol = getPlayerColor(u.ownerId || 1).num;
 
-      // Spawn subtle ground footstep dust motes on stride crossings or jump-rope landings over land
+      // Spawn subtle biome-tinted alternating ground footstep dust motes on stride crossings or jump-rope landings
       if (
         !paused &&
         !isDying &&
@@ -945,12 +988,27 @@ export class IsoWorldRenderer {
         this.footDust.length < 96 &&
         (pose.steppedNow || (pose.idleFx === 'dust' && Math.random() < 0.25))
       ) {
+        const dustOffsetX = pose.steppedNow
+          ? pose.stepSide === 'left'
+            ? -2.2
+            : 2.2
+          : pose.facingFlip
+            ? 2
+            : -2;
+        const dustColor =
+          ut.terrain === Terrain.Mountain || ut.terrain === Terrain.Snow
+            ? 0xd4dce4
+            : ut.terrain === Terrain.Desert
+              ? 0xe2cf9e
+              : ut.terrain === Terrain.Swamp
+                ? 0x8e8468
+                : 0xc6bd9c;
         this.footDust.push({
-          x: pos.x + (pose.facingFlip ? 2 : -2),
+          x: pos.x + dustOffsetX,
           y: pos.y + 1,
           age: 0,
           maxAge: 0.55,
-          color: ut.terrain === Terrain.Mountain || ut.terrain === Terrain.Desert ? 0xd9cbb8 : 0xc6bd9c,
+          color: dustColor,
         });
       }
 
@@ -969,9 +1027,16 @@ export class IsoWorldRenderer {
       const visualCarrying =
         activeCue !== 'none' ? pose.wareVisibleDuringAction : Boolean(u.carrying);
 
+      const visualWalkActive =
+        pose.isMoving &&
+        pose.crouchFrame === null &&
+        u.state !== UnitState.Fighting &&
+        u.state !== UnitState.Working;
+      const effectiveState = visualWalkActive ? UnitState.Moving : u.state;
+
       const uTex = this.sprites.unitTexture(
         u.kind,
-        u.state,
+        effectiveState,
         visualCarrying,
         effectiveTool,
         pose.backFacing,
@@ -979,16 +1044,18 @@ export class IsoWorldRenderer {
         pose.idleFrame,
         pose.workFrame,
         pose.crouchFrame,
+        visualWalkActive ? pose.walkDir : null,
       );
       const uSp = this.worldPool.acquire(uTex);
-      uSp.anchor.set(0.5, 0.88);
+      uSp.anchor.set(0.5, visualWalkActive ? 0.89 : 0.88);
       uSp.position.set(pos.x, pos.y + pose.bobY * UNIT_WORLD_SCALE);
-      uSp.scale.set((pose.facingFlip ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
+      const spriteMirrorX = visualWalkActive ? pose.walkMirrorX : pose.facingFlip;
+      uSp.scale.set((spriteMirrorX ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
       uSp.rotation = pose.rotationRad;
       if (isDying && u.dyingTimer !== null) {
         const dp = 1 - Math.max(0, Math.min(1, u.dyingTimer));
         uSp.alpha = Math.max(0, 1 - dp);
-        uSp.rotation = (pose.facingFlip ? -1 : 1) * dp * 1.15;
+        uSp.rotation = (spriteMirrorX ? -1 : 1) * dp * 1.15;
         uSp.position.y += dp * 3.5;
       }
       let unitZ = isoDepth(pose.renderX, pose.renderY, 19);
@@ -1010,7 +1077,7 @@ export class IsoWorldRenderer {
       // geologist & soldier clearly displays their owning player's color
       const tTex = this.sprites.unitTunicTexture(
         u.kind,
-        u.state,
+        effectiveState,
         visualCarrying,
         effectiveTool,
         pose.backFacing,
@@ -1018,10 +1085,11 @@ export class IsoWorldRenderer {
         pose.idleFrame,
         pose.workFrame,
         pose.crouchFrame,
+        visualWalkActive ? pose.walkDir : null,
       );
       if (tTex !== Texture.EMPTY) {
         const tSp = this.worldPool.acquire(tTex);
-        tSp.anchor.set(0.5, 0.88);
+        tSp.anchor.set(0.5, uSp.anchor.y);
         tSp.position.set(uSp.position.x, uSp.position.y);
         tSp.scale.set(uSp.scale.x, uSp.scale.y);
         tSp.rotation = uSp.rotation;
@@ -1091,8 +1159,15 @@ export class IsoWorldRenderer {
         const wareSp = this.worldPool.acquire(this.sprites.get(this.sprites.wareKey(visibleWareRes)));
         wareSp.anchor.set(0.5, 0.5);
         const roleSpec = getSettlerRoleSpec(pose.role);
-        const handX = pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x);
-        const handY = pos.y + roleSpec.handOffsetPx.y;
+        const useWalkCarryAnchor = u.state === UnitState.Moving && activeCue === 'none';
+        const carryAnchor = CARRY_HAND_OFFSETS_8[pose.walkDir];
+        const handX = useWalkCarryAnchor
+          ? pos.x + (pose.walkMirrorX ? -carryAnchor.x : carryAnchor.x)
+          : pos.x + (pose.facingFlip ? -roleSpec.handOffsetPx.x : roleSpec.handOffsetPx.x);
+        const handY = useWalkCarryAnchor
+          ? pos.y + carryAnchor.y
+          : pos.y + roleSpec.handOffsetPx.y;
+        const wareInFront = useWalkCarryAnchor ? carryAnchor.inFront : !pose.backFacing;
         let wareX = handX + pose.wareOffsetX * UNIT_WORLD_SCALE;
         let wareY = handY + pose.wareOffsetY * UNIT_WORLD_SCALE;
         let wareScale = CARRIED_WARE_SCALE;
@@ -1128,7 +1203,7 @@ export class IsoWorldRenderer {
 
         wareSp.scale.set(wareScale);
         wareSp.position.set(wareX, wareY);
-        wareSp.zIndex = unitZ + (pose.backFacing ? -1 : 1);
+        wareSp.zIndex = unitZ + (wareInFront ? 1 : -1);
       }
 
       // Player-colored HP bar above injured or selected fighting units
@@ -2411,42 +2486,58 @@ export class IsoWorldRenderer {
     }
   }
 
-  private drawTerritoryBorderEdges(
+  private renderTerritoryBorderStones(
     map: GameLoop['map'],
     tx: number,
     ty: number,
     ownerId: number,
-    cx: number,
-    cy: number,
-    color: number,
+    visible: boolean,
   ): void {
-    const n = map.get(tx, ty - 1)?.territory;
-    const e = map.get(tx + 1, ty)?.territory;
-    const s = map.get(tx, ty + 1)?.territory;
-    const w = map.get(tx - 1, ty)?.territory;
+    const hasN = map.get(tx, ty - 1)?.territory !== ownerId;
+    const hasE = map.get(tx + 1, ty)?.territory !== ownerId;
+    const hasS = map.get(tx, ty + 1)?.territory !== ownerId;
+    const hasW = map.get(tx - 1, ty)?.territory !== ownerId;
+    if (!hasN && !hasE && !hasS && !hasW) return;
 
-    const top = { x: cx, y: cy - ISO_HALF_H };
-    const right = { x: cx + ISO_HALF_W, y: cy };
-    const bot = { x: cx, y: cy + ISO_HALF_H };
-    const left = { x: cx - ISO_HALF_W, y: cy };
+    const placements = computeTileBorderStones(tx, ty, hasN, hasE, hasS, hasW);
+    for (const st of placements) {
+      const stoneElev = map.getHeightAt(st.wx, st.wy) / 0.6;
+      const spPos = tileToIso(st.wx, st.wy, stoneElev);
+      const sp = this.worldPool.acquire(this.sprites.borderStoneTexture(ownerId, st.variant));
+      sp.anchor.set(0.5, 0.85);
+      sp.position.set(spPos.x + st.jitterX, spPos.y + st.jitterY);
+      sp.scale.set((st.flipX ? -1 : 1) * st.scale, st.scale);
+      sp.zIndex = isoDepth(st.wx, st.wy, 4);
+      if (!visible) sp.tint = 0x8ea0b2;
+    }
+  }
 
-    if (n !== ownerId) {
-      this.overlayGfx.moveTo(top.x, top.y).lineTo(right.x, right.y).stroke({ color, width: 2.2, alpha: 0.78 });
+  private destroyApp(): void {
+    if (!this.appInitialized) return;
+    this.appInitialized = false;
+    const oldCanvas = this.boundCanvas;
+    this.boundCanvas = null;
+    try {
+      this.app.destroy(false, { children: true });
+    } catch {
+      // Ignore secondary destroy errors during rapid teardown
     }
-    if (e !== ownerId) {
-      this.overlayGfx.moveTo(right.x, right.y).lineTo(bot.x, bot.y).stroke({ color, width: 2.2, alpha: 0.78 });
-    }
-    if (s !== ownerId) {
-      this.overlayGfx.moveTo(bot.x, bot.y).lineTo(left.x, left.y).stroke({ color, width: 2.2, alpha: 0.78 });
-    }
-    if (w !== ownerId) {
-      this.overlayGfx.moveTo(left.x, left.y).lineTo(top.x, top.y).stroke({ color, width: 2.2, alpha: 0.78 });
+    if (oldCanvas) {
+      try {
+        const gl =
+          (oldCanvas.getContext('webgl2') as WebGL2RenderingContext | null) ??
+          (oldCanvas.getContext('webgl') as WebGLRenderingContext | null);
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch {
+        // Ignore if context was already released
+      }
     }
   }
 
   dispose(): void {
-    if (!this.initialized) return;
+    this.disposed = true;
     this.initialized = false;
-    this.app.destroy(false, { children: true });
+    this.sprites.disposeSlices();
+    this.destroyApp();
   }
 }

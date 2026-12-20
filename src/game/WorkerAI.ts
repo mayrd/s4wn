@@ -141,7 +141,11 @@ export class WorkerAI {
         if (dist <= arrivalDist) {
           // Deliver resource and play bend-down put-down animation before heading off
           const res = unit.carrying.resource;
-          building.inputBuffer[res as number] += unit.carrying.amount;
+          const amount = unit.carrying.amount;
+          building.inputBuffer[res as number] += amount;
+          if (building.constructionProgress < 1.0 && building.constructionDeferredPayment) {
+            this.economy.removeResource(res, amount, building.ownerId);
+          }
           unit.carrying = null;
           unit.logisticsTargetBuildingIndex = null;
           unit.state = UnitState.Idle;
@@ -351,6 +355,9 @@ export class WorkerAI {
       const res = unit.carrying.resource;
       const amount = unit.carrying.amount;
       building.inputBuffer[res as number] += amount;
+      if (building.constructionProgress < 1.0 && building.constructionDeferredPayment) {
+        this.economy.removeResource(res, amount, building.ownerId);
+      }
       unit.carrying = null;
       unit.state = UnitState.Idle;
     } else {

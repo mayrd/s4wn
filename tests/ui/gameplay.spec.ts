@@ -279,9 +279,145 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('prod-eta')).toContainText(/Next:\s*\d+s/);
     await expect(page.getByTestId('prod-inputs')).toContainText(/\d+\/2/);
     await expect(page.getByTestId('prod-outputs')).toContainText(/\d+\/8/);
+    await expect(page.getByTestId('btn-work-area')).toBeHidden();
+
+    // Castle must NOT show Work Area; completed outdoor Woodcutter MUST show "Work Area"
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          syncStore: () => void;
+          loop: {
+            economy: {
+              buildings: Array<{ index: number; kind: number; ownerId: number; hp: number }>;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const castle = s.loop.economy.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+      if (castle) {
+        s.selectedBuildingIndex = castle.index;
+        s.syncStore();
+      }
+    });
+    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('btn-work-area')).toBeHidden();
+
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          syncStore: () => void;
+          loop: {
+            map: { get: (x: number, y: number) => { territory: number } | undefined };
+            economy: {
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+              }>;
+              addResource: (res: number, amt: number, ownerId?: number) => void;
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => {
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isComplete?: boolean;
+              } | null;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const econ = s.loop.economy;
+      let wc = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 12 && b.hp > 0) ?? null;
+      if (!wc) {
+        econ.addResource(11, 20, 1);
+        econ.addResource(4, 20, 1);
+        const castle = econ.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0);
+        const cx = castle ? castle.x : 18;
+        const cy = castle ? castle.y : 18;
+        outer: for (let r = 3; r <= 14; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const tx = Math.round(cx + dx);
+              const ty = Math.round(cy + dy);
+              if (s.loop.map.get(tx, ty)?.territory !== 1) continue;
+              const placed = econ.tryPlaceBuilding(12, tx, ty, s.loop.map, 1);
+              if (placed) {
+                wc = placed;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+      if (!wc) throw new Error('Missing or unplaceable Woodcutter for Work Area E2E check');
+      wc.constructionProgress = 1.0;
+      wc.isComplete = true;
+      s.selectedBuildingIndex = wc.index;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('btn-work-area')).toBeVisible();
+    await expect(page.getByTestId('btn-work-area')).toContainText('Work Area');
+
     await page.evaluate(() => {
       (window as unknown as { s4wnSession?: { clearSelection: () => void } }).s4wnSession?.clearSelection();
     });
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
+
+    // 5e. Tapping a discovered mountain mineral vein opens the ore deposit menu with resource & amount
+    const veinCheck = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          handleTapTile: (tx: number, ty: number) => void;
+          loop: {
+            refreshVisibility: () => void;
+            map: {
+              get: (x: number, y: number) => { visibility: number; territory: number } | undefined;
+            };
+            geologist: {
+              getAllVeins: () => Array<{
+                x: number;
+                y: number;
+                resource: number;
+                richness: number;
+                remaining: number;
+                maxAmount: number;
+                discovered: boolean;
+              }>;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const v = s.loop.geologist.getAllVeins()[0];
+      if (!v) throw new Error('No mineral veins seeded on map');
+      v.discovered = true;
+      const t = s.loop.map.get(v.x, v.y);
+      if (t) {
+        t.territory = 1;
+      }
+      s.loop.refreshVisibility();
+      s.handleTapTile(v.x, v.y);
+      return { remaining: v.remaining, maxAmount: v.maxAmount };
+    });
+    await expect(page.getByTestId('vein-info')).toBeVisible();
+    await expect(page.getByTestId('vein-title')).toContainText(/Ore Vein/);
+    await expect(page.getByTestId('vein-amount')).toContainText(
+      `${veinCheck.remaining}/${veinCheck.maxAmount}`,
+    );
+    await expect(page.getByTestId('btn-build-vein-mine')).toBeVisible();
+    await page.getByTestId('btn-close-selection').click();
     await expect(page.getByTestId('selection-sheet')).toBeHidden();
 
     // 6. Exercise Settlers, Goods, Army, and Map drawers
@@ -440,9 +576,40 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('dock-map').click();
     await expect(page.getByTestId('map-drawer')).toBeVisible();
 
-    // 7. Open Pause Menu & Save Settlement
+    // 7. Open Pause Menu, Save Settlement, Return to Menu & Continue Saved Game
     await page.getByTestId('btn-menu').click();
     await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await page.getByTestId('pause-modal').getByRole('button', { name: /Save/i }).click();
+    await expect(page.getByTestId('pause-modal')).toBeHidden();
+
+    await page.getByTestId('btn-menu').click();
+    await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await page.getByTestId('pause-modal').getByRole('button', { name: /Menu|Quit/i }).click();
+    await expect(page.getByTestId('main-menu')).toBeVisible();
+    await expect(page.getByTestId('btn-continue-save')).toBeVisible();
+
+    await page.getByTestId('btn-continue-save').click();
+    await expect(page.getByTestId('topbar-resources')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#renderCanvas')).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const s = (window as unknown as {
+              s4wnSession?: {
+                renderer?: { initialized?: boolean; terrainLayer?: { children?: unknown[] } };
+                loop?: { seatNations?: Record<number, string> };
+              };
+            }).s4wnSession;
+            return Boolean(
+              s?.renderer?.initialized &&
+                (s.renderer.terrainLayer?.children?.length ?? 0) > 0 &&
+                s.loop?.seatNations?.[1] === 'vikings',
+            );
+          }),
+        { timeout: 15000 },
+      )
+      .toBe(true);
 
     // 8. Verify zero HTTP 4xx/5xx, page errors, or console errors
     expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);

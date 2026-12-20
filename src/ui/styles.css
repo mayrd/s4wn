@@ -665,6 +665,11 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.m-cost-chip.missing,
+.m-prod-chip.missing {
+  color: #f5b963;
+}
+
 .m-sheet-header,
 .m-drawer-row {
   display: flex;
@@ -763,6 +768,23 @@ button:disabled {
 .m-prod-eta {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.m-vein-header-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.m-status-pill.is-depleted {
+  background: rgba(160, 168, 178, 0.2);
+  color: var(--text-muted);
+}
+
+.m-vein-hint {
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .m-prod-track {
