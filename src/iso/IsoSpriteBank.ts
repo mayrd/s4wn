@@ -10,7 +10,7 @@ import { SPRITE_ATLASES, versionedAssetUrl } from '../app/AssetManifest';
 import { BuildingType, ResourceType } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { computeConstructionVisuals, getBuildingSilhouette } from './BuildingSilhouettes';
-import { resolveUnitSpriteKey } from './IsoAnimationMath';
+import { resolveUnitSpriteKey, type CanonicalWalkDir } from './IsoAnimationMath';
 
 export class IsoSpriteBank {
   private textures = new Map<string, Texture>();
@@ -24,6 +24,7 @@ export class IsoSpriteBank {
       versionedAssetUrl(SPRITE_ATLASES.natureJson),
       versionedAssetUrl(SPRITE_ATLASES.buildingsJson),
       versionedAssetUrl(SPRITE_ATLASES.unitsJson),
+      versionedAssetUrl(SPRITE_ATLASES.unitsWalkJson),
     ];
 
     const sheets = await Promise.all(
@@ -225,7 +226,7 @@ export class IsoSpriteBank {
     }
   }
 
-  /** Choose 4-direction animated settler/soldier texture based on role, state, facing & frame phases. */
+  /** Choose 8-direction animated settler/soldier walk or idle/crouch/work texture. */
   unitTexture(
     kind: UnitKind,
     state: UnitState,
@@ -236,19 +237,42 @@ export class IsoSpriteBank {
     idleFrame = 0,
     workFrame = 0,
     crouchFrame: number | null = null,
+    walkDir?: CanonicalWalkDir | null,
   ): Texture {
-    return this.get(
-      resolveUnitSpriteKey(
-        kind,
-        state,
-        carrying,
-        workTool,
-        isBackFacing,
-        walkFrame,
-        idleFrame,
-        workFrame,
-        crouchFrame,
-      ),
+    const key = resolveUnitSpriteKey(
+      kind,
+      state,
+      carrying,
+      workTool,
+      isBackFacing,
+      walkFrame,
+      idleFrame,
+      workFrame,
+      crouchFrame,
+      walkDir,
     );
+    if (this.has(key)) return this.get(key);
+    const fallbackWalk = resolveUnitSpriteKey(
+      kind,
+      state,
+      carrying,
+      workTool,
+      isBackFacing,
+      walkFrame,
+      idleFrame,
+      workFrame,
+      crouchFrame,
+    );
+    if (this.has(fallbackWalk)) return this.get(fallbackWalk);
+    const idleFallback = resolveUnitSpriteKey(
+      kind,
+      UnitState.Idle,
+      carrying,
+      workTool,
+      isBackFacing,
+      0,
+      idleFrame,
+    );
+    return this.get(idleFallback);
   }
 }
