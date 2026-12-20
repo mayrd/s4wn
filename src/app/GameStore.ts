@@ -12,6 +12,11 @@ import { DecorationTier } from '../game/Decorations';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { Terrain } from '../game/types';
 import { CouchNation, CouchSeatConfig, SeatPlayerId } from '../game/CouchMatchSetup';
+import {
+  CampaignHudSnapshot,
+  CampaignMissionId,
+  loadCompletedCampaignIds,
+} from '../game/CampaignMissions';
 import { MatchStatsData } from '../game/MatchStats';
 import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
 import type { BuildSubTab } from '../economy/buildCategories';
@@ -110,10 +115,15 @@ export interface GameStoreState {
   mpRoom: RoomStatePayload | null;
   mpChatLog: Array<{ from: PlayerSlotId; text: string }>;
   matchStats: MatchStatsData | null;
+
+  // Campaign state (Settlers II-inspired chapters)
+  campaign: CampaignHudSnapshot | null;
+  completedCampaigns: CampaignMissionId[];
 }
 
 export interface GameCommands {
   startSoloMatch: (nation: CouchNation, mapSize: MapSizeOption, aiCount: number, difficulty: DifficultyLevel) => void;
+  startCampaignMission: (missionId: CampaignMissionId) => void;
   startCouchMatch: (seats: CouchSeatConfig[], mapSize: MapSizeOption, localPlayerId: SeatPlayerId, seed?: number) => void;
   continueSavedGame: () => void;
   returnToMenu: () => void;
@@ -172,6 +182,7 @@ export interface GameCommands {
     tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean }>;
     buildings: Array<{ x: number; y: number; ownerId: number; isCastle: boolean }>;
     units: Array<{ x: number; y: number; ownerId: number }>;
+    portalGate?: { x: number; y: number; ownerId: number; captured: boolean } | null;
     cameraTile: { x: number; y: number };
   } | null;
 }
@@ -230,6 +241,8 @@ export class GameStore {
       mpRoom: null,
       mpChatLog: [],
       matchStats: null,
+      campaign: null,
+      completedCampaigns: loadCompletedCampaignIds(),
     };
   }
 

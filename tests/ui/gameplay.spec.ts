@@ -541,6 +541,143 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
   });
 
+  test('portrait phone (390x844): Settlers II campaign Chapters 1 & 2 flow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    await page.goto('/');
+    await expect(page.getByTestId('main-menu')).toBeVisible();
+    await page.getByTestId('tab-campaign').click();
+    await expect(page.getByTestId('campaign-card-c1_beginning')).toBeVisible();
+    await expect(page.getByTestId('campaign-card-c2_neighbor_gate')).toBeVisible();
+
+    // Launch Chapter I (peaceful learning mission with progressive unlocks)
+    await page.getByTestId('btn-start-campaign-c1_beginning').click();
+    await expect(page.getByTestId('campaign-hud')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('btn-focus-gate')).toBeVisible();
+
+    // Woodcutter is unlocked at Stage 1, GuardTower is locked until Stage 3
+    await page.getByTestId('dock-build').click();
+    await expect(page.getByTestId('build-btn-12')).toHaveAttribute('data-locked', 'false');
+    await page.getByTestId('build-subtab-military').click();
+    await expect(page.getByTestId('build-btn-18')).toHaveAttribute('data-locked', 'true');
+    await page.getByTestId('build-btn-18').click();
+    await expect(page.getByTestId('placement-bar')).not.toBeVisible();
+
+    // Claim Ancient Portal Gate inside Chapter I to trigger victory & Continue CTA
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            portalGate: { x: number; y: number; ownerId: number; captured: boolean } | null;
+            economy: {
+              nextBuildingIndex: number;
+              buildings: Array<Record<string, unknown>>;
+              garrisonUnit: (bIdx: number, uId: number) => boolean;
+            };
+            unitManager: {
+              spawnUnit: (kind: number, x: number, y: number) => {
+                id: number;
+                ownerId: number;
+                garrison: (bIdx: number) => void;
+              };
+            };
+            territoryManager: { updateTerritory: () => void };
+            update: (dt: number) => void;
+          };
+          syncStore: () => void;
+        };
+      }).s4wnSession;
+      if (!s || !s.loop.portalGate) throw new Error('Missing campaign session or portalGate');
+      const g = s.loop.portalGate;
+      const bIdx = s.loop.economy.nextBuildingIndex++;
+      const tx = g.x - 4;
+      const ty = g.y;
+      s.loop.economy.buildings.push({
+        index: bIdx,
+        kind: 18, // GuardTower
+        x: tx,
+        y: ty,
+        hp: 400,
+        maxHp: 400,
+        constructionProgress: 1.0,
+        isActive: true,
+        productionProgress: 0,
+        productionCounter: 0,
+        inputBuffer: new Array(29).fill(0),
+        outputBuffer: new Array(29).fill(0),
+        assignedSettlers: [],
+        maxSettlers: 0,
+        destructionTimer: null,
+        destructionProgress: null,
+        ownerId: 1,
+        garrisonUnitIds: [],
+      });
+      const guard = s.loop.unitManager.spawnUnit(1, tx, ty); // Swordsman
+      guard.ownerId = 1;
+      s.loop.economy.garrisonUnit(bIdx, guard.id);
+      guard.garrison(bIdx);
+      s.loop.territoryManager.updateTerritory();
+      s.loop.update(0.41);
+      s.syncStore();
+    });
+
+    await expect(page.getByTestId('outcome-modal')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('btn-next-campaign')).toBeVisible();
+
+    // Advance directly to Chapter II — all buildings unlocked, gate starts in Viking territory
+    await page.getByTestId('btn-next-campaign').click();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const s = (window as unknown as {
+              s4wnSession?: {
+                loop: {
+                  campaignState?: { missionId: string } | null;
+                  portalGate?: { ownerId: number; captured: boolean } | null;
+                };
+              };
+            }).s4wnSession;
+            return s?.loop.campaignState?.missionId ?? null;
+          }),
+        { timeout: 15000 },
+      )
+      .toBe('c2_neighbor_gate');
+
+    const ch2Gate = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: { portalGate?: { ownerId: number; captured: boolean } | null };
+        };
+      }).s4wnSession;
+      return s?.loop.portalGate ?? null;
+    });
+    expect(ch2Gate?.ownerId).toBe(2);
+    expect(ch2Gate?.captured).toBe(false);
+
+    await expect(page.getByTestId('campaign-hud')).toBeVisible();
+    await page.getByTestId('dock-build').click();
+    await page.getByTestId('build-subtab-military').click();
+    await expect(page.getByTestId('build-btn-18')).toHaveAttribute('data-locked', 'false');
+    await expect(page.getByTestId('build-btn-16')).toHaveAttribute('data-locked', 'false');
+
+    expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+    expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+  });
+
   test('URL deep-link ?room=K7MP pre-fills the Couch Join input automatically', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?room=K7MP');

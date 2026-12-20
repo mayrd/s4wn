@@ -16,6 +16,7 @@ import { SerializedRoadState } from '../game/RoadNetwork';
 import { MatchStatsData } from '../game/MatchStats';
 import { SerializedDecorationsState } from '../game/Decorations';
 import { SerializedDiplomacyState } from '../game/Diplomacy';
+import type { SerializedCampaignState } from '../game/CampaignMissions';
 
 const STORAGE_KEY = 's4wn_save';
 export const SAVE_VERSION = 3;
@@ -42,6 +43,7 @@ export interface SaveExtras {
   victoryMode?: string;
   mapSeed?: number | null;
   trainingQueue?: number[];
+  campaign?: SerializedCampaignState;
 }
 
 export interface SaveData extends SaveExtras {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { GameStore, GameStoreState, MapSizeOption } from '../app/GameStore';
 import { CouchNation } from '../game/CouchMatchSetup';
+import { CAMPAIGN_MISSION_LIST } from '../game/CampaignMissions';
 import { DifficultyLevel } from '../game/EnemyAI';
 import { getPlayerColor, NATION_META } from '../app/AssetManifest';
 import { RoomSeatInfo } from '../core/MultiplayerNetcode';
@@ -39,7 +40,7 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
       ? (new URLSearchParams(window.location.search).get('room') ?? '').toUpperCase()
       : '';
 
-  const [modeTab, setModeTab] = useState<'solo' | 'couch'>(urlRoom ? 'couch' : 'solo');
+  const [modeTab, setModeTab] = useState<'solo' | 'campaign' | 'couch'>(urlRoom ? 'couch' : 'solo');
   const [nation, setNation] = useState<CouchNation>('romans');
   const [mapSize, setMapSize] = useState<MapSizeOption>(72);
   const [aiCount, setAiCount] = useState<number>(1);
@@ -133,6 +134,14 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
           </button>
           <button
             type="button"
+            class={`m-mode-tab ${modeTab === 'campaign' ? 'active' : ''}`}
+            data-testid="tab-campaign"
+            onClick={() => setModeTab('campaign')}
+          >
+            🗺️ {t('m.menu.campaignTab')}
+          </button>
+          <button
+            type="button"
             class={`m-mode-tab ${modeTab === 'couch' ? 'active' : ''}`}
             data-testid="tab-couch"
             onClick={() => setModeTab('couch')}
@@ -140,6 +149,64 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
             🛋️ {t('m.menu.couchTab')}
           </button>
         </div>
+
+        {modeTab === 'campaign' && (
+          <div class="m-menu-body">
+            <div class="m-campaign-intro">
+              <b>{t('m.campaign.header')}</b>
+              <small>{t('m.campaign.subtitle')}</small>
+            </div>
+            <div class="m-campaign-list">
+              {CAMPAIGN_MISSION_LIST.map((m) => {
+                const done = state.completedCampaigns.includes(m.id);
+                const c1Done = state.completedCampaigns.includes('c1_beginning');
+                return (
+                  <div
+                    class={`m-campaign-card ${done ? 'completed' : ''}`}
+                    key={m.id}
+                    data-testid={`campaign-card-${m.id}`}
+                  >
+                    <div class="m-campaign-card-head">
+                      <div>
+                        <div class="m-campaign-title-row">
+                          <b>{t(m.titleKey as TranslationKey)}</b>
+                          {done && <span class="m-done-pill">✅ {t('m.campaign.completed')}</span>}
+                          {!done && !m.hasEnemy && (
+                            <span class="m-tut-pill">{t('m.campaign.tutorialBadge')}</span>
+                          )}
+                        </div>
+                        <small class="m-campaign-sub">{t(m.subtitleKey as TranslationKey)}</small>
+                      </div>
+                      <span class="m-size-chip">{m.mapSize}×{m.mapSize}</span>
+                    </div>
+                    <p class="m-campaign-desc">{t(m.descKey as TranslationKey)}</p>
+                    {m.order === 2 && !c1Done && (
+                      <div class="m-campaign-note">💡 {t('m.campaign.recommendedOrder')}</div>
+                    )}
+                    <button
+                      type="button"
+                      class="m-cta-btn"
+                      data-testid={`btn-start-campaign-${m.id}`}
+                      onClick={() => store.commands.startCampaignMission(m.id)}
+                    >
+                      ▶ {t('m.campaign.startMission')}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {state.hasSave && (
+              <button
+                type="button"
+                class="m-secondary-btn"
+                data-testid="btn-continue-save"
+                onClick={() => store.commands.continueSavedGame()}
+              >
+                💾 {t('m.menu.continue')}
+              </button>
+            )}
+          </div>
+        )}
 
         {modeTab === 'solo' && (
           <div class="m-menu-body">

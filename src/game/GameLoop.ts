@@ -27,6 +27,12 @@ import { DiplomacyManager } from './Diplomacy';
 import { Terrain, UnitKind, UnitStance, UnitState } from './types';
 import { getBuildingFootprintRadius } from './BuildCapabilities';
 import { findBuildingPerimeterTiles, getBuildingSiegeRange, SiegeHitEvent, tickBuildingSiege } from './BuildingSiege';
+import {
+  type CampaignRuntimeState,
+  type PortalGate,
+  restoreCampaignState,
+  serializeCampaignState,
+} from './CampaignMissions';
 
 export interface GameState {
   gameTime: number;
@@ -55,6 +61,12 @@ export class GameLoop {
   enemyAI: EnemyAI;
   /** All active AI controllers (supports 1..3 AI opponents alongside 1..4 human couch players). */
   aiControllers: EnemyAI[] = [];
+  /** When true (e.g. peaceful Campaign Chapter I), no EnemyAI controllers tick. */
+  disableEnemyAI = false;
+  /** Optional Settlers II-style Ancient Portal Gate objective landmark. */
+  portalGate: PortalGate | null = null;
+  /** Optional active campaign mission state (progressive building unlocks & passive AI flag). */
+  campaignState: CampaignRuntimeState | null = null;
   /** Local human player's seat ID (1..4). Defaults to 1 for solo play. */
   localPlayerId: number = 1;
   /** Faction architecture per seat ID (1..4). */
@@ -196,16 +208,18 @@ export class GameLoop {
       (r) => this.distribution.isTargetMet(r, this.economy.getResource(r)),
     );
 
-    // Keep building footprints blocked so settlers walk around buildings, never through them
+    // Keep building footprints (and optional Ancient Portal Gate) blocked so settlers walk around them
     if (typeof this.map.syncBuildingBlockers === 'function' && Array.isArray(this.economy.buildings)) {
-      this.map.syncBuildingBlockers(
-        this.economy.buildings.map(b => ({
-          x: b.x,
-          y: b.y,
-          hp: b.hp,
-          radius: getBuildingFootprintRadius(b.kind),
-        })),
-      );
+      const blockers = this.economy.buildings.map(b => ({
+        x: b.x,
+        y: b.y,
+        hp: b.hp,
+        radius: getBuildingFootprintRadius(b.kind),
+      }));
+      if (this.portalGate) {
+        blockers.push({ x: this.portalGate.x, y: this.portalGate.y, hp: 1, radius: 0 });
+      }
+      this.map.syncBuildingBlockers(blockers);
     }
 
     // Construction manager — handles digger, materials, builder phases
@@ -288,7 +302,11 @@ export class GameLoop {
     // Combat AI & Live Building Siege
     this.combatAI.tick();
     this.tickBuildingCombat();
-    const ais = this.aiControllers.length > 0 ? this.aiControllers : [this.enemyAI];
+    const ais = this.disableEnemyAI
+      ? []
+      : this.aiControllers.length > 0
+        ? this.aiControllers
+        : [this.enemyAI];
     for (const ai of ais) {
       ai.tick();
       if (typeof ai.consumeRaidEvents === 'function') {
@@ -347,6 +365,12 @@ export class GameLoop {
     // Update territory (only on full ticks for performance)
     if (isFullTick || this.state.showFullMap) {
       this.territoryManager.updateTerritory();
+    }
+    if (this.portalGate) {
+      this.portalGate.ownerId = this.map.get(this.portalGate.x, this.portalGate.y)?.territory ?? 0;
+      if (this.portalGate.ownerId === this.localPlayerId) {
+        this.portalGate.captured = true;
+      }
     }
 
     // Update visibility (always run full unculled pass on tick 1 so all allied bases start revealed)
@@ -1175,6 +1199,7 @@ export class GameLoop {
       matchStats: this.matchStats.serialize(),
       decorations: this.decorations.serialize(),
       diplomacy: this.diplomacy.serialize(),
+      campaign: serializeCampaignState(this),
       ...(extras ?? {}),
     };
     return SaveManager.save(
@@ -1213,6 +1238,14 @@ export class GameLoop {
       ? data.difficulty
       : 'normal') as DifficultyLevel;
     this.enemyAI = new EnemyAI(this.map, this.economy, this.unitManager, diff, isHostile);
+    this.aiControllers = [this.enemyAI];
+    this.portalGate = null;
+    this.campaignState = null;
+    this.disableEnemyAI = false;
+    this.economy.blockedLandmark = null;
+    if (data.campaign) {
+      restoreCampaignState(this, data.campaign);
+    }
 
     this.geologist = new GeologistSystem(this.map);
     if (data.geologist) {

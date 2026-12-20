@@ -61,6 +61,31 @@ export function Minimap({ store }: { store: GameStore }) {
         ctx.fillRect(u.x * sx - 1, u.y * sy - 1, 2, 2);
       }
 
+      if (data.portalGate) {
+        const gx = data.portalGate.x * sx;
+        const gy = data.portalGate.y * sy;
+        const pulse = 5.5 + Math.sin(Date.now() * 0.006) * 1.6;
+        const isEnemy = data.portalGate.ownerId !== 0 && !data.portalGate.captured;
+        if (isEnemy) {
+          ctx.strokeStyle = '#ff5a4a';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(gx, gy, pulse + 2, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#ffd859';
+        ctx.strokeStyle = '#1c1810';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - pulse);
+        ctx.lineTo(gx + pulse, gy);
+        ctx.lineTo(gx, gy + pulse);
+        ctx.lineTo(gx - pulse, gy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
       // Camera crosshair
       ctx.strokeStyle = '#ffe066';
       ctx.lineWidth = 1.5;

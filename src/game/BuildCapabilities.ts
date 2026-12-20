@@ -100,12 +100,22 @@ export function getMinBuildingCenterSpacing(kindA?: BuildingType, kindB?: Buildi
   return getBuildingClearance(kindA).tileRadius + getBuildingClearance(kindB).tileRadius;
 }
 
+export interface BlockedLandmark {
+  x: number;
+  y: number;
+  radius: number;
+}
+
 export function hasBuildingCorridorClearance(
   x: number,
   y: number,
   buildings: ReadonlyArray<SimpleBuildingRef>,
   candidateKind?: BuildingType,
+  blockedLandmark?: BlockedLandmark | null,
 ): boolean {
+  if (blockedLandmark && Math.hypot(x - blockedLandmark.x, y - blockedLandmark.y) < blockedLandmark.radius) {
+    return false;
+  }
   const cA = getBuildingClearance(candidateKind);
   for (const b of buildings) {
     if (b.hp <= 0) continue;
@@ -127,7 +137,11 @@ export function hasDecorationBuildingClearance(
   x: number,
   y: number,
   buildings: ReadonlyArray<SimpleBuildingRef>,
+  blockedLandmark?: BlockedLandmark | null,
 ): boolean {
+  if (blockedLandmark && Math.hypot(x - blockedLandmark.x, y - blockedLandmark.y) < blockedLandmark.radius) {
+    return false;
+  }
   for (const b of buildings) {
     if (b.hp <= 0) continue;
     if (Math.hypot(x - b.x, y - b.y) < getBuildingClearance(b.kind).tileRadius + DECORATION_CLEARANCE_RADIUS) {
@@ -196,6 +210,7 @@ export function evaluateTileCapability(
   y: number,
   ownerId: number,
   candidateKind?: BuildingType,
+  blockedLandmark?: BlockedLandmark | null,
 ): TileBuildCapability {
   const tile = map.get(x, y);
   if (!tile || tile.territory !== ownerId) return 'none';
@@ -207,7 +222,7 @@ export function evaluateTileCapability(
     return 'none';
   }
   if (map.isBlockedByBuilding(x, y)) return 'none';
-  if (!hasBuildingCorridorClearance(x, y, buildings, candidateKind)) return 'none';
+  if (!hasBuildingCorridorClearance(x, y, buildings, candidateKind, blockedLandmark)) return 'none';
 
   if (tile.terrain === Terrain.Mountain) return 'mine';
   if (!map.isBuildable(x, y)) return 'none';
@@ -223,8 +238,9 @@ export function isBuildingCompatibleWithTile(
   x: number,
   y: number,
   ownerId: number,
+  blockedLandmark?: BlockedLandmark | null,
 ): boolean {
-  const cap = evaluateTileCapability(map, buildings, x, y, ownerId, kind);
+  const cap = evaluateTileCapability(map, buildings, x, y, ownerId, kind, blockedLandmark);
   if (cap === 'none') return false;
   if (isMineBuilding(kind)) {
     return cap === 'mine' || isTileMountainous(map, x, y);
@@ -257,6 +273,7 @@ export function scanBuildSpotsInBounds(
   maxY: number,
   ownerId = 1,
   cellStep = 2,
+  blockedLandmark?: BlockedLandmark | null,
 ): Array<{ x: number; y: number; cap: TileBuildCapability }> {
   const step = Math.max(1, Math.floor(cellStep));
   const clampedMinX = Math.max(0, Math.floor(minX));
@@ -272,8 +289,8 @@ export function scanBuildSpotsInBounds(
     for (let gx = startX; gx <= clampedMaxX; gx += step) {
       if (step === 1) {
         if (gx < clampedMinX || gy < clampedMinY) continue;
-        if (!isBuildingCompatibleWithTile(kind, map, buildings, gx, gy, ownerId)) continue;
-        const cap = evaluateTileCapability(map, buildings, gx, gy, ownerId, kind);
+        if (!isBuildingCompatibleWithTile(kind, map, buildings, gx, gy, ownerId, blockedLandmark)) continue;
+        const cap = evaluateTileCapability(map, buildings, gx, gy, ownerId, kind, blockedLandmark);
         spots.push({ x: gx, y: gy, cap });
         continue;
       }
@@ -285,8 +302,8 @@ export function scanBuildSpotsInBounds(
         const tx = gx + ox;
         const ty = gy + oy;
         if (tx < clampedMinX || tx > clampedMaxX || ty < clampedMinY || ty > clampedMaxY) continue;
-        if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId)) continue;
-        const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId, kind);
+        if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId, blockedLandmark)) continue;
+        const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId, kind, blockedLandmark);
         spots.push({ x: tx, y: ty, cap });
         break;
       }

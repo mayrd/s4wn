@@ -142,8 +142,8 @@ button:disabled {
 
 .m-mode-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
   margin-bottom: 14px;
 }
 
@@ -1074,3 +1074,260 @@ button:disabled {
   font-size: 18px;
   color: var(--gold-strong);
 }
+
+/* ── Settlers II Campaign Menu, HUD & Locked Cards ────────────────── */
+
+.m-campaign-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+
+.m-campaign-intro b {
+  font-size: 14px;
+  color: var(--gold-strong);
+}
+
+.m-campaign-intro small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.m-campaign-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.m-campaign-card {
+  background: var(--card-bg);
+  border: 1.5px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.m-campaign-card.completed {
+  border-color: rgba(70, 207, 122, 0.55);
+}
+
+.m-campaign-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.m-campaign-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.m-campaign-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--gold);
+  margin-top: 2px;
+}
+
+.m-campaign-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.m-campaign-note {
+  font-size: 11px;
+  color: var(--gold-strong);
+  background: rgba(240, 194, 89, 0.12);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.m-done-pill,
+.m-tut-pill,
+.m-size-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.m-done-pill {
+  background: rgba(70, 207, 122, 0.2);
+  color: #7effb0;
+}
+
+.m-tut-pill {
+  background: rgba(56, 217, 245, 0.18);
+  color: #8eeeff;
+}
+
+.m-size-chip {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+}
+
+.m-campaign-hud {
+  position: fixed;
+  top: calc(56px + var(--safe-top));
+  left: 8px;
+  right: 62px;
+  max-width: 390px;
+  pointer-events: auto;
+  background: rgba(20, 29, 40, 0.92);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 7px 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  z-index: 17;
+}
+
+.m-campaign-hud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m-campaign-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  padding: 2px 0;
+}
+
+.m-campaign-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(240, 194, 89, 0.2);
+  color: var(--gold-strong);
+  white-space: nowrap;
+}
+
+.m-campaign-stage-title {
+  flex: 1;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-campaign-caret {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.m-gate-btn {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(56, 217, 245, 0.2);
+  border: 1px solid rgba(56, 217, 245, 0.65);
+  color: #b8f6ff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.m-gate-btn.enemy {
+  background: rgba(229, 83, 75, 0.25);
+  border-color: rgba(255, 110, 96, 0.78);
+  color: #ffd0ca;
+}
+
+.m-gate-btn.gold {
+  background: rgba(255, 216, 89, 0.25);
+  border-color: var(--gold);
+  color: var(--gold-strong);
+}
+
+.m-campaign-hud-body {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.m-campaign-hint {
+  font-size: 11px;
+  line-height: 1.32;
+  color: var(--text-muted);
+}
+
+.m-campaign-objs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.m-obj-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+}
+
+.m-obj-pill.done {
+  background: rgba(70, 207, 122, 0.2);
+  color: #82ffb3;
+}
+
+.m-alert-pill.below-campaign {
+  top: calc(158px + var(--safe-top));
+}
+
+.m-pill-tab.locked {
+  opacity: 0.58;
+}
+
+.m-build-card.locked {
+  opacity: 0.55;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.m-lock-chip {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gold);
+  background: rgba(240, 194, 89, 0.14);
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.m-campaign-victory-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-main);
+}
+
+.m-campaign-all-done {
+  text-align: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(70, 207, 122, 0.18);
+  border: 1px solid rgba(70, 207, 122, 0.5);
+  color: #8affba;
+  font-weight: 700;
+  font-size: 13px;
+}
+

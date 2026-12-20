@@ -154,7 +154,7 @@ export class DecorationManager {
     if (this.items.some((d) => Math.hypot(d.x - tx, d.y - ty) < 2.0)) {
       return { ok: false, reason: 'Another monument is too close', reasonCode: 'too_close_monument' };
     }
-    if (!hasDecorationBuildingClearance(tx, ty, economy.buildings)) {
+    if (!hasDecorationBuildingClearance(tx, ty, economy.buildings, economy.blockedLandmark)) {
       return { ok: false, reason: 'Too close to an existing building', reasonCode: 'too_close_building' };
     }
 

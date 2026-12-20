@@ -18,6 +18,16 @@ import {
   createCouchMatch,
   evaluateCouchMatchOutcome,
 } from '../game/CouchMatchSetup';
+import {
+  CampaignMissionId,
+  areDecorationsUnlockedInCampaign,
+  createCampaignMatch,
+  evaluateCampaignOutcome,
+  evaluateCampaignProgress,
+  getBuildingUnlockStage,
+  isBuildingUnlockedInCampaign,
+  markCampaignCompleted,
+} from '../game/CampaignMissions';
 import { BuildingType, ResourceType, garrisonCapacity } from '../economy/types';
 import { Terrain, UnitKind, UnitStance, UnitState } from '../game/types';
 import { DecorationTier } from '../game/Decorations';
@@ -104,8 +114,12 @@ export class IsoGameSession {
     config: CouchMatchConfig,
     loadSaved = false,
     mpContext?: ActiveMpContext,
+    campaignMissionId?: CampaignMissionId,
   ) {
-    this.loop = createCouchMatch(config);
+    this.loop =
+      campaignMissionId && !loadSaved
+        ? createCampaignMatch(campaignMissionId)
+        : createCouchMatch(config);
     if (loadSaved) {
       this.loop.load(0);
       this.loop.state.isPaused = false;
@@ -259,7 +273,11 @@ export class IsoGameSession {
     }
 
     // Drain defensive projectiles & combat visual bursts
-    const ais = this.loop.aiControllers.length > 0 ? this.loop.aiControllers : [this.loop.enemyAI];
+    const ais = this.loop.disableEnemyAI
+      ? []
+      : this.loop.aiControllers.length > 0
+        ? this.loop.aiControllers
+        : [this.loop.enemyAI];
     for (const ai of ais) {
       for (const proj of ai.recentProjectiles) {
         this.arrows.push({
@@ -454,6 +472,15 @@ export class IsoGameSession {
         const kind = p.kind as BuildingType;
         const x = Number(p.x);
         const y = Number(p.y);
+        if (
+          ownerId === this.loop.localPlayerId &&
+          !isBuildingUnlockedInCampaign(kind, this.loop.campaignState)
+        ) {
+          const stage = getBuildingUnlockStage(kind, this.loop.campaignState!.missionId);
+          this.sound.play('error', 0.55);
+          this.store.showToast(i18n.t('m.campaign.lockedToast', { stage }));
+          break;
+        }
         const created = this.loop.economy.tryPlaceBuilding(kind, x, y, this.loop.map, ownerId);
         if (created) {
           this.loop.constructionManager.registerSite(created.index, kind, x, y, ownerId, this.loop.map);
@@ -472,6 +499,14 @@ export class IsoGameSession {
         const tier = p.tier as DecorationTier;
         const x = Number(p.x);
         const y = Number(p.y);
+        if (
+          ownerId === this.loop.localPlayerId &&
+          !areDecorationsUnlockedInCampaign(this.loop.campaignState)
+        ) {
+          this.sound.play('error', 0.55);
+          this.store.showToast(i18n.t('m.campaign.lockedToast', { stage: 5 }));
+          break;
+        }
         const nat = this.loop.seatNations[ownerId] ?? 'romans';
         const res = this.loop.decorations.placeDecoration(tier, nat, x, y, ownerId, this.loop.economy, this.loop.map);
         if (res.ok) {
@@ -799,6 +834,7 @@ export class IsoGameSession {
         tx,
         ty,
         localId,
+        this.loop.economy.blockedLandmark,
       );
     }
     if (st.placingDecoration !== null) {
@@ -809,7 +845,7 @@ export class IsoGameSession {
           this.loop.map.isBuildable(tx, ty) &&
           this.loop.map.isPassable(tx, ty) &&
           !this.loop.decorations.getDecorations().some((d) => Math.hypot(d.x - tx, d.y - ty) < 2.0) &&
-          hasDecorationBuildingClearance(tx, ty, this.loop.economy.buildings),
+          hasDecorationBuildingClearance(tx, ty, this.loop.economy.buildings, this.loop.economy.blockedLandmark),
       );
     }
     return false;
@@ -918,6 +954,24 @@ export class IsoGameSession {
       return;
     }
 
+    // 5b. Tapping an explored Ancient Portal Gate shows its capture status
+    if (
+      this.loop.portalGate &&
+      (this.loop.state.showFullMap || this.loop.map.isExplored(this.loop.portalGate.x, this.loop.portalGate.y)) &&
+      Math.hypot(this.loop.portalGate.x - tx, this.loop.portalGate.y - ty) <= 2.2
+    ) {
+      const g = this.loop.portalGate;
+      this.sound.play('select', 0.45);
+      if (g.captured || g.ownerId === localId) {
+        this.store.showToast(i18n.t('m.campaign.gateCapturedToast'), 2800);
+      } else if (g.ownerId !== 0) {
+        this.store.showToast(i18n.t('m.campaign.gateEnemyToast'), 3200);
+      } else {
+        this.store.showToast(i18n.t('m.campaign.gateNeutralToast'), 3200);
+      }
+      return;
+    }
+
     // Clear selection on open ground tap
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
@@ -1004,6 +1058,12 @@ export class IsoGameSession {
   }
 
   startPlaceBuilding(kind: BuildingType): void {
+    if (!isBuildingUnlockedInCampaign(kind, this.loop.campaignState)) {
+      const stage = getBuildingUnlockStage(kind, this.loop.campaignState!.missionId);
+      this.sound.play('error', 0.55);
+      this.store.showToast(i18n.t('m.campaign.lockedToast', { stage }));
+      return;
+    }
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.previewTile = null;
@@ -1019,6 +1079,11 @@ export class IsoGameSession {
   }
 
   startPlaceDecoration(tier: DecorationTier): void {
+    if (!areDecorationsUnlockedInCampaign(this.loop.campaignState)) {
+      this.sound.play('error', 0.55);
+      this.store.showToast(i18n.t('m.campaign.lockedToast', { stage: 5 }));
+      return;
+    }
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.previewTile = null;
@@ -1238,7 +1303,16 @@ export class IsoGameSession {
       )
       .map((u) => ({ x: u.x, y: u.y, ownerId: u.ownerId }));
     const centerTile = this.camera.screenToTile(this.camera.viewportW * 0.5, this.camera.viewportH * 0.5);
-    return { width: map.width, height: map.height, tiles, buildings, units, cameraTile: centerTile };
+    const portalGate = this.loop.portalGate ? { ...this.loop.portalGate } : null;
+    return {
+      width: map.width,
+      height: map.height,
+      tiles,
+      buildings,
+      units,
+      portalGate,
+      cameraTile: centerTile,
+    };
   }
 
   // ── Reactive Store Snapshot ────────────────────────────────────────
@@ -1337,12 +1411,33 @@ export class IsoGameSession {
       }
     }
 
-    const outcome = evaluateCouchMatchOutcome(this.loop, localId);
+    const campaignProg = evaluateCampaignProgress(this.loop);
+    if (campaignProg?.stageAdvanced) {
+      this.sound.play('complete', 0.78);
+      const names = campaignProg.newlyUnlocked.map((k) => tBuildingName(k));
+      if (campaignProg.unlockedDecorNow) {
+        names.push(i18n.t('m.build.tab.decor'));
+      }
+      if (names.length > 0) {
+        this.store.showToast(
+          i18n.t('m.campaign.unlockedToast', { items: names.join(', ') }),
+          3800,
+        );
+      }
+    }
+
+    const outcome = this.loop.campaignState
+      ? evaluateCampaignOutcome(this.loop, localId)
+      : evaluateCouchMatchOutcome(this.loop, localId);
+    let completedCampaigns = this.store.state.completedCampaigns;
     if (outcome !== this.lastOutcome) {
       this.lastOutcome = outcome;
       if (outcome === 'victory' || outcome === 'defeat') {
         this.sound.setCombatActive(false);
         this.sound.play(outcome, 0.85);
+        if (outcome === 'victory' && this.loop.campaignState) {
+          completedCampaigns = markCampaignCompleted(this.loop.campaignState.missionId);
+        }
       }
     }
     const nation: CouchNation = this.loop.seatNations[localId] ?? 'romans';
@@ -1378,6 +1473,8 @@ export class IsoGameSession {
       },
       alerts: this.loop.alertInbox.getAlerts().slice(0, 6),
       matchStats: outcome !== 'playing' ? this.loop.matchStats.serialize() : null,
+      campaign: campaignProg?.snapshot ?? null,
+      completedCampaigns,
     });
   }
 

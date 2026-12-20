@@ -75,6 +75,14 @@ export interface EnemyRaidEvent {
   targetY: number;
 }
 
+export interface EnemyAIBehaviorOptions {
+  allowRaids?: boolean;
+  allowExpand?: boolean;
+  allowInterceptorDispatch?: boolean;
+  maxGarrisonOverride?: number;
+  towerDamageOverride?: number;
+}
+
 export class EnemyAI {
   public static readonly ENEMY_OWNER = 2;
   public static readonly PLAYER_OWNER = 1;
@@ -85,6 +93,7 @@ export class EnemyAI {
   private tickCount = 0;
   private recruitToggle = 0;
   private difficulty: DifficultyLevel = 'normal';
+  private behavior: EnemyAIBehaviorOptions;
   public recentProjectiles: ProjectileEvent[] = [];
   private raidEvents: EnemyRaidEvent[] = [];
 
@@ -97,9 +106,19 @@ export class EnemyAI {
     difficulty: DifficultyLevel = 'normal',
     private isHostile: (ownerA: number, ownerB: number) => boolean = () => true,
     ownerId: number = EnemyAI.ENEMY_OWNER,
+    behavior: EnemyAIBehaviorOptions = {},
   ) {
     this.difficulty = difficulty;
     this.ownerId = ownerId;
+    this.behavior = { ...behavior };
+  }
+
+  getBehaviorOptions(): EnemyAIBehaviorOptions {
+    return { ...this.behavior };
+  }
+
+  setBehaviorOptions(opts: EnemyAIBehaviorOptions): void {
+    this.behavior = { ...opts };
   }
 
   consumeRaidEvents(): EnemyRaidEvent[] {
@@ -132,6 +151,8 @@ export class EnemyAI {
     if (enemyBuildings.length === 0) return;
 
     const tuning = DIFFICULTY_TUNING[this.difficulty];
+    const maxGarrison = this.behavior.maxGarrisonOverride ?? tuning.maxGarrison;
+    const towerDamage = this.behavior.towerDamageOverride ?? tuning.towerDamage;
 
     const hostileUnits = this.unitManager.getAliveUnits().filter(
       (u) => u.ownerId !== this.ownerId && !u.isGarrisoned() && this.isHostile(this.ownerId, u.ownerId),
@@ -141,17 +162,22 @@ export class EnemyAI {
     );
 
     // 1. Reactive garrison defense: intercept hostile intruders near buildings
-    if (this.tickCount % 5 === 0 && hostileUnits.length > 0) {
+    if (
+      this.behavior.allowInterceptorDispatch !== false &&
+      this.tickCount % 5 === 0 &&
+      hostileUnits.length > 0
+    ) {
       this.dispatchDefenders(enemyBuildings, enemyFighters, hostileUnits);
     }
 
     // 2. Defensive tower / castle arrow fire
     if (this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && hostileUnits.length > 0) {
-      this.fireDefensiveBuildings(enemyBuildings, hostileUnits, tuning.towerDamage);
+      this.fireDefensiveBuildings(enemyBuildings, hostileUnits, towerDamage);
     }
 
     // 3. Terrain-aware, bottleneck-driven settlement expansion around AI Castle
     if (
+      this.behavior.allowExpand !== false &&
       this.tickCount % tuning.expandInterval === 0 &&
       enemyBuildings.length < tuning.maxBuildings
     ) {
@@ -168,7 +194,7 @@ export class EnemyAI {
     // 4. Mixed unit reinforcement (Swordsmen + Archers; faster with Barracks)
     const hasBarracks = enemyBuildings.some((b) => b.kind === BuildingType.Barracks);
     const reinforceEvery = hasBarracks ? tuning.barracksReinforceInterval : tuning.reinforceInterval;
-    if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < tuning.maxGarrison) {
+    if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < maxGarrison) {
       const spawnFrom =
         enemyBuildings.find((b) => b.kind === BuildingType.Barracks) ??
         enemyBuildings.find((b) => b.kind === BuildingType.Castle);
@@ -184,7 +210,7 @@ export class EnemyAI {
     }
 
     // 5. Tactical counter-raid when strike squad reaches difficulty threshold
-    if (this.tickCount % tuning.raidInterval === 0) {
+    if (this.behavior.allowRaids !== false && this.tickCount % tuning.raidInterval === 0) {
       this.launchCounterRaid(enemyFighters, tuning.raidMinSquad);
     }
   }
