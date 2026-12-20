@@ -78,6 +78,29 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           )}
         </div>
 
+        {!isComplete && isOwn && b.constructionMaterials.length > 0 && (
+          <div class="m-prod-card" data-testid="construction-materials">
+            <div class="m-prod-store">
+              <span class="m-prod-lbl">{t('m.sel.buildMaterials')}:</span>
+              {b.constructionMaterials.map((mat) => {
+                const missing = mat.delivered < mat.required;
+                return (
+                  <span
+                    key={mat.resource}
+                    class={`m-prod-chip ${missing ? 'missing' : ''}`}
+                    title={tResourceName(mat.resource, locale)}
+                  >
+                    <ResourceIcon resource={mat.resource} size={13} />
+                    <b>
+                      {mat.delivered}/{mat.required}
+                    </b>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {prod && (
           <div class="m-prod-card" data-testid="prod-info">
             <div class="m-prod-top">

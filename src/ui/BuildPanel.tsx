@@ -39,9 +39,6 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
     return BUILD_MENU_ITEMS[id].every((item) => !unlockedSet.has(item.kind));
   };
 
-  const canAfford = (kind: BuildingType) =>
-    buildCost(kind).every((c) => (state.resources[c.resource] ?? 0) >= c.amount);
-
   const list = sub === 'decor' ? [] : BUILD_MENU_ITEMS[sub];
 
   const decorList = getDecorationsForNation(state.nation);
@@ -75,12 +72,11 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
                 ? getBuildingUnlockStage(opt.kind, state.campaign.missionId)
                 : 1;
             const costs = buildCost(opt.kind);
-            const affordable = canAfford(opt.kind);
             return (
               <button
                 type="button"
                 key={opt.kind}
-                class={`m-build-card ${locked ? 'locked' : affordable ? '' : 'dim'}`}
+                class={`m-build-card ${locked ? 'locked' : ''}`}
                 data-testid={`build-btn-${opt.kind}`}
                 data-locked={locked ? 'true' : 'false'}
                 onClick={() => {
@@ -103,12 +99,18 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
                   </div>
                 ) : (
                   <div class="m-cost-row">
-                    {costs.map((c) => (
-                      <span class="m-cost-chip" key={c.resource}>
-                        <ResourceIcon resource={c.resource} size={13} />
-                        <span>{c.amount}</span>
-                      </span>
-                    ))}
+                    {costs.map((c) => {
+                      const missing = (state.resources[c.resource] ?? 0) < c.amount;
+                      return (
+                        <span
+                          class={`m-cost-chip ${missing ? 'missing' : ''}`}
+                          key={c.resource}
+                        >
+                          <ResourceIcon resource={c.resource} size={13} />
+                          <span>{c.amount}</span>
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </button>

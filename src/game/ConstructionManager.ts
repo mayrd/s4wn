@@ -9,7 +9,7 @@
  */
 
 import { BuildingType, ResourceType, CostItem, buildCost, buildTime } from '../economy/types';
-import { Economy } from './Economy';
+import { BuildingData, Economy } from './Economy';
 import { UnitManager } from './UnitManager';
 import { UnitKind, UnitState } from './types';
 import { Map as GameMap } from './Map';
@@ -287,7 +287,7 @@ export class ConstructionManager {
   private processMaterialsPhase(
     site: ConstructionSite,
     economy: Economy,
-    _unitManager: UnitManager,
+    unitManager: UnitManager,
     _map: GameMap
   ): void {
     const building = economy.getBuilding(site.buildingIndex);
@@ -313,7 +313,7 @@ export class ConstructionManager {
     }
 
     // 3. Request carrier deliveries for missing materials
-    this.requestMaterialDelivery(site, economy);
+    this.requestMaterialDelivery(site, building, economy, unitManager);
   }
 
   // ── Phase: Building ────────────────────────────────────────────────
@@ -481,8 +481,15 @@ export class ConstructionManager {
 
   private requestMaterialDelivery(
     site: ConstructionSite,
-    economy: Economy
+    building: BuildingData,
+    economy: Economy,
+    unitManager: UnitManager,
   ): void {
+    const itemTypeById = new Map<number, number>();
+    for (const item of economy.logistics.getItems()) {
+      itemTypeById.set(item.id, item.type as number);
+    }
+
     for (const cost of site.requiredMaterials) {
       const disc = cost.resource as number;
       const delivered = site.deliveredMaterials[disc] || 0;
@@ -504,14 +511,37 @@ export class ConstructionManager {
           site.highPriority ? 8 : 6,
           true,
         );
-        if (typeof economy.dispatchStockpileForDemand === 'function') {
+
+        let carriedCount = 0;
+        let enRouteToSite = 0;
+        for (const u of unitManager.units) {
+          if (u.hp <= 0 || u.ownerId !== site.ownerId || u.assignedBuilding !== null) continue;
+          if (u.carrying && (u.carrying.resource as number) === disc) {
+            carriedCount += u.carrying.amount;
+            if (u.logisticsTargetBuildingIndex === site.buildingIndex) {
+              enRouteToSite += u.carrying.amount;
+            }
+          } else if (
+            u.logisticsTargetBuildingIndex === site.buildingIndex &&
+            u.logisticsTargetItemId !== null &&
+            itemTypeById.get(u.logisticsTargetItemId) === disc
+          ) {
+            enRouteToSite += 1;
+          }
+        }
+
+        if (
+          delivered + enRouteToSite < cost.amount &&
+          typeof economy.dispatchStockpileForDemand === 'function'
+        ) {
           economy.dispatchStockpileForDemand(
             disc as ResourceType,
             site.ownerId,
             dropX,
             dropY,
             true,
-            true,
+            !building.constructionDeferredPayment,
+            carriedCount,
           );
         }
       }
