@@ -1,6 +1,7 @@
 import { Map as GameMap } from '../Map';
 import { Terrain, UnitKind, UnitState } from '../types';
-import { GeologistSystem } from '../GeologistSystem';
+import { BuildingType, ResourceType } from '../../economy/types';
+import { GeologistSystem, mineKindForMineral } from '../GeologistSystem';
 import { GameLoop } from '../GameLoop';
 
 describe('GeologistSystem & Mountain Exploration', () => {
@@ -110,5 +111,51 @@ describe('GeologistSystem & Mountain Exploration', () => {
     const reserved = new Set<string>([`${first!.x},${first!.y}`]);
     const second = sys.findNextUnsurveyedMountainTile(map, 6, 7, 6, reserved);
     expect(second).toEqual({ x: 8, y: 7 });
+  });
+
+  test('findDiscoveredVeinNear ignores undiscovered veins and returns nearest discovered vein within radius', () => {
+    const map = new GameMap(20, 20);
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) {
+        map.get(x, y)!.terrain = Terrain.Grass;
+      }
+    }
+    const sys = new GeologistSystem(map);
+    sys.deserialize({
+      veins: [
+        { x: 10, y: 10, resource: ResourceType.Gold, richness: 3, remaining: 60, maxAmount: 60, discovered: false },
+        { x: 12, y: 10, resource: ResourceType.Coal, richness: 2, remaining: 40, maxAmount: 40, discovered: true },
+        { x: 14, y: 10, resource: ResourceType.IronOre, richness: 1, remaining: 20, maxAmount: 20, discovered: true },
+      ],
+    });
+
+    // Undiscovered gold vein at (10, 10) must never be inspectable
+    expect(sys.getDiscoveredVeinAt(10, 10)).toBeNull();
+    expect(sys.findDiscoveredVeinNear(10, 10, 1.5)).toBeNull();
+
+    // Discovered coal vein at (12, 10) is returned when tapped directly or nearby
+    const nearCoal = sys.findDiscoveredVeinNear(11.4, 10.2, 1.8);
+    expect(nearCoal?.resource).toBe(ResourceType.Coal);
+    expect(nearCoal?.remaining).toBe(40);
+    expect(nearCoal?.maxAmount).toBe(40);
+
+    // Midpoint (13, 10) between (12, 10) and (14, 10) resolves deterministically to lower x (12, 10)
+    const tie = sys.findDiscoveredVeinNear(13, 10, 1.8);
+    expect(tie).toMatchObject({ x: 12, y: 10, resource: ResourceType.Coal });
+
+    // Outside maxDist returns null
+    expect(sys.findDiscoveredVeinNear(3, 3, 1.8)).toBeNull();
+
+    // Live extraction decrements remaining ore returned by getDiscoveredVeinAt
+    sys.extractFromMine(BuildingType.CoalMine, 12, 10, 15);
+    const live = sys.getDiscoveredVeinAt(12, 10);
+    expect(live).toMatchObject({ resource: ResourceType.Coal, remaining: 25, maxAmount: 40 });
+  });
+
+  test('mineKindForMineral maps every mountain mineral to its dedicated mine building', () => {
+    expect(mineKindForMineral(ResourceType.Coal)).toBe(BuildingType.CoalMine);
+    expect(mineKindForMineral(ResourceType.IronOre)).toBe(BuildingType.IronOreMine);
+    expect(mineKindForMineral(ResourceType.Gold)).toBe(BuildingType.GoldMine);
+    expect(mineKindForMineral(ResourceType.Sulfur)).toBe(BuildingType.SulfurMine);
   });
 });

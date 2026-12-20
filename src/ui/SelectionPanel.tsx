@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { GameStore, GameStoreState } from '../app/GameStore';
-import { BuildingType } from '../economy/types';
+import { BuildingType, ResourceType } from '../economy/types';
 import { getBuildingInfluenceRadius } from '../game/BuildCapabilities';
+import { mineKindForMineral } from '../game/GeologistSystem';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tBuildingStatus, tResourceName } from '../i18n/gameNames';
 import { ResourceIcon } from './ResourceIcon';
@@ -12,10 +13,11 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
 
   const b = state.selectedBuilding;
   const u = state.selectedUnits;
+  const v = state.selectedVein;
   useEffect(() => {
     setConfirmDemolish(false);
   }, [b?.index]);
-  if (!b && !u) return null;
+  if (!b && !u && !v) return null;
 
   if (b) {
     const isOwn = b.ownerId === state.localPlayerId;
@@ -294,6 +296,95 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             ✋ {t('m.sel.stop')}
           </button>
         </div>
+      </section>
+    );
+  }
+
+  if (v) {
+    const pct = Math.round((v.remaining / Math.max(1, v.maxAmount)) * 100);
+    const isDepleted = v.remaining <= 0;
+    const richnessLabel = isDepleted
+      ? t('m.sel.veinDepleted')
+      : v.richness >= 3
+        ? t('m.sel.veinRich')
+        : v.richness === 2
+          ? t('m.sel.veinMedium')
+          : t('m.sel.veinSmall');
+    const barColor = isDepleted
+      ? '#7e848c'
+      : v.resource === ResourceType.Gold
+        ? '#f4c44e'
+        : v.resource === ResourceType.IronOre
+          ? '#89b4e8'
+          : v.resource === ResourceType.Sulfur
+            ? '#d8d054'
+            : '#9aa3ad';
+    const mineKind = mineKindForMineral(v.resource);
+    const isMineUnlocked =
+      !state.campaign ||
+      state.campaign.unlockedBuildings === null ||
+      state.campaign.unlockedBuildings.includes(mineKind);
+    const canBuildMine = v.ownedByLocal && !isDepleted && isMineUnlocked;
+
+    return (
+      <section class="m-context-sheet" data-testid="selection-sheet">
+        <div class="m-sheet-header">
+          <div class="m-vein-header-left">
+            <ResourceIcon resource={v.resource} size={18} />
+            <strong class="m-sheet-title" data-testid="vein-title">
+              {tResourceName(v.resource, locale)} · {t('m.sel.oreVein')}
+            </strong>
+            <span class={`m-status-pill ${isDepleted ? 'is-depleted' : ''}`} data-testid="vein-richness">
+              {richnessLabel}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="m-close-btn"
+            data-testid="btn-close-selection"
+            aria-label={t('m.sel.close')}
+            onClick={() => store.commands.clearSelection()}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="m-prod-card" data-testid="vein-info">
+          <div class="m-prod-top">
+            <span>
+              {t('m.sel.veinResource')}: <b>{tResourceName(v.resource, locale)}</b>
+            </span>
+            <span class="m-prod-eta" data-testid="vein-amount">
+              {t('m.sel.veinAmount')}: <b>{v.remaining}/{v.maxAmount}</b> ({pct}%)
+            </span>
+          </div>
+          <div class="m-prod-track">
+            <div
+              class="m-prod-fill"
+              style={{ width: `${pct}%`, background: barColor }}
+            />
+          </div>
+          <div class="m-vein-hint">
+            {isDepleted
+              ? t('m.sel.veinDepletedHint')
+              : !v.ownedByLocal
+                ? t('m.sel.veinOutsideTerritory')
+                : t('m.sel.veinBonus')}
+          </div>
+        </div>
+
+        {canBuildMine && (
+          <div class="m-action-row">
+            <button
+              type="button"
+              class="m-action-btn primary"
+              data-testid="btn-build-vein-mine"
+              onClick={() => store.commands.startPlaceBuilding(mineKind)}
+            >
+              ⛏️ {t('m.sel.buildMine', { mine: tBuildingName(mineKind, locale) })}
+            </button>
+          </div>
+        )}
       </section>
     );
   }

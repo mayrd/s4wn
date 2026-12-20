@@ -60,6 +60,20 @@ function wantedResourceForMine(kind: BuildingType): MineralType | 'any' | null {
   }
 }
 
+/** Map a discovered mountain mineral type to its dedicated mine BuildingType. */
+export function mineKindForMineral(resource: MineralType): BuildingType {
+  switch (resource) {
+    case ResourceType.Coal:
+      return BuildingType.CoalMine;
+    case ResourceType.IronOre:
+      return BuildingType.IronOreMine;
+    case ResourceType.Gold:
+      return BuildingType.GoldMine;
+    case ResourceType.Sulfur:
+      return BuildingType.SulfurMine;
+  }
+}
+
 export class GeologistSystem {
   private veins: MineralVein[] = [];
   private surveyedTiles = new Set<string>();
@@ -363,6 +377,38 @@ export class GeologistSystem {
       }
     }
     return bestTile ? pickWalkableNear(bestTile.x, bestTile.y) : null;
+  }
+
+  /** Look up a discovered mineral vein at an exact tile coordinate. */
+  getDiscoveredVeinAt(x: number, y: number): MineralVein | null {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    for (const v of this.veins) {
+      if (v.discovered && v.x === rx && v.y === ry) {
+        return v;
+      }
+    }
+    return null;
+  }
+
+  /** Find the closest discovered mineral vein within maxDist tiles (deterministic tie-breaker). */
+  findDiscoveredVeinNear(x: number, y: number, maxDist = 1.8): MineralVein | null {
+    let best: MineralVein | null = null;
+    let bestDist = maxDist;
+    for (const v of this.veins) {
+      if (!v.discovered) continue;
+      const d = Math.hypot(v.x - x, v.y - y);
+      if (
+        d <= bestDist &&
+        (!best ||
+          d < bestDist - 1e-6 ||
+          (Math.abs(d - bestDist) <= 1e-6 && (v.y < best.y || (v.y === best.y && v.x < best.x))))
+      ) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    return best;
   }
 
   /** Find the closest discovered matching vein within 4.5 tiles of a Mine (preferring non-depleted veins). */

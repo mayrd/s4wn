@@ -20,6 +20,7 @@ import {
 import { MatchStatsData } from '../game/MatchStats';
 import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
 import type { BuildSubTab } from '../economy/buildCategories';
+import type { MineralType } from '../game/GeologistSystem';
 
 export type { BuildSubTab };
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
@@ -65,6 +66,16 @@ export interface SelectedUnitsSnapshot {
   civilians: number;
 }
 
+export interface SelectedVeinSnapshot {
+  x: number;
+  y: number;
+  resource: MineralType;
+  richness: number;
+  remaining: number;
+  maxAmount: number;
+  ownedByLocal: boolean;
+}
+
 export interface ArmySummary {
   totalSoldiers: number;
   swordsmen: number;
@@ -105,6 +116,7 @@ export interface GameStoreState {
   // Selection
   selectedBuilding: SelectedBuildingSnapshot | null;
   selectedUnits: SelectedUnitsSnapshot | null;
+  selectedVein: SelectedVeinSnapshot | null;
   army: ArmySummary;
 
   // Alerts, Toasts & Couch Multiplayer
@@ -225,6 +237,7 @@ export class GameStore {
       pendingPlacementTile: null,
       selectedBuilding: null,
       selectedUnits: null,
+      selectedVein: null,
       army: {
         totalSoldiers: 0,
         swordsmen: 0,
