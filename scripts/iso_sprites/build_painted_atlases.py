@@ -648,6 +648,74 @@ def make_signpost(color: Tuple[int, int, int], empty: bool = False) -> Image.Ima
     return img
 
 
+BORDER_STONE_COLORS: Dict[int, Tuple[float, float, float]] = {
+    1: (0.90, 0.30, 0.27),  # Crimson (original painted pigment)
+    2: (0.24, 0.59, 0.98),  # Azure
+    3: (0.18, 0.78, 0.48),  # Emerald
+    4: (0.96, 0.72, 0.22),  # Gold
+}
+
+
+def make_painted_border_stone(variant: int, player_id: int) -> Image.Image:
+    """Create a crisp @2x Settlers-IV-style painted Grenzstein (44x52) with player-colored heraldic band."""
+    fw, fh = 44, 52
+    cx, by = fw // 2, 44  # anchor (0.5, 0.85) -> 52 * 0.85 = 44.2
+
+    src = Image.open(ART_DIR / "nature" / f"border_stone_{variant}.webp").convert("RGBA")
+    arr = np.asarray(src).astype(np.float32) / 255.0
+    h_src, w_src = arr.shape[:2]
+    r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+
+    # Softly neutralize any faint magenta/pink soil tint in bottom 14% grass fringe
+    ys = np.linspace(0.0, 1.0, h_src, dtype=np.float32)[:, None]
+    bottom_fringe = np.clip((ys - 0.84) / 0.10, 0.0, 1.0)
+    pinkish = np.clip(((r - g) - 0.05) / 0.12, 0.0, 1.0) * bottom_fringe
+    if np.any(pinkish > 0.01):
+        neutral = (r * 0.35 + g * 0.45 + b * 0.20) * 0.85
+        arr[..., 0] = r * (1.0 - pinkish) + neutral * pinkish
+        arr[..., 2] = b * (1.0 - pinkish) + neutral * 0.88 * pinkish
+        r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+
+    # Recolor ONLY the saturated crimson-red heraldic band/shield/cap on upper 72% for players 2..4
+    if player_id != 1 and player_id in BORDER_STONE_COLORS:
+        max_c = np.maximum(np.maximum(r, g), b)
+        min_c = np.minimum(np.minimum(r, g), b)
+        sat = (max_c - min_c) / (max_c + 1e-5)
+        red_excess = r - np.maximum(g, b)
+        upper_mask = np.clip((0.76 - ys) / 0.14, 0.0, 1.0)
+        w_red = (
+            np.clip((red_excess - 0.06) / 0.14, 0.0, 1.0)
+            * np.clip((sat - 0.24) / 0.18, 0.0, 1.0)
+            * upper_mask
+            * (a > 0.05).astype(np.float32)
+        )
+        tr, tg, tb = BORDER_STONE_COLORS[player_id]
+        shade = np.clip(max_c / 0.82, 0.14, 1.18)
+        spec = np.clip((min_c / (max_c + 1e-5) - 0.14) * 1.45, 0.0, 0.72)
+        nr = np.clip(tr * shade * (1.0 - spec * 0.62) + spec * 0.62, 0.0, 1.0)
+        ng = np.clip(tg * shade * (1.0 - spec * 0.62) + spec * 0.62, 0.0, 1.0)
+        nb = np.clip(tb * shade * (1.0 - spec * 0.62) + spec * 0.62, 0.0, 1.0)
+        arr[..., 0] = r * (1.0 - w_red) + nr * w_red
+        arr[..., 1] = g * (1.0 - w_red) + ng * w_red
+        arr[..., 2] = b * (1.0 - w_red) + nb * w_red
+
+    recolored = Image.fromarray(np.clip(arr * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    s = min(32 / recolored.width, 38 / recolored.height)
+    nw = max(1, int(round(recolored.width * s)))
+    nh = max(1, int(round(recolored.height * s)))
+    cut = recolored.resize((nw, nh), Image.LANCZOS)
+
+    canvas = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    shad = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    ImageDraw.Draw(shad).ellipse([cx - 13, by - 5, cx + 13, by + 5], fill=(16, 24, 14, 92))
+    shad = shad.filter(ImageFilter.GaussianBlur(radius=2.0))
+    canvas.alpha_composite(shad)
+
+    py = max(2, by - cut.height + 3)
+    canvas.alpha_composite(cut, ((fw - cut.width) // 2, py))
+    return canvas
+
+
 def build_nature_atlas() -> Dict[str, Image.Image]:
     frames: Dict[str, Image.Image] = {}
     for kind in ("oak", "pine", "palm", "birch"):
@@ -677,6 +745,10 @@ def build_nature_atlas() -> Dict[str, Image.Image]:
     frames["sign_iron"] = make_signpost((172, 114, 72))
     frames["sign_gold"] = make_signpost((248, 206, 64))
     frames["sign_empty"] = make_signpost((180, 70, 70), empty=True)
+
+    for player_id in (1, 2, 3, 4):
+        for variant in range(3):
+            frames[f"border_stone_p{player_id}_{variant}"] = make_painted_border_stone(variant, player_id)
     return frames
 
 

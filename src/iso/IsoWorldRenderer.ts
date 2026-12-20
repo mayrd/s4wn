@@ -51,6 +51,7 @@ import {
   stepUnitMotionTrack,
 } from './IsoAnimationMath';
 import { IsoCamera } from './IsoCamera';
+import { computeTileBorderStones } from './IsoBorderStones';
 import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import { IsoSpriteBank } from './IsoSpriteBank';
 import {
@@ -489,10 +490,9 @@ export class IsoWorldRenderer {
           }
         }
 
-        // Colored territory border edges
-        if (tile.territory > 0) {
-          const col = getPlayerColor(tile.territory).num;
-          this.drawTerritoryBorderEdges(map, tx, ty, tile.territory, pos.x, pos.y, col);
+        // Hand-painted Settlers IV territory border stones (Grenzsteine) on land perimeter
+        if (tile.territory > 0 && !curIsWater) {
+          this.renderTerritoryBorderStones(map, tx, ty, tile.territory, visible);
         }
 
         // Animated Nature & Ambient Biome Scatter
@@ -2411,36 +2411,29 @@ export class IsoWorldRenderer {
     }
   }
 
-  private drawTerritoryBorderEdges(
+  private renderTerritoryBorderStones(
     map: GameLoop['map'],
     tx: number,
     ty: number,
     ownerId: number,
-    cx: number,
-    cy: number,
-    color: number,
+    visible: boolean,
   ): void {
-    const n = map.get(tx, ty - 1)?.territory;
-    const e = map.get(tx + 1, ty)?.territory;
-    const s = map.get(tx, ty + 1)?.territory;
-    const w = map.get(tx - 1, ty)?.territory;
+    const hasN = map.get(tx, ty - 1)?.territory !== ownerId;
+    const hasE = map.get(tx + 1, ty)?.territory !== ownerId;
+    const hasS = map.get(tx, ty + 1)?.territory !== ownerId;
+    const hasW = map.get(tx - 1, ty)?.territory !== ownerId;
+    if (!hasN && !hasE && !hasS && !hasW) return;
 
-    const top = { x: cx, y: cy - ISO_HALF_H };
-    const right = { x: cx + ISO_HALF_W, y: cy };
-    const bot = { x: cx, y: cy + ISO_HALF_H };
-    const left = { x: cx - ISO_HALF_W, y: cy };
-
-    if (n !== ownerId) {
-      this.overlayGfx.moveTo(top.x, top.y).lineTo(right.x, right.y).stroke({ color, width: 2.2, alpha: 0.78 });
-    }
-    if (e !== ownerId) {
-      this.overlayGfx.moveTo(right.x, right.y).lineTo(bot.x, bot.y).stroke({ color, width: 2.2, alpha: 0.78 });
-    }
-    if (s !== ownerId) {
-      this.overlayGfx.moveTo(bot.x, bot.y).lineTo(left.x, left.y).stroke({ color, width: 2.2, alpha: 0.78 });
-    }
-    if (w !== ownerId) {
-      this.overlayGfx.moveTo(left.x, left.y).lineTo(top.x, top.y).stroke({ color, width: 2.2, alpha: 0.78 });
+    const placements = computeTileBorderStones(tx, ty, hasN, hasE, hasS, hasW);
+    for (const st of placements) {
+      const stoneElev = map.getHeightAt(st.wx, st.wy) / 0.6;
+      const spPos = tileToIso(st.wx, st.wy, stoneElev);
+      const sp = this.worldPool.acquire(this.sprites.borderStoneTexture(ownerId, st.variant));
+      sp.anchor.set(0.5, 0.85);
+      sp.position.set(spPos.x + st.jitterX, spPos.y + st.jitterY);
+      sp.scale.set((st.flipX ? -1 : 1) * st.scale, st.scale);
+      sp.zIndex = isoDepth(st.wx, st.wy, 4);
+      if (!visible) sp.tint = 0x8ea0b2;
     }
   }
 

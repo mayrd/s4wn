@@ -10,6 +10,7 @@ import { SPRITE_ATLASES, versionedAssetUrl } from '../app/AssetManifest';
 import { BuildingType, ResourceType } from '../economy/types';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { computeConstructionVisuals, getBuildingSilhouette } from './BuildingSilhouettes';
+import { borderStoneSpriteKey } from './IsoBorderStones';
 import { resolveUnitSpriteKey } from './IsoAnimationMath';
 
 export class IsoSpriteBank {
@@ -278,5 +279,10 @@ export class IsoSpriteBank {
         crouchFrame,
       )}_tunic`,
     );
+  }
+
+  /** Hand-painted Settlers IV Grenzstein texture for player 1..4 and variant 0..2. */
+  borderStoneTexture(ownerId: number, variant: number): Texture {
+    return this.get(borderStoneSpriteKey(ownerId, variant));
   }
 }
