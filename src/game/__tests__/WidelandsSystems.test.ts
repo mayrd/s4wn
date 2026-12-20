@@ -9,8 +9,11 @@ import {
   isBuildingCompatibleWithTile,
   scanNearbyBuildSpots,
   getBuildingInfluenceRadius,
+  hasOutdoorWorkArea,
   evaluateBuildingStatus,
 } from '../BuildCapabilities';
+import { isFieldJobBuilding } from '../WorkerActivity';
+import { TRANSLATIONS } from '../../i18n/translations';
 import { EconomyDistribution } from '../EconomyDistribution';
 import { Economy } from '../Economy';
 import { Map as GameMap } from '../Map';
@@ -196,6 +199,65 @@ describe('Widelands-inspired gameplay systems', () => {
       expect(nearby.length).toBeGreaterThan(0);
       expect(getBuildingInfluenceRadius(BuildingType.Woodcutter)).toBe(9);
       expect(getBuildingInfluenceRadius(BuildingType.GuardTower)).toBe(10);
+      expect(getBuildingInfluenceRadius(BuildingType.Waterworks)).toBe(7);
+    });
+
+    it('enables Work Area (Arbeitsbereich) only for outdoor-working buildings', () => {
+      const outdoorBuildings = [
+        BuildingType.Woodcutter,
+        BuildingType.Forester,
+        BuildingType.Stonecutter,
+        BuildingType.Fisherman,
+        BuildingType.Waterworks,
+        BuildingType.Farm,
+        BuildingType.TrojanFarm,
+        BuildingType.AgaveFarm,
+        BuildingType.MushroomFarm,
+        BuildingType.Vineyard,
+      ];
+      for (const kind of outdoorBuildings) {
+        expect(hasOutdoorWorkArea(kind)).toBe(true);
+        expect(getBuildingInfluenceRadius(kind)).toBeGreaterThan(0);
+      }
+
+      const indoorOrNonGathering = [
+        BuildingType.Castle,
+        BuildingType.GuardTower,
+        BuildingType.Fortress,
+        BuildingType.Barracks,
+        BuildingType.Healer,
+        BuildingType.CoalMine,
+        BuildingType.IronOreMine,
+        BuildingType.GoldMine,
+        BuildingType.SulfurMine,
+        BuildingType.Mine,
+        BuildingType.Sawmill,
+        BuildingType.Mill,
+        BuildingType.Bakery,
+        BuildingType.Butcher,
+        BuildingType.IronSmelter,
+        BuildingType.GoldSmelter,
+        BuildingType.Toolsmith,
+        BuildingType.Weaponsmith,
+        BuildingType.SmallResidence,
+        BuildingType.MediumResidence,
+        BuildingType.StorageYard,
+      ];
+      for (const kind of indoorOrNonGathering) {
+        expect(hasOutdoorWorkArea(kind)).toBe(false);
+      }
+
+      // hasOutdoorWorkArea must stay strictly aligned with FIELD_JOBS (outdoor workers)
+      for (const value of Object.values(BuildingType)) {
+        if (typeof value === 'number') {
+          expect(hasOutdoorWorkArea(value as BuildingType)).toBe(
+            isFieldJobBuilding(value as BuildingType),
+          );
+        }
+      }
+
+      expect(TRANSLATIONS.de['m.sel.workFlag']).toBe('Arbeitsbereich');
+      expect(TRANSLATIONS.en['m.sel.workFlag']).toBe('Work Area');
     });
 
     it('blocks all buildings on Forest tiles and keeps build-help icons world-locked while scrolling', async () => {

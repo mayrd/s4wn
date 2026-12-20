@@ -34,6 +34,7 @@ import { DecorationTier } from '../game/Decorations';
 import {
   evaluateBuildingStatus,
   hasDecorationBuildingClearance,
+  hasOutdoorWorkArea,
   isBuildingCompatibleWithTile,
 } from '../game/BuildCapabilities';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
@@ -634,7 +635,7 @@ export class IsoGameSession {
       }
       case 'set_work_area': {
         const b = this.loop.economy.getBuilding(Number(p.buildingIndex));
-        if (b && b.ownerId === ownerId) {
+        if (b && b.ownerId === ownerId && hasOutdoorWorkArea(b.kind)) {
           b.workCenterX = Number(p.x);
           b.workCenterY = Number(p.y);
           if (ownerId === this.loop.localPlayerId) {
@@ -1147,6 +1148,8 @@ export class IsoGameSession {
 
   startSetWorkArea(): void {
     if (this.selectedBuildingIndex === null) return;
+    const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
+    if (!b || b.ownerId !== this.loop.localPlayerId || !hasOutdoorWorkArea(b.kind)) return;
     this.store.update({ settingWorkArea: true });
     this.store.showToast(i18n.t('m.toast.tapWorkFlag'));
   }
@@ -1371,7 +1374,7 @@ export class IsoGameSession {
           garrisonCount: b.garrisonUnitIds?.length ?? 0,
           garrisonCap: garrisonCapacity(b.kind),
           workArea:
-            b.workCenterX !== undefined && b.workCenterY !== undefined
+            hasOutdoorWorkArea(b.kind) && b.workCenterX !== undefined && b.workCenterY !== undefined
               ? { x: b.workCenterX, y: b.workCenterY }
               : null,
           status: effectiveStatus,

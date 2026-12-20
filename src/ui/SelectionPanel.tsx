@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType } from '../economy/types';
-import { getBuildingInfluenceRadius } from '../game/BuildCapabilities';
+import { hasOutdoorWorkArea } from '../game/BuildCapabilities';
 import { useTranslation } from '../i18n/i18n';
 import { tBuildingName, tBuildingStatus, tResourceName } from '../i18n/gameNames';
 import { ResourceIcon } from './ResourceIcon';
@@ -20,7 +20,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
   if (b) {
     const isOwn = b.ownerId === state.localPlayerId;
     const isComplete = b.constructionProgress >= 1.0;
-    const hasWorkArea = isOwn && isComplete && getBuildingInfluenceRadius(b.kind) > 0;
+    const hasWorkArea = isOwn && isComplete && hasOutdoorWorkArea(b.kind);
     const isBarracks = isOwn && isComplete && b.kind === BuildingType.Barracks;
     const canGarrison = isOwn && isComplete && b.garrisonCap > 0;
     const canDemolish = isOwn && b.kind !== BuildingType.Castle;
@@ -152,6 +152,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
               <button
                 type="button"
                 class={`m-action-btn ${state.settingWorkArea ? 'active' : ''}`}
+                data-testid="btn-work-area"
                 onClick={() => store.commands.startSetWorkArea()}
               >
                 🚩 {t('m.sel.workFlag')}
