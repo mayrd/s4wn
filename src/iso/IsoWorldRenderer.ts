@@ -278,6 +278,11 @@ export class IsoWorldRenderer {
     this.fogLayer.sortableChildren = true;
   }
 
+  getUnitRenderPos(unitId: number): { x: number; y: number } | null {
+    const tr = this.unitMotionTracks.get(unitId);
+    return tr ? { x: tr.renderX, y: tr.renderY } : null;
+  }
+
   async init(canvas: HTMLCanvasElement): Promise<void> {
     if (this.initialized || this.disposed) return;
     this.boundCanvas = canvas;

@@ -21,6 +21,7 @@ import { MatchStatsData } from '../game/MatchStats';
 import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
 import type { BuildSubTab } from '../economy/buildCategories';
 import type { MineralType } from '../game/GeologistSystem';
+import type { SelectedUnitDetail } from '../game/UnitInspector';
 
 export type { BuildSubTab };
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
@@ -64,6 +65,8 @@ export interface SelectedUnitsSnapshot {
   archers: number;
   geologists: number;
   civilians: number;
+  hasCommandable: boolean;
+  primary: SelectedUnitDetail | null;
 }
 
 export interface SelectedVeinSnapshot {

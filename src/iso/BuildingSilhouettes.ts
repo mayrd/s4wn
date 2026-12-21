@@ -5,6 +5,8 @@
  * Zero PixiJS/DOM dependencies so progressive construction geometry stays 100% unit-testable.
  */
 
+import { BuildingType } from '../economy/types';
+
 export interface BuildingSilhouette {
   /** Logical frame width in world px (@1x). */
   frameW: number;
@@ -270,3 +272,81 @@ export function computeConstructionVisuals(
     builtTint: lerpConstructionTint(p),
   };
 }
+
+/** Map BuildingType enum to architectural sprite suffix. */
+export function buildingSpriteSuffix(kind: BuildingType): string {
+  switch (kind) {
+    case BuildingType.Castle:
+      return 'castle';
+    case BuildingType.Woodcutter:
+      return 'woodcutter';
+    case BuildingType.Forester:
+      return 'forester';
+    case BuildingType.Sawmill:
+      return 'sawmill';
+    case BuildingType.Stonecutter:
+      return 'stonecutter';
+    case BuildingType.Mine:
+    case BuildingType.CoalMine:
+    case BuildingType.IronOreMine:
+    case BuildingType.GoldMine:
+    case BuildingType.SulfurMine:
+      return 'mine';
+    case BuildingType.Fisherman:
+      return 'fisherman';
+    case BuildingType.Waterworks:
+      return 'waterworks';
+    case BuildingType.Farm:
+    case BuildingType.TrojanFarm:
+    case BuildingType.AgaveFarm:
+    case BuildingType.Vineyard:
+      return 'farm';
+    case BuildingType.Mill:
+      return 'mill';
+    case BuildingType.Bakery:
+      return 'bakery';
+    case BuildingType.Butcher:
+    case BuildingType.Slaughterhouse:
+    case BuildingType.PigRanch:
+    case BuildingType.GoatRanch:
+    case BuildingType.GooseRanch:
+    case BuildingType.SheepRanch:
+      return 'butcher';
+    case BuildingType.Smelter:
+    case BuildingType.IronSmelter:
+    case BuildingType.GoldSmelter:
+      return 'smelter';
+    case BuildingType.Toolsmith:
+      return 'toolsmith';
+    case BuildingType.Weaponsmith:
+    case BuildingType.WeaponFoundry:
+      return 'weaponsmith';
+    case BuildingType.SmallResidence:
+      return 'residence_s';
+    case BuildingType.MediumResidence:
+    case BuildingType.LargeResidence:
+      return 'residence_m';
+    case BuildingType.StorageYard:
+    case BuildingType.Storehouse:
+      return 'storage';
+    case BuildingType.GuardTower:
+      return 'tower';
+    case BuildingType.Fortress:
+      return 'fortress';
+    case BuildingType.Barracks:
+      return 'barracks';
+    case BuildingType.Healer:
+      return 'healer';
+    default:
+      return 'residence_s';
+  }
+}
+
+/** Full sprite key for a finished building (`nation_kind`). */
+export function buildingSpriteKey(
+  kind: BuildingType,
+  nation: 'romans' | 'vikings' | 'mayans',
+): string {
+  return `${nation}_${buildingSpriteSuffix(kind)}`;
+}
+
