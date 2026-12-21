@@ -52,9 +52,21 @@ import {
   RoomStatePayload,
   computeStateChecksum,
 } from '../core/MultiplayerNetcode';
+import { spriteNationKey } from './AssetManifest';
+import { inspectUnit } from '../game/UnitInspector';
+import { buildingSpriteKey, getBuildingSilhouette } from '../iso/BuildingSilhouettes';
 import { BASE_ANIM_PACE } from '../iso/IsoAnimationMath';
 import { IsoCamera } from '../iso/IsoCamera';
+import {
+  hitTestIsoWorld,
+  type IsoHitBuilding,
+  type IsoHitPortalGate,
+  type IsoHitTarget,
+  type IsoHitUnit,
+  type IsoHitVein,
+} from '../iso/IsoHitTest';
 import { IsoInputController } from '../iso/IsoInputController';
+import { isoDepth, tileToIso } from '../iso/IsoProjection';
 import {
   ActiveMapPing,
   ArrowFx,
@@ -168,7 +180,7 @@ export class IsoGameSession {
 
     this.input = new IsoInputController(this.canvas, this.camera, {
       getElevation: (tx, ty) => this.loop.map.get(Math.round(tx), Math.round(ty))?.elevation ?? 0,
-      onTapTile: (tx, ty) => this.handleTapTile(tx, ty),
+      onTapTile: (tx, ty, worldPt) => this.handleTapTile(tx, ty, worldPt),
       onHoverTile: (tx, ty) => this.handleHoverTile(tx, ty),
       onFirstInteraction: () => {
         this.sound.unlock();
@@ -862,11 +874,11 @@ export class IsoGameSession {
     return false;
   }
 
-  private handleTapTile(tx: number, ty: number): void {
+  private handleTapTile(tx: number, ty: number, worldPt?: { x: number; y: number }): void {
     const st = this.store.state;
     const localId = this.loop.localPlayerId;
 
-    // 1. Ally Map Ping Mode
+    // 1. Map Ping mode
     if (st.pingMode) {
       this.pings.push({ x: tx, y: ty, ownerId: localId, label: 'Look here!', age: 0 });
       this.mp?.client.sendMapPing(tx, ty, 'Look here!');
@@ -897,62 +909,91 @@ export class IsoGameSession {
       return;
     }
 
-    // 4. Smart Army / Specialist Tap Orders when units are selected
+    const hit = this.hitTestWorldPoint(tx, ty, worldPt);
+
+    // 4. Smart Army / Specialist Tap Orders when commandable units are selected
     if (this.selectedUnitIds.size > 0) {
-      const clickedOwnBuilding = this.findBuildingNear(tx, ty, localId);
-      if (clickedOwnBuilding) {
-        this.selectedUnitIds.clear();
-        this.selectedBuildingIndex = clickedOwnBuilding.index;
-        this.selectedVeinCoord = null;
-        this.syncStore();
-        return;
+      const commandableIds: number[] = [];
+      for (const id of this.selectedUnitIds) {
+        const u = this.loop.unitManager.getUnit(id);
+        if (
+          u &&
+          u.isAlive() &&
+          u.ownerId === localId &&
+          !u.isGarrisoned() &&
+          (u.canFight() || u.kind === UnitKind.Geologist)
+        ) {
+          commandableIds.push(u.id);
+        }
       }
 
-      const clickedEnemyUnit = this.loop.unitManager
-        .getAliveUnits()
-        .find(
-          (u) =>
-            this.loop.diplomacy.isHostile(localId, u.ownerId) &&
-            !u.isGarrisoned() &&
-            Math.hypot(u.x - tx, u.y - ty) <= 1.8,
-        );
-      const clickedEnemyBuilding = this.findHostileBuildingNear(tx, ty, localId, 3.2);
+      if (commandableIds.length > 0) {
+        if (hit?.kind === 'building') {
+          if (!hit.isHostile) {
+            this.selectedUnitIds.clear();
+            this.selectedBuildingIndex = hit.index;
+            this.selectedVeinCoord = null;
+            this.store.update({ activeTab: 'none' });
+            this.sound.play('select', 0.45);
+            this.syncStore();
+            return;
+          }
+          const tb = this.loop.economy.getBuilding(hit.index);
+          if (tb) {
+            this.dispatchCommand({
+              type: 'attack_move',
+              payload: {
+                ids: commandableIds,
+                x: tb.x,
+                y: tb.y,
+                buildingIndex: hit.index,
+              },
+            });
+            return;
+          }
+        }
 
-      if (
-        clickedEnemyBuilding &&
-        (!clickedEnemyUnit ||
-          Math.hypot(clickedEnemyBuilding.x - tx, clickedEnemyBuilding.y - ty) <=
-            Math.hypot(clickedEnemyUnit.x - tx, clickedEnemyUnit.y - ty) + 0.6)
-      ) {
+        if (hit?.kind === 'unit') {
+          if (hit.isHostile) {
+            const tu = this.loop.unitManager.getUnit(hit.id);
+            this.dispatchCommand({
+              type: 'attack_move',
+              payload: { ids: commandableIds, x: tu?.x ?? tx, y: tu?.y ?? ty },
+            });
+            return;
+          }
+          this.selectedBuildingIndex = null;
+          this.selectedVeinCoord = null;
+          this.selectedUnitIds.clear();
+          this.selectedUnitIds.add(hit.id);
+          this.store.update({ activeTab: 'none' });
+          this.sound.play('select', 0.45);
+          this.syncStore();
+          return;
+        }
+
         this.dispatchCommand({
-          type: 'attack_move',
-          payload: {
-            ids: Array.from(this.selectedUnitIds),
-            x: clickedEnemyBuilding.x,
-            y: clickedEnemyBuilding.y,
-            buildingIndex: clickedEnemyBuilding.index,
-          },
+          type: 'move_units',
+          payload: { ids: commandableIds, x: tx, y: ty },
         });
         return;
       }
+    }
 
-      this.dispatchCommand({
-        type: clickedEnemyUnit ? 'attack_move' : 'move_units',
-        payload: { ids: Array.from(this.selectedUnitIds), x: tx, y: ty },
-      });
+    // 5. Select the exact visual object under the pointer
+    if (hit?.kind === 'unit') {
+      this.selectedBuildingIndex = null;
+      this.selectedVeinCoord = null;
+      this.selectedUnitIds.clear();
+      this.selectedUnitIds.add(hit.id);
+      this.store.update({ activeTab: 'none' });
+      this.sound.play('select', 0.45);
+      this.syncStore();
       return;
     }
 
-    // 5. Select Building, Unit, or Discovered Ore Vein under finger
-    const tappedVein = this.findVisibleVeinNear(tx, ty, 1.8);
-    const veinDist = tappedVein ? Math.hypot(tappedVein.x - tx, tappedVein.y - ty) : Infinity;
-
-    const bld = this.findBuildingNear(tx, ty);
-    const bldDist = bld ? Math.hypot(bld.x - tx, bld.y - ty) : Infinity;
-    const directVeinOverridesBuilding =
-      tappedVein !== null && veinDist <= 1.25 && bldDist > 1.25 && veinDist < bldDist;
-    if (bld && !directVeinOverridesBuilding) {
-      this.selectedBuildingIndex = bld.index;
+    if (hit?.kind === 'building') {
+      this.selectedBuildingIndex = hit.index;
       this.selectedUnitIds.clear();
       this.selectedVeinCoord = null;
       this.store.update({ activeTab: 'none' });
@@ -961,28 +1002,17 @@ export class IsoGameSession {
       return;
     }
 
-    const tappedUnit = this.loop.unitManager
-      .getAliveUnits()
-      .find((u) => u.ownerId === localId && !u.isGarrisoned() && Math.hypot(u.x - tx, u.y - ty) <= 1.8);
-    const unitDist = tappedUnit ? Math.hypot(tappedUnit.x - tx, tappedUnit.y - ty) : Infinity;
-    const directVeinOverridesUnit =
-      tappedVein !== null && veinDist <= 1.15 && unitDist > 1.15 && veinDist < unitDist;
-    if (tappedUnit && !directVeinOverridesUnit) {
+    if (hit?.kind === 'vein') {
       this.selectedBuildingIndex = null;
-      this.selectedVeinCoord = null;
       this.selectedUnitIds.clear();
-      this.selectedUnitIds.add(tappedUnit.id);
+      this.selectedVeinCoord = { x: hit.x, y: hit.y };
+      this.store.update({ activeTab: 'none' });
       this.sound.play('select', 0.45);
       this.syncStore();
       return;
     }
 
-    // 5b. Tapping an explored Ancient Portal Gate shows its capture status
-    if (
-      this.loop.portalGate &&
-      (this.loop.state.showFullMap || this.loop.map.isExplored(this.loop.portalGate.x, this.loop.portalGate.y)) &&
-      Math.hypot(this.loop.portalGate.x - tx, this.loop.portalGate.y - ty) <= 2.2
-    ) {
+    if (hit?.kind === 'portal_gate' && this.loop.portalGate) {
       const g = this.loop.portalGate;
       this.sound.play('select', 0.45);
       if (g.captured || g.ownerId === localId) {
@@ -995,17 +1025,6 @@ export class IsoGameSession {
       return;
     }
 
-    // 5c. Tapping a discovered mountain mineral vein opens the ore deposit menu
-    if (tappedVein) {
-      this.selectedBuildingIndex = null;
-      this.selectedUnitIds.clear();
-      this.selectedVeinCoord = { x: tappedVein.x, y: tappedVein.y };
-      this.store.update({ activeTab: 'none' });
-      this.sound.play('select', 0.45);
-      this.syncStore();
-      return;
-    }
-
     // Clear selection on open ground tap
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
@@ -1014,28 +1033,107 @@ export class IsoGameSession {
     this.syncStore();
   }
 
-  private findVisibleVeinNear(tx: number, ty: number, maxDist = 1.8) {
-    const vein = this.loop.geologist.findDiscoveredVeinNear(tx, ty, maxDist);
-    if (!vein) return null;
-    if (!this.loop.state.showFullMap && !this.loop.map.isExplored(vein.x, vein.y)) {
-      return null;
-    }
-    return vein;
-  }
+  private hitTestWorldPoint(
+    tx: number,
+    ty: number,
+    worldPt?: { x: number; y: number },
+  ): IsoHitTarget | null {
+    const localId = this.loop.localPlayerId;
+    const map = this.loop.map;
+    const showFull = this.loop.state.showFullMap;
+    const pt =
+      worldPt ?? tileToIso(tx, ty, map.get(Math.round(tx), Math.round(ty))?.elevation ?? 0);
 
-  private findBuildingNear(tx: number, ty: number, onlyOwner?: number) {
-    let best = null;
-    let bestDist = 2.6;
+    const units: IsoHitUnit[] = [];
+    for (const u of this.loop.unitManager.getAliveUnits()) {
+      if (u.isGarrisoned() || u.isInsideBuilding) continue;
+      if (
+        !showFull &&
+        !this.loop.diplomacy.areAllies(localId, u.ownerId) &&
+        (map.get(Math.round(u.x), Math.round(u.y))?.visibility ?? 0) <= 0
+      ) {
+        continue;
+      }
+      const rp = this.renderer.getUnitRenderPos(u.id) ?? { x: u.x, y: u.y };
+      const elev = map.getHeightAt(rp.x, rp.y) / 0.6;
+      const pos = tileToIso(rp.x, rp.y, elev);
+      let unitZ = isoDepth(rp.x, rp.y, 19);
+      if (
+        u.assignedBuilding !== null &&
+        (u.workPhase === 'exiting_door' ||
+          u.workPhase === 'entering_door' ||
+          u.workPhase === 'walking_to_door')
+      ) {
+        const ab = this.loop.economy.getBuilding(u.assignedBuilding);
+        if (ab && Math.hypot(rp.x - ab.x, rp.y - ab.y) <= 1.45) {
+          unitZ = Math.max(unitZ, isoDepth(ab.x, ab.y, 24));
+        }
+      }
+      units.push({
+        id: u.id,
+        worldX: pos.x,
+        worldY: pos.y,
+        zIndex: unitZ,
+        ownerId: u.ownerId,
+        isHostile: this.loop.diplomacy.isHostile(localId, u.ownerId),
+      });
+    }
+
+    const buildings: IsoHitBuilding[] = [];
     for (const b of this.loop.economy.buildings) {
       if (b.hp <= 0 || b.destructionTimer !== null) continue;
-      if (onlyOwner !== undefined && b.ownerId !== onlyOwner) continue;
-      const d = Math.hypot(b.x - tx, b.y - ty);
-      if (d < bestDist) {
-        bestDist = d;
-        best = b;
+      const tile = map.get(b.x, b.y);
+      const explored = showFull || map.isExplored(b.x, b.y);
+      const visible = showFull || (tile?.visibility ?? 0) > 0;
+      if (!explored || (!visible && !this.loop.diplomacy.areAllies(localId, b.ownerId))) {
+        continue;
       }
+      const pos = tileToIso(b.x, b.y, tile?.elevation ?? 0);
+      const seatNation = spriteNationKey(this.loop.seatNations[b.ownerId] ?? 'romans');
+      const silhouette = getBuildingSilhouette(buildingSpriteKey(b.kind, seatNation));
+      buildings.push({
+        index: b.index,
+        worldX: pos.x,
+        worldY: pos.y,
+        zIndex: isoDepth(b.x, b.y, 21),
+        ownerId: b.ownerId,
+        isHostile: this.loop.diplomacy.isHostile(localId, b.ownerId),
+        silhouette,
+        constructionProgress: b.constructionProgress,
+      });
     }
-    return best;
+
+    const veins: IsoHitVein[] = [];
+    for (const v of this.loop.geologist.getAllVeins()) {
+      if (!v.discovered) continue;
+      if (!showFull && !map.isExplored(v.x, v.y)) continue;
+      const pos = tileToIso(v.x, v.y, map.get(v.x, v.y)?.elevation ?? 0);
+      veins.push({
+        x: v.x,
+        y: v.y,
+        worldX: pos.x,
+        worldY: pos.y,
+        zIndex: isoDepth(v.x, v.y, 12),
+      });
+    }
+
+    let portalGate: IsoHitPortalGate | null = null;
+    if (
+      this.loop.portalGate &&
+      (showFull || map.isExplored(this.loop.portalGate.x, this.loop.portalGate.y))
+    ) {
+      const g = this.loop.portalGate;
+      const pos = tileToIso(g.x, g.y, map.get(g.x, g.y)?.elevation ?? 0);
+      portalGate = {
+        x: g.x,
+        y: g.y,
+        worldX: pos.x,
+        worldY: pos.y,
+        zIndex: isoDepth(g.x, g.y, 21),
+      };
+    }
+
+    return hitTestIsoWorld(pt, this.camera.zoom, { units, buildings, veins, portalGate });
   }
 
   private findHostileBuildingNear(tx: number, ty: number, ownerId: number, maxDist = 3.2) {
@@ -1377,7 +1475,8 @@ export class IsoGameSession {
 
   syncStore(): void {
     const localId = this.loop.localPlayerId as SeatPlayerId;
-    const alive = this.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === localId);
+    const allAlive = this.loop.unitManager.getAliveUnits();
+    const alive = allAlive.filter((u) => u.ownerId === localId);
     const swordsmen = alive.filter((u) => u.kind === UnitKind.Swordsman || u.kind === UnitKind.SquadLeader).length;
     const archers = alive.filter((u) => u.kind === UnitKind.Bowman).length;
     const geologists = alive.filter((u) => u.kind === UnitKind.Geologist).length;
@@ -1403,7 +1502,7 @@ export class IsoGameSession {
                 b,
                 this.loop.economy,
                 this.loop.map,
-                this.loop.unitManager.getAliveUnits(),
+                allAlive,
                 status,
                 secondsPerTick,
                 this.loop.state.isPaused,
@@ -1454,8 +1553,20 @@ export class IsoGameSession {
 
     let selectedUnits: SelectedUnitsSnapshot | null = null;
     if (this.selectedUnitIds.size > 0) {
-      const sel = alive.filter((u) => this.selectedUnitIds.has(u.id));
+      const sel = allAlive.filter(
+        (u) =>
+          this.selectedUnitIds.has(u.id) &&
+          !u.isGarrisoned() &&
+          (this.loop.diplomacy.areAllies(localId, u.ownerId) ||
+            this.loop.state.showFullMap ||
+            (this.loop.map.get(Math.round(u.x), Math.round(u.y))?.visibility ?? 0) > 0),
+      );
       if (sel.length > 0) {
+        const hasCommandable = sel.some(
+          (u) =>
+            u.ownerId === localId &&
+            (u.canFight() || u.kind === UnitKind.Geologist),
+        );
         selectedUnits = {
           count: sel.length,
           ids: sel.map((u) => u.id),
@@ -1463,6 +1574,15 @@ export class IsoGameSession {
           archers: sel.filter((u) => u.kind === UnitKind.Bowman).length,
           geologists: sel.filter((u) => u.kind === UnitKind.Geologist).length,
           civilians: sel.filter((u) => !u.canFight() && u.kind !== UnitKind.Geologist).length,
+          hasCommandable,
+          primary:
+            sel.length === 1
+              ? inspectUnit(
+                  sel[0],
+                  this.loop.economy,
+                  this.loop.diplomacy.isHostile(localId, sel[0].ownerId),
+                )
+              : null,
         };
       } else {
         this.selectedUnitIds.clear();

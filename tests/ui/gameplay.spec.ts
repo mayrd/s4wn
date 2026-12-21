@@ -845,6 +845,183 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
   });
 
+  test('portrait phone (390x844): exact visual click selects settler near Castle & shows profession, ware, activity', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('response', (res) => {
+      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
+    });
+
+    await page.goto('/');
+    await page.getByTestId('btn-start-solo').click();
+    await expect(page.locator('#renderCanvas')).toBeVisible();
+    await expect(page.getByTestId('dock-build')).toBeVisible({ timeout: 20000 });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const s = (window as unknown as {
+              s4wnSession?: { camera: { y: number } };
+            }).s4wnSession;
+            return s?.camera.y ?? 0;
+          }),
+        { timeout: 15000 },
+      )
+      .toBeGreaterThan(0);
+
+    const clickTarget = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          camera: {
+            worldToScreen: (wx: number, wy: number) => { x: number; y: number };
+            zoom: number;
+          };
+          renderer: { getUnitRenderPos: (id: number) => { x: number; y: number } | null };
+          syncStore: () => void;
+          loop: {
+            state: { isPaused: boolean };
+            map: {
+              getHeightAt: (x: number, y: number) => number;
+              get: (x: number, y: number) => { elevation: number } | undefined;
+            };
+            economy: {
+              nextBuildingIndex: number;
+              buildings: Array<{
+                index: number;
+                kind: number;
+                x: number;
+                y: number;
+                hp: number;
+                maxHp: number;
+                constructionProgress: number;
+                isActive: boolean;
+                productionProgress: number;
+                productionCounter: number;
+                inputBuffer: number[];
+                outputBuffer: number[];
+                assignedSettlers: number[];
+                maxSettlers: number;
+                destructionTimer: number | null;
+                destructionProgress: number | null;
+                ownerId: number;
+                garrisonUnitIds: number[];
+              }>;
+            };
+            unitManager: {
+              spawnUnit: (kind: number, x: number, y: number) => {
+                id: number;
+                ownerId: number;
+                assignedBuilding: number | null;
+                state: number;
+                workPhase: string;
+                carrying: { resource: number; amount: number } | null;
+                x: number;
+                y: number;
+              };
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const castle = s.loop.economy.buildings.find((b) => b.kind === 0 && b.ownerId === 1);
+      if (!castle) throw new Error('Missing player Castle');
+
+      // Pause sim so the worker holds position right beside the Castle silhouette
+      s.loop.state.isPaused = true;
+
+      const farmIdx = s.loop.economy.nextBuildingIndex++;
+      s.loop.economy.buildings.push({
+        index: farmIdx,
+        kind: 10, // BuildingType.Farm
+        x: castle.x + 6,
+        y: castle.y + 4,
+        hp: 200,
+        maxHp: 200,
+        constructionProgress: 1.0,
+        isActive: true,
+        productionProgress: 0,
+        productionCounter: 0,
+        inputBuffer: new Array(29).fill(0),
+        outputBuffer: new Array(29).fill(0),
+        assignedSettlers: [],
+        maxSettlers: 1,
+        destructionTimer: null,
+        destructionProgress: null,
+        ownerId: 1,
+        garrisonUnitIds: [],
+      });
+
+      const tx = castle.x - 1.2;
+      const ty = castle.y + 1.0;
+      const worker = s.loop.unitManager.spawnUnit(3, tx, ty); // UnitKind.Worker
+      worker.ownerId = 1;
+      worker.assignedBuilding = farmIdx;
+      worker.state = 1; // UnitState.Moving
+      worker.workPhase = 'walking_to_door';
+      worker.carrying = { resource: 0, amount: 1 }; // ResourceType.Wood
+      s.syncStore();
+
+      const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
+      const rect = canvas.getBoundingClientRect();
+      const rp = { x: tx, y: ty };
+      const elev = s.loop.map.getHeightAt(rp.x, rp.y) / 0.6;
+      const wx = (rp.x - rp.y) * 32;
+      const wy = (rp.x + rp.y) * 16 - elev * 10 - 10;
+      const sp = s.camera.worldToScreen(wx, wy);
+
+      // Empty ground spot well inside the 390x844 viewport and away from Castle/Farm/units
+      const ex = castle.x - 4.0;
+      const ey = castle.y - 4.0;
+      const eElev = s.loop.map.getHeightAt(ex, ey) / 0.6;
+      const esp = s.camera.worldToScreen((ex - ey) * 32, (ex + ey) * 16 - eElev * 10);
+
+      return {
+        unitX: rect.left + sp.x,
+        unitY: rect.top + sp.y,
+        emptyX: rect.left + esp.x,
+        emptyY: rect.top + esp.y,
+      };
+    });
+
+    await page.waitForTimeout(150);
+    await page.mouse.click(clickTarget.unitX, clickTarget.unitY);
+
+    await expect(page.getByTestId('unit-inspector-card')).toBeVisible();
+    await expect(page.getByTestId('unit-profession')).toContainText('Farmer');
+    await expect(page.getByTestId('unit-carrying')).toContainText('Wood');
+    await expect(page.getByTestId('unit-activity')).toContainText('Going to Farm');
+
+    // Switch live to German and confirm localized profession, ware, and activity
+    await page.getByTestId('btn-menu').click();
+    await page.getByTestId('pause-lang-de').click();
+    await page.getByRole('button', { name: /Fortsetzen/i }).click();
+
+    await expect(page.getByTestId('unit-profession')).toContainText('Bauer');
+    await expect(page.getByTestId('unit-carrying')).toContainText('Holz');
+    await expect(page.getByTestId('unit-activity')).toContainText('Geht zur Getreidefarm');
+
+    // Restore English for test isolation
+    await page.getByTestId('btn-menu').click();
+    await page.getByTestId('pause-lang-en').click();
+    await page.getByRole('button', { name: /Resume/i }).click();
+
+    // Tapping open ground away from buildings clears selection instead of grabbing nearby Castle
+    await page.mouse.click(clickTarget.emptyX, clickTarget.emptyY);
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
+
+    expect(failedResponses, `Failed HTTP responses:\n${failedResponses.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+    expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+  });
+
   test('URL deep-link ?room=K7MP pre-fills the Couch Join input automatically', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?room=K7MP');

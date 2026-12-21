@@ -892,6 +892,34 @@ button:disabled {
   margin-bottom: 8px;
 }
 
+.m-status-pill.is-hostile {
+  background: rgba(229, 83, 75, 0.24);
+  color: #ffb8b4;
+}
+
+.m-unit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.m-unit-val {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+  text-align: right;
+  color: var(--text);
+}
+
+.m-unit-empty {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .m-dist-list {
   display: flex;
   flex-direction: column;

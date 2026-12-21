@@ -12,7 +12,7 @@ import { IsoCamera } from './IsoCamera';
 
 export interface IsoInputCallbacks {
   getElevation: (tx: number, ty: number) => number;
-  onTapTile: (tx: number, ty: number) => void;
+  onTapTile: (tx: number, ty: number, worldPt: { x: number; y: number }) => void;
   onHoverTile: (tx: number, ty: number) => void;
   onFirstInteraction?: () => void;
 }
@@ -134,8 +134,9 @@ export class IsoInputController {
 
     const pt = this.getCanvasPoint(e);
     if (!this.dragged && this.pointers.size === 0) {
+      const worldPt = this.camera.screenToWorld(pt.x, pt.y);
       const tile = this.camera.screenToTile(pt.x, pt.y, this.cb.getElevation);
-      this.cb.onTapTile(Math.round(tile.x), Math.round(tile.y));
+      this.cb.onTapTile(Math.round(tile.x), Math.round(tile.y), worldPt);
     } else if (this.dragged && this.pointers.size === 0) {
       // Smooth couch scrolling inertia when releasing a flick
       const speed = Math.hypot(p.vx, p.vy);

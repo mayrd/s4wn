@@ -4,7 +4,13 @@ import { BuildingType, ResourceType } from '../economy/types';
 import { hasOutdoorWorkArea } from '../game/BuildCapabilities';
 import { mineKindForMineral } from '../game/GeologistSystem';
 import { useTranslation } from '../i18n/i18n';
-import { tBuildingName, tBuildingStatus, tResourceName } from '../i18n/gameNames';
+import {
+  tBuildingName,
+  tBuildingStatus,
+  tResourceName,
+  tSettlerProfession,
+  tUnitActivity,
+} from '../i18n/gameNames';
 import { ResourceIcon } from './ResourceIcon';
 
 export function SelectionPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
@@ -259,17 +265,119 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
   }
 
   if (u) {
+    if (u.count === 1 && u.primary) {
+      const p = u.primary;
+      const isOwn = p.ownerId === state.localPlayerId;
+      const hpPct = Math.round((p.hp / Math.max(1, p.maxHp)) * 100);
+      const showHp = p.isCommandable || p.hp < p.maxHp;
+      const pillLabel = !isOwn
+        ? p.isHostile
+          ? t('m.sel.unitEnemy')
+          : t('m.sel.unitAlly')
+        : p.isCommandable
+          ? t('m.sel.squadHint')
+          : null;
+
+      return (
+        <section class="m-context-sheet" data-testid="selection-sheet">
+          <div class="m-sheet-header">
+            <div>
+              <strong class="m-sheet-title" data-testid="unit-profession">
+                {tSettlerProfession(p.profession, locale)}
+              </strong>
+              {pillLabel && (
+                <span class={`m-status-pill ${!isOwn && p.isHostile ? 'is-hostile' : ''}`}>
+                  {pillLabel}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              class="m-close-btn"
+              data-testid="btn-close-selection"
+              aria-label={t('m.sel.close')}
+              onClick={() => store.commands.clearSelection()}
+            >
+              ✕
+            </button>
+          </div>
+
+          {showHp && (
+            <div class="m-hp-row">
+              <div class="m-hp-track">
+                <div class="m-hp-fill" style={{ width: `${hpPct}%` }} />
+              </div>
+              <small>
+                {p.hp}/{p.maxHp} {t('m.sel.hp')}
+              </small>
+            </div>
+          )}
+
+          <div class="m-prod-card" data-testid="unit-inspector-card">
+            <div class="m-unit-row" data-testid="unit-type">
+              <span class="m-prod-lbl">{t('m.sel.unitType')}</span>
+              <span class="m-unit-val">
+                <b>{tSettlerProfession(p.profession, locale)}</b>
+                {p.workplaceKind !== null && (
+                  <small class="m-muted">· {tBuildingName(p.workplaceKind, locale)}</small>
+                )}
+              </span>
+            </div>
+            <div class="m-unit-row" data-testid="unit-carrying">
+              <span class="m-prod-lbl">{t('m.sel.unitCarrying')}</span>
+              <span class="m-unit-val">
+                {p.carrying !== null ? (
+                  <span class="m-prod-chip" title={tResourceName(p.carrying, locale)}>
+                    <ResourceIcon resource={p.carrying} size={13} />
+                    <b>{tResourceName(p.carrying, locale)}</b>
+                  </span>
+                ) : (
+                  <span class="m-unit-empty">{t('m.sel.carryingNothing')}</span>
+                )}
+              </span>
+            </div>
+            <div class="m-unit-row" data-testid="unit-activity">
+              <span class="m-prod-lbl">{t('m.sel.unitActivity')}</span>
+              <span class="m-unit-val">
+                <b>{tUnitActivity(p.activity, locale)}</b>
+              </span>
+            </div>
+          </div>
+
+          {u.hasCommandable && (
+            <div class="m-action-row">
+              <button
+                type="button"
+                class="m-action-btn primary"
+                onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
+              >
+                ⚔️ {t('m.sel.attackNearest')}
+              </button>
+              <button
+                type="button"
+                class="m-action-btn"
+                onClick={() => store.commands.issueUnitStanceOrStop('stop')}
+              >
+                ✋ {t('m.sel.stop')}
+              </button>
+            </div>
+          )}
+        </section>
+      );
+    }
+
     return (
       <section class="m-context-sheet" data-testid="selection-sheet">
         <div class="m-sheet-header">
           <div>
             <strong class="m-sheet-title">{t('m.sel.squadTitle', { count: u.count })}</strong>
-            <span class="m-status-pill">{t('m.sel.squadHint')}</span>
+            {u.hasCommandable && <span class="m-status-pill">{t('m.sel.squadHint')}</span>}
           </div>
           <button
             type="button"
             class="m-close-btn"
             data-testid="btn-close-selection"
+            aria-label={t('m.sel.close')}
             onClick={() => store.commands.clearSelection()}
           >
             ✕
@@ -281,22 +389,24 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           {u.geologists > 0 && <span>⛏️ {u.geologists}</span>}
           {u.civilians > 0 && <span>👤 {u.civilians}</span>}
         </div>
-        <div class="m-action-row">
-          <button
-            type="button"
-            class="m-action-btn primary"
-            onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
-          >
-            ⚔️ {t('m.sel.attackNearest')}
-          </button>
-          <button
-            type="button"
-            class="m-action-btn"
-            onClick={() => store.commands.issueUnitStanceOrStop('stop')}
-          >
-            ✋ {t('m.sel.stop')}
-          </button>
-        </div>
+        {u.hasCommandable && (
+          <div class="m-action-row">
+            <button
+              type="button"
+              class="m-action-btn primary"
+              onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
+            >
+              ⚔️ {t('m.sel.attackNearest')}
+            </button>
+            <button
+              type="button"
+              class="m-action-btn"
+              onClick={() => store.commands.issueUnitStanceOrStop('stop')}
+            >
+              ✋ {t('m.sel.stop')}
+            </button>
+          </div>
+        )}
       </section>
     );
   }
