@@ -56,6 +56,8 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('build-btn-5')).toBeVisible(); // Weaponsmith
     await page.getByTestId('build-subtab-settlement').click();
     await expect(page.getByTestId('build-btn-82')).toBeVisible(); // SmallResidence
+    await expect(page.getByTestId('build-housing-82')).toContainText('+10');
+    await expect(page.getByTestId('build-housing-83')).toContainText('+30');
     await expect(page.getByTestId('build-btn-18')).toHaveCount(0); // GuardTower moved to Military
     await page.getByTestId('build-subtab-military').click();
     await expect(page.getByTestId('build-btn-18')).toBeVisible(); // GuardTower
@@ -423,6 +425,82 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();
+    await expect(page.getByTestId('settlers-housing-summary')).toHaveText('28/28');
+
+    // Complete a SmallResidence -> immediately 38/38 + housing-info card (+10), then demolish -> 28/28
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          loop: {
+            update: (dt: number) => void;
+            economy: {
+              nextBuildingIndex: number;
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                maxHp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isActive: boolean;
+                productionProgress: number;
+                productionCounter: number;
+                inputBuffer: number[];
+                outputBuffer: number[];
+                assignedSettlers: number[];
+                maxSettlers: number;
+                destructionTimer: null;
+                destructionProgress: null;
+                garrisonUnitIds: number[];
+              }>;
+            };
+          };
+        };
+      }).s4wnSession!;
+      const castle = s.loop.economy.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0)!;
+      const idx = s.loop.economy.nextBuildingIndex++;
+      s.loop.economy.buildings.push({
+        index: idx,
+        kind: 82, // BuildingType.SmallResidence
+        x: castle.x + 5,
+        y: castle.y + 1,
+        hp: 150,
+        maxHp: 150,
+        constructionProgress: 1.0,
+        isActive: true,
+        productionProgress: 0,
+        productionCounter: 0,
+        inputBuffer: new Array(29).fill(0),
+        outputBuffer: new Array(29).fill(0),
+        assignedSettlers: [],
+        maxSettlers: 0,
+        destructionTimer: null,
+        destructionProgress: null,
+        ownerId: 1,
+        garrisonUnitIds: [],
+      });
+      s.loop.update(0.45);
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = idx;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('settlers-housing-summary')).toHaveText('38/38');
+
+    // Close settlers drawer so SelectionPanel shows the SmallResidence housing card & demolish button
+    await page.getByTestId('dock-settlers').click();
+    await expect(page.getByTestId('housing-info')).toBeVisible();
+    await expect(page.getByTestId('housing-info')).toContainText('+10');
+    await page.locator('.m-action-btn.danger').click();
+    await page.locator('.m-action-btn.danger').click();
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
+
+    await page.getByTestId('dock-settlers').click();
+    await expect(page.getByTestId('settlers-housing-summary')).toHaveText('28/28');
 
     await page.getByTestId('dock-economy').click();
     await expect(page.getByTestId('economy-drawer')).toBeVisible();

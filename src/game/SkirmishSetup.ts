@@ -140,7 +140,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.logistics.spawnItem(ResourceType.Stone, px - 1, py - 2);
   }
 
-  // Starting settlers (14 Settlers + 4 Workers = 18 civilians) & small escort
+  // Starting settlers (19 Settlers + 4 Workers = 23 civilians) & small escort (+ 2 Castle garrison = 28)
   const pUnits: Array<[UnitKind, number, number]> = [
     [UnitKind.Settler, px + 2, py + 1],
     [UnitKind.Settler, px + 3, py + 1],
@@ -156,6 +156,11 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     [UnitKind.Settler, px + 3, py - 1],
     [UnitKind.Settler, px + 2, py - 2],
     [UnitKind.Settler, px + 3, py - 2],
+    [UnitKind.Settler, px + 1, py - 2],
+    [UnitKind.Settler, px + 0, py - 2],
+    [UnitKind.Settler, px - 1, py - 2],
+    [UnitKind.Settler, px - 2, py - 2],
+    [UnitKind.Settler, px + 0, py + 3],
     [UnitKind.Worker, px - 2, py + 1],
     [UnitKind.Worker, px - 2, py + 2],
     [UnitKind.Worker, px - 3, py + 1],
@@ -207,8 +212,9 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     loop.enemyAI.setDifficulty(config.difficulty);
   }
 
-  // Compute initial territory & fog of war immediately
+  // Compute initial territory, housing sync & fog of war immediately
   loop.territoryManager.updateTerritory();
+  loop.syncHousingPopulation();
   loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01); // Advance 1 tick so visibility & territory are populated
 
   return loop;

@@ -33,6 +33,12 @@ import {
   restoreCampaignState,
   serializeCampaignState,
 } from './CampaignMissions';
+import {
+  computeOwnerHousingCap,
+  isActiveHousingBuilding,
+  syncSettlementHousing,
+  type HousingSyncResult,
+} from './HousingSystem';
 
 export interface GameState {
   gameTime: number;
@@ -95,6 +101,7 @@ export class GameLoop {
   private trackedPlayerUnits = new Set<number>();
   private trackedEnemyUnits = new Set<number>();
   private autoGarrisonPausedUntil = new Map<number, number>();
+  private spawnedHousingBuildingIds = new Set<number>();
 
   /** Temporarily suppress auto-garrison for a building (e.g. after manually deploying soldiers). */
   pauseAutoGarrisonForBuilding(buildingIndex: number, ticks = 75): void {
@@ -374,7 +381,7 @@ export class GameLoop {
 
     // Autonomous Geologist surveying
     this.tickAutonomousSpecialists();
-    this.tickResidences();
+    this.syncHousingPopulation();
     this.tickSettlementAlerts();
 
     // Update territory (only on full ticks for performance)
@@ -609,26 +616,9 @@ export class GameLoop {
     }
   }
 
-  /** Total settlement housing capacity (base 28 + completed Residences). */
+  /** Total settlement housing capacity (Castle 28 + completed Residences). */
   getHousingCap(ownerId = 1): number {
-    if (!this.economy?.buildings) return 28;
-    const residences = this.economy.buildings.filter(
-      (b) =>
-        b.constructionProgress >= 1.0 &&
-        b.ownerId === ownerId &&
-        (b.kind === BuildingType.SmallResidence ||
-          b.kind === BuildingType.MediumResidence ||
-          b.kind === BuildingType.LargeResidence),
-    );
-    return (
-      28 +
-      residences.reduce(
-        (sum, b) =>
-          sum +
-          (b.kind === BuildingType.LargeResidence ? 24 : b.kind === BuildingType.MediumResidence ? 14 : 8),
-        0,
-      )
-    );
+    return computeOwnerHousingCap(this.economy?.buildings, ownerId);
   }
 
   /** Count unassigned civilian settlers (available for hauling, construction, or staffing buildings). */
@@ -984,30 +974,17 @@ export class GameLoop {
     }
   }
 
-  /** Completed Residences generate new free Settlers up to settlement housing capacity. */
-  private tickResidences(): void {
-    if (this.state.ticks % 140 !== 0) return;
-    if (!this.economy?.buildings || typeof this.unitManager.spawnUnit !== 'function') return;
-
-    const residences = this.economy.buildings.filter(
-      (b) =>
-        b.constructionProgress >= 1.0 &&
-        b.ownerId === 1 &&
-        (b.kind === BuildingType.SmallResidence ||
-          b.kind === BuildingType.MediumResidence ||
-          b.kind === BuildingType.LargeResidence),
+  /** Immediately synchronize every non-AI owner with active housing so population === housingCap 1:1. */
+  public syncHousingPopulation(): HousingSyncResult {
+    const aiOwners = new Set<number>(this.aiControllers.map((ai) => ai.ownerId));
+    return syncSettlementHousing(
+      this.economy,
+      this.unitManager,
+      this.map,
+      this.constructionManager,
+      aiOwners,
+      this.spawnedHousingBuildingIds,
     );
-    if (residences.length === 0) return;
-
-    const housingCap = this.getHousingCap(1);
-    const currentPop = this.unitManager
-      .getAliveUnits()
-      .filter((u) => u.ownerId === 1).length;
-    if (currentPop >= housingCap) return;
-
-    const home = residences[Math.floor(this.state.ticks / 140) % residences.length];
-    const spawned = this.unitManager.spawnUnit(UnitKind.Settler, home.x, Math.min(this.map.height - 2, home.y + 1));
-    spawned.ownerId = 1;
   }
 
   private isNearMountain(cx: number, cy: number, radius: number): boolean {
@@ -1326,6 +1303,13 @@ export class GameLoop {
     }
     this.matchStatsSeeded = false;
     this.autoGarrisonPausedUntil.clear();
+    this.spawnedHousingBuildingIds.clear();
+    for (const b of this.economy.buildings) {
+      if (isActiveHousingBuilding(b)) {
+        this.spawnedHousingBuildingIds.add(b.index);
+      }
+    }
+    this.syncHousingPopulation();
     this.tickAccumulator = 0;
 
     // Ensure territory & visibility are immediately coherent on frame 1 after load

@@ -3,6 +3,7 @@ import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType, ResourceType } from '../economy/types';
 import { hasOutdoorWorkArea } from '../game/BuildCapabilities';
 import { mineKindForMineral } from '../game/GeologistSystem';
+import { buildingHousingCapacity, isResidenceBuilding } from '../game/HousingSystem';
 import { useTranslation } from '../i18n/i18n';
 import {
   tBuildingName,
@@ -11,7 +12,7 @@ import {
   tSettlerProfession,
   tUnitActivity,
 } from '../i18n/gameNames';
-import { ResourceIcon } from './ResourceIcon';
+import { ResourceIcon, SettlerIcon } from './ResourceIcon';
 
 export function SelectionPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
@@ -32,6 +33,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
     const isBarracks = isOwn && isComplete && b.kind === BuildingType.Barracks;
     const canGarrison = isOwn && isComplete && b.garrisonCap > 0;
     const canDemolish = isOwn && b.kind !== BuildingType.Castle;
+    const housingBonus = isOwn ? buildingHousingCapacity(b.kind) : 0;
     const hpPct = Math.round((b.hp / Math.max(1, b.maxHp)) * 100);
     const prod = isOwn ? b.production : null;
     const prodStateLabel = prod
@@ -165,6 +167,26 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {housingBonus > 0 && (
+          <div class="m-prod-card" data-testid="housing-info">
+            <div class="m-prod-top">
+              <span class="m-prod-lbl">{t('sel.housingTitle')}</span>
+              <span class="m-prod-chip m-housing-chip">
+                <SettlerIcon size={13} />
+                <b>{t('sel.housingBonus', { cap: housingBonus })}</b>
+              </span>
+            </div>
+            <div class="m-vein-hint">
+              {isResidenceBuilding(b.kind)
+                ? t('sel.housingNote', {
+                    pop: state.army.housingUsed,
+                    max: state.army.housingCap,
+                  })
+                : `${t('sel.castleNote')} (${state.army.housingUsed}/${state.army.housingCap})`}
+            </div>
           </div>
         )}
 

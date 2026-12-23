@@ -477,7 +477,10 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
       [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
       [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
-      [UnitKind.Settler, -2, 1],
+      [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
+      [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
+      [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
+      [UnitKind.Settler, 3, -1],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
       [UnitKind.Geologist, 4, -1],
       [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Swordsman, 3, 4],
@@ -501,6 +504,8 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
       [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
       [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
+      [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
+      [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
       [UnitKind.Geologist, 4, -1],
       [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Swordsman, 3, 3],
@@ -574,10 +579,11 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
     passiveAi: !isCh1,
   };
 
-  // Initial territory, gate ownership, visibility, and first tick
+  // Initial territory, gate ownership, visibility, housing sync, and first tick
   loop.territoryManager.updateTerritory();
   gate.ownerId = loop.map.get(gate.x, gate.y)?.territory ?? 0;
   gate.captured = gate.ownerId === loop.localPlayerId;
+  loop.syncHousingPopulation();
   loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
 
   return loop;

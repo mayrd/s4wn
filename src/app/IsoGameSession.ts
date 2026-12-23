@@ -675,8 +675,32 @@ export class IsoGameSession {
         break;
       }
       case 'demolish_building': {
-        const res = this.loop.economy.demolishBuilding(Number(p.buildingIndex));
+        const buildingIndex = Number(p.buildingIndex);
+        const target = this.loop.economy.getBuilding(buildingIndex);
+        const dropOriginX = target?.x ?? 0;
+        const dropOriginY = target?.y ?? 0;
+        const res = this.loop.economy.demolishBuilding(buildingIndex);
         if (res.ok) {
+          for (const unitId of res.releasedUnitIds) {
+            const unit = this.loop.unitManager.getUnit(unitId);
+            if (!unit || !unit.isAlive()) continue;
+            if (unit.assignedBuilding === buildingIndex) {
+              unit.assignedBuilding = null;
+              unit.workPhase = 'idle';
+            }
+            if (unit.isGarrisoned() && unit.garrisonBuildingIndex === buildingIndex) {
+              unit.ungarrison();
+              const drop = resolveDoorwayDropTile(
+                this.loop.map,
+                target ? dropOriginX : unit.x,
+                target ? dropOriginY : unit.y,
+              );
+              unit.x = drop.x;
+              unit.y = drop.y;
+              unit.state = UnitState.Idle;
+            }
+          }
+          this.loop.syncHousingPopulation();
           this.loop.territoryManager.updateTerritory();
           this.loop.refreshVisibility();
           if (ownerId === this.loop.localPlayerId) {

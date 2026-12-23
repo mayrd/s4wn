@@ -114,11 +114,11 @@ describe('Military Tactics & Siege Polish', () => {
   });
 
   it('EnemyAI emits raid warning events that GameLoop forwards to AlertInbox and combatVisualEvents', () => {
-    const map = makeFlatGrassMap(24);
+    const map = makeFlatGrassMap(32);
     const loop = new GameLoop(map);
-    loop.enemyAI.setDifficulty('hard'); // raidInterval = 100, raidMinSquad = 4
+    loop.enemyAI.setDifficulty('hard'); // raidInterval = 400, raidMinSquad = 4
 
-    // Place Player 1 Castle and Enemy Castle
+    // Place Player 1 Castle and Enemy Castle well beyond ALERT_RADIUS (16) even with 28 starting settlers
     loop.economy.buildings.push(
       {
         index: loop.economy.nextBuildingIndex++,
@@ -143,8 +143,8 @@ describe('Military Tactics & Siege Polish', () => {
       {
         index: loop.economy.nextBuildingIndex++,
         kind: BuildingType.Castle,
-        x: 18,
-        y: 18,
+        x: 26,
+        y: 26,
         hp: 400,
         maxHp: 400,
         constructionProgress: 1.0,
@@ -164,7 +164,7 @@ describe('Military Tactics & Siege Polish', () => {
 
     // Spawn 5 idle enemy fighters at the enemy base
     for (let i = 0; i < 5; i++) {
-      const e = loop.unitManager.spawnUnit(UnitKind.Swordsman, 17, 17);
+      const e = loop.unitManager.spawnUnit(UnitKind.Swordsman, 25, 25);
       e.ownerId = 2;
       e.stance = UnitStance.StandGround;
     }

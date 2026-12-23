@@ -3,7 +3,8 @@ import { BuildingType, ResourceType, buildCost } from '../economy/types';
 import { BUILD_MENU_ITEMS, BUILD_SUBTAB_ORDER } from '../economy/buildCategories';
 import { getDecorationsForNation } from '../game/Decorations';
 import { getBuildingUnlockStage } from '../game/CampaignMissions';
-import { ResourceIcon } from './ResourceIcon';
+import { buildingHousingCapacity } from '../game/HousingSystem';
+import { ResourceIcon, SettlerIcon } from './ResourceIcon';
 import { useTranslation } from '../i18n/i18n';
 import type { TranslationKey } from '../i18n/translations';
 import { tBuildingName } from '../i18n/gameNames';
@@ -72,6 +73,7 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
                 ? getBuildingUnlockStage(opt.kind, state.campaign.missionId)
                 : 1;
             const costs = buildCost(opt.kind);
+            const housingBonus = buildingHousingCapacity(opt.kind);
             return (
               <button
                 type="button"
@@ -111,6 +113,15 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
                         </span>
                       );
                     })}
+                    {housingBonus > 0 && (
+                      <span
+                        class="m-cost-chip m-housing-chip"
+                        data-testid={`build-housing-${opt.kind}`}
+                      >
+                        <SettlerIcon size={12} />
+                        <span>+{housingBonus}</span>
+                      </span>
+                    )}
                   </div>
                 )}
               </button>
