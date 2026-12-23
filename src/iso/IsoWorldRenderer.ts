@@ -55,6 +55,12 @@ import {
 } from './IsoAnimationMath';
 import { IsoCamera } from './IsoCamera';
 import { computeTileBorderStones } from './IsoBorderStones';
+import {
+  PORTAL_ANCHOR_Y,
+  PORTAL_GATE_LAYOUT,
+  PORTAL_GATE_SPRITE,
+  computePortalGateAnimation,
+} from './IsoPortalGate';
 import { ISO_HALF_H, ISO_HALF_W, isoDepth, tileToIso } from './IsoProjection';
 import {
   FLAT_TERRAIN_ANCHOR_Y,
@@ -1301,69 +1307,95 @@ export class IsoWorldRenderer {
     localPlayerId: number,
     visible: boolean,
   ): void {
-    const t = this.elapsed;
-    const isCaptured = gate.captured || gate.ownerId === localPlayerId;
-    const isEnemy = gate.ownerId !== 0 && !isCaptured;
-    const outerCol = isCaptured ? 0xffd859 : isEnemy ? 0xff5a4a : 0x38d9f5;
-    const coreCol = isCaptured ? 0xfff5b8 : isEnemy ? 0xffb454 : 0x9ef2ff;
-    const dimAlpha = visible ? 1.0 : 0.62;
+    const anim = computePortalGateAnimation(
+      this.elapsed,
+      gate.ownerId,
+      gate.captured,
+      localPlayerId,
+      visible,
+    );
+    const { vortexOffset, runeOffset, brazierOffsets, pedimentOffset } = PORTAL_GATE_LAYOUT;
 
-    const g = this.doorPool.acquire();
-    g.alpha = dimAlpha;
-    g.zIndex = isoDepth(gate.x, gate.y, 21);
+    // 1. Hand-painted Settlers-II-style stone portal gate monument
+    const gateSp = this.worldPool.acquire(this.sprites.get(PORTAL_GATE_SPRITE));
+    gateSp.anchor.set(0.5, PORTAL_ANCHOR_Y);
+    gateSp.position.set(pos.x, pos.y);
+    gateSp.zIndex = isoDepth(gate.x, gate.y, 21);
+    if (!visible) gateSp.tint = 0x9aa8b8;
 
-    // Ground shadow & stepped Roman stone plinth
-    g.ellipse(pos.x, pos.y + 4, 34, 15).fill({ color: 0x0b151e, alpha: 0.34 });
-    g.ellipse(pos.x, pos.y + 1, 29, 13).fill({ color: 0x6b675e });
-    g.ellipse(pos.x, pos.y - 2, 24, 10.5).fill({ color: 0x9c9689 });
-    g.ellipse(pos.x, pos.y - 4, 19, 8).fill({ color: 0xc8c2b4 });
+    // 2. Layered swirling portal vortex clipped pixel-exact to the stone archway interior
+    const vOuter = this.worldPool.acquire(this.sprites.get(anim.vortexKey));
+    vOuter.anchor.set(0.5, 0.5);
+    vOuter.position.set(pos.x + vortexOffset.x, pos.y + vortexOffset.y);
+    vOuter.tint = anim.outerColor;
+    vOuter.alpha = anim.vortexAlpha;
+    vOuter.zIndex = isoDepth(gate.x, gate.y, 21.2);
 
-    // Glowing mystic portal vortex inside the arch
-    const pulse = 1 + Math.sin(t * 3.8) * 0.08;
-    g.ellipse(pos.x, pos.y - 26, 13 * pulse, 20 * pulse).fill({ color: outerCol, alpha: 0.45 });
-    g.ellipse(pos.x, pos.y - 26, 9 * pulse, 15 * pulse).fill({ color: coreCol, alpha: 0.78 });
-    const swirlAng = t * 2.2;
-    g.ellipse(
-      pos.x + Math.cos(swirlAng) * 3.2,
-      pos.y - 26 + Math.sin(swirlAng) * 4.8,
-      3.5,
-      6.2,
-    ).stroke({ color: 0xffffff, width: 1.6, alpha: 0.75 });
+    const vInner = this.worldPool.acquire(this.sprites.get(anim.vortexInnerKey));
+    vInner.anchor.set(0.5, 0.5);
+    vInner.position.set(pos.x + vortexOffset.x, pos.y + vortexOffset.y);
+    vInner.scale.set(0.72 * anim.vortexPulseScale);
+    vInner.tint = anim.coreColor;
+    vInner.alpha = anim.vortexInnerAlpha;
+    vInner.zIndex = isoDepth(gate.x, gate.y, 21.35);
 
-    // Twin carved stone pillars & keystone arch
-    g.roundRect(pos.x - 21, pos.y - 44, 9, 43, 2).fill({ color: 0x7e786c });
-    g.roundRect(pos.x - 19, pos.y - 43, 5, 41, 1).fill({ color: 0xbab3a4 });
-    g.roundRect(pos.x + 12, pos.y - 44, 9, 43, 2).fill({ color: 0x7e786c });
-    g.roundRect(pos.x + 14, pos.y - 43, 5, 41, 1).fill({ color: 0xbab3a4 });
+    // 3. Pulsing arcane arch bounce light, keystone, pediment medallion & side sun emblems
+    const runeSp = this.worldPool.acquire(this.sprites.get(anim.runeKey));
+    runeSp.anchor.set(0.5, 0.5);
+    runeSp.position.set(pos.x + runeOffset.x, pos.y + runeOffset.y);
+    runeSp.tint = anim.outerColor;
+    runeSp.alpha = anim.runeAlpha;
+    runeSp.zIndex = isoDepth(gate.x, gate.y, 21.5);
 
-    // Top lintel & rounded arch crown
-    g.roundRect(pos.x - 24, pos.y - 51, 48, 10, 3).fill({ color: 0x6f6a5f });
-    g.roundRect(pos.x - 22, pos.y - 49, 44, 6, 2).fill({ color: 0xc8c2b4 });
-    g.roundRect(pos.x - 8, pos.y - 56, 16, 9, 3).fill({ color: outerCol, alpha: 0.92 });
-    g.roundRect(pos.x - 5, pos.y - 53, 10, 4, 1.5).fill({ color: coreCol });
+    // 4. Staggered flickering flames & warm firelight pools in both flanking bronze braziers
+    const flameKeys = [anim.flameKeyLeft, anim.flameKeyRight] as const;
+    for (let i = 0; i < 2; i++) {
+      const bOff = brazierOffsets[i];
+      const bx = pos.x + bOff.x;
+      const by = pos.y + bOff.y;
+      const bGlow = this.worldPool.acquire(this.sprites.get(`anim_glow_${(anim.glowFrame + i) % 3}`));
+      bGlow.anchor.set(0.5, 0.5);
+      bGlow.position.set(bx, by - 5);
+      bGlow.scale.set(0.52);
+      bGlow.tint = 0xffa43c;
+      bGlow.alpha = anim.brazierGlowAlpha;
+      bGlow.zIndex = isoDepth(gate.x, gate.y, 21.65);
 
-    // Glowing runic side inlays
-    g.rect(pos.x - 17, pos.y - 34, 2, 16).fill({ color: outerCol, alpha: 0.8 });
-    g.rect(pos.x + 15, pos.y - 34, 2, 16).fill({ color: outerCol, alpha: 0.8 });
+      const fSp = this.worldPool.acquire(this.sprites.get(flameKeys[i]));
+      fSp.anchor.set(0.5, 0.85);
+      fSp.position.set(bx, by);
+      fSp.scale.set(anim.flameScale);
+      fSp.alpha = anim.dimAlpha;
+      fSp.zIndex = isoDepth(gate.x, gate.y, 21.7);
+    }
 
-    // Soft animated halo sprite on top of portal core
-    const glowF = Math.floor(t * 4.5) % 3;
-    const glSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${glowF}`));
-    glSp.anchor.set(0.5, 0.5);
-    glSp.position.set(pos.x, pos.y - 26);
-    glSp.scale.set(1.15);
-    glSp.alpha = (isCaptured ? 0.55 : 0.42) * dimAlpha;
-    glSp.tint = outerCol;
-    glSp.zIndex = isoDepth(gate.x, gate.y, 22);
+    // 5. Soft atmospheric portal aura
+    const haloSp = this.worldPool.acquire(this.sprites.get(`anim_glow_${anim.glowFrame}`));
+    haloSp.anchor.set(0.5, 0.5);
+    haloSp.position.set(pos.x + vortexOffset.x, pos.y + vortexOffset.y);
+    haloSp.scale.set(1.22);
+    haloSp.alpha = anim.haloAlpha;
+    haloSp.tint = anim.outerColor;
+    haloSp.zIndex = isoDepth(gate.x, gate.y, 21.9);
 
-    // Floating mystic motes rising from the threshold
-    if (visible) {
-      for (let i = 0; i < 3; i++) {
-        const p = (t * 0.65 + i * 0.33) % 1;
-        const mx = pos.x + Math.sin(t * 2.5 + i * 2.1) * 11;
-        const my = pos.y - 10 - p * 44;
-        this.fxGfx.circle(mx, my, 2.0 - p * 0.6).fill({ color: coreCol, alpha: (1 - p) * 0.82 });
+    // 6. Subtle vertical golden shimmer pillar above the crest when captured
+    if (anim.beamAlpha > 0) {
+      const bx = pos.x + pedimentOffset.x;
+      const by = pos.y + pedimentOffset.y;
+      for (let i = 0; i < 4; i++) {
+        const segAlpha = anim.beamAlpha * (1 - i * 0.23);
+        const segW = 10 + i * 2.5;
+        this.fxGfx
+          .rect(bx - segW * 0.5, by - (i + 1) * 18, segW, 18)
+          .fill({ color: anim.coreColor, alpha: segAlpha });
       }
+    }
+
+    // 7. Rising mystic energy motes floating upward from the threshold
+    for (const mote of anim.motes) {
+      this.fxGfx
+        .circle(pos.x + mote.dx, pos.y + mote.dy, mote.radius)
+        .fill({ color: anim.coreColor, alpha: mote.alpha });
     }
   }
 
