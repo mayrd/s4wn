@@ -80,4 +80,32 @@ describe('IsoBorderStones', () => {
     expect(borderStoneSpriteKey(0, 0)).toBe('border_stone_p1_0');
     expect(borderStoneSpriteKey(5, 4)).toBe('border_stone_p1_1');
   });
+
+  test('border stones never mirror horizontally while exercising all 3 variants', () => {
+    const seenVariants = new Set<number>();
+    const masks: Array<[boolean, boolean, boolean, boolean]> = [
+      [true, false, false, false],
+      [false, true, false, false],
+      [false, false, true, false],
+      [false, false, false, true],
+      [true, true, false, false],
+      [false, false, true, true],
+      [true, false, false, true],
+      [false, true, true, false],
+      [true, true, true, true],
+    ];
+
+    for (let tx = 0; tx < 8; tx++) {
+      for (let ty = 0; ty < 8; ty++) {
+        for (const [n, e, s, w] of masks) {
+          for (const st of computeTileBorderStones(tx, ty, n, e, s, w)) {
+            expect(st.flipX).toBe(false);
+            seenVariants.add(st.variant);
+          }
+        }
+      }
+    }
+
+    expect(Array.from(seenVariants).sort()).toEqual([0, 1, 2]);
+  });
 });
