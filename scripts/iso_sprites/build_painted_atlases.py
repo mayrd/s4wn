@@ -780,9 +780,261 @@ def fit_building_to_frame(cut_path: Path, fw: int, fh: int, anchor_y: float = 0.
     return canvas
 
 
+def _neutralize_pink_soil_fringe(img: Image.Image) -> Image.Image:
+    """Neutralize residual pinkish/magenta chroma spill on outer dirt/grass base fringes."""
+    arr = np.asarray(img).astype(np.float32) / 255.0
+    r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+    # Only touch the ground skirt area (lower 52% of frame) where chroma-key bounce lands on soil
+    h_src = arr.shape[0]
+    ys = np.linspace(0.0, 1.0, h_src, dtype=np.float32)[:, None]
+    lower_mask = np.clip((ys - 0.48) / 0.14, 0.0, 1.0)
+    pink_score = (np.minimum(r, b * 1.18) - g)
+    # Match both bright magenta fringe and dusty rose/maroon soil bleed
+    w_pink = np.clip((pink_score - 0.02) / 0.10, 0.0, 1.0) * lower_mask * (a > 0.02).astype(np.float32)
+    if np.any(w_pink > 0.01):
+        # Warm muted mossy-earth tone matching sunlit grass/dirt blend
+        lum = 0.34 * r + 0.48 * g + 0.18 * b
+        nr = np.clip(lum * 0.96, 0.0, 1.0)
+        ng = np.clip(lum * 1.04, 0.0, 1.0)
+        nb = np.clip(lum * 0.72, 0.0, 1.0)
+        arr[..., 0] = r * (1.0 - w_pink) + nr * w_pink
+        arr[..., 1] = g * (1.0 - w_pink) + ng * w_pink
+        arr[..., 2] = b * (1.0 - w_pink) + nb * w_pink
+    return Image.fromarray(np.clip(arr * 255.0, 0, 255).astype(np.uint8), "RGBA")
+
+
+def _extract_portal_aperture_mask(gate_img: Image.Image) -> np.ndarray:
+    """Measure the dark recessed archway interior directly from the fitted 264x256 portal_gate frame."""
+    arr = np.asarray(gate_img).astype(np.float32)
+    rgb, a = arr[..., :3], arr[..., 3]
+    lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    dark = (a > 200) & (lum < 86)
+    labels, n = ndimage.label(dark)
+    best_lbl, best_sz = 0, 0
+    for lbl in range(1, n + 1):
+        ys, xs = np.where(labels == lbl)
+        cy, cx = ys.mean(), xs.mean()
+        if 96 < cx < 170 and 82 < cy < 172 and len(ys) > best_sz:
+            best_sz = len(ys)
+            best_lbl = lbl
+    mask = labels == best_lbl
+    mask = ndimage.binary_fill_holes(mask)
+    # Trim cleanly along the slanted isometric cobblestone threshold plane (108,166)->(148,158)
+    py, px = np.mgrid[0:gate_img.height, 0:gate_img.width].astype(np.float32)
+    floor_y = 165.5 - (px - 108.0) * (7.5 / 40.0)
+    mask &= (py <= floor_y)
+    # Feather slightly so vortex energy blends organically inside the shadowed stone jambs
+    soft = ndimage.gaussian_filter(mask.astype(np.float32), sigma=1.15)
+    return np.clip(soft * 1.12, 0.0, 1.0)
+
+
+def _make_brazier_flame_frame(f: int) -> Image.Image:
+    """Hand-painted layered medieval brazier fire frame (40x56 @2x, anchor 0.5, 0.85)."""
+    fw, fh = 40, 56
+    cx, by = 20, 48
+    img = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    phase = f * (math.pi * 0.5)
+    sway1 = math.sin(phase) * 3.0
+    sway2 = math.cos(phase + 0.8) * 2.2
+    h_scale = 1.0 + 0.14 * math.sin(phase * 2.0 + 0.5)
+
+    # Soft warm firelight aura
+    aura = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(aura)
+    ar = int(round(13 + 2.5 * math.sin(phase)))
+    ad.ellipse([cx - ar, by - 14 - ar // 2, cx + ar, by + 4], fill=(255, 130, 32, 118))
+    aura = aura.filter(ImageFilter.GaussianBlur(radius=3.8))
+    img.alpha_composite(aura)
+
+    # Outer orange flame body + curling side tongues
+    body = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(body)
+    top_y = by - int(round(27 * h_scale))
+    bd.polygon(
+        [
+            (cx - 10, by - 3),
+            (cx - 11 + sway2 * 0.5, by - 13),
+            (cx - 5 + sway1 * 0.7, by - 21),
+            (cx + sway1, top_y),
+            (cx + 6 + sway2 * 0.6, by - 19),
+            (cx + 11 + sway1 * 0.4, by - 12),
+            (cx + 9, by - 3),
+            (cx, by + 2),
+        ],
+        fill=(242, 98, 22, 232),
+    )
+    # Left & right flickering licks
+    bd.polygon(
+        [
+            (cx - 8, by - 6),
+            (cx - 13 + sway2, by - 17 - (f % 2) * 3),
+            (cx - 6 + sway1 * 0.5, by - 14),
+        ],
+        fill=(255, 128, 30, 215),
+    )
+    bd.polygon(
+        [
+            (cx + 8, by - 7),
+            (cx + 13 + sway1, by - 16 - ((f + 1) % 2) * 4),
+            (cx + 5 + sway2 * 0.4, by - 13),
+        ],
+        fill=(255, 128, 30, 215),
+    )
+    body = body.filter(ImageFilter.GaussianBlur(radius=0.85))
+    img.alpha_composite(body)
+
+    # Golden-yellow mid flame
+    mid = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    md = ImageDraw.Draw(mid)
+    md.polygon(
+        [
+            (cx - 6, by - 3),
+            (cx - 6 + sway2 * 0.4, by - 11),
+            (cx + sway1 * 0.65, by - int(round(20 * h_scale))),
+            (cx + 6 + sway1 * 0.3, by - 10),
+            (cx + 5, by - 3),
+            (cx, by + 1),
+        ],
+        fill=(255, 206, 62, 240),
+    )
+    mid = mid.filter(ImageFilter.GaussianBlur(radius=0.6))
+    img.alpha_composite(mid)
+
+    # White-cream hot core
+    core = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(core)
+    cd.ellipse([cx - 4 + int(sway2 * 0.2), by - 11, cx + 4 + int(sway2 * 0.2), by - 1], fill=(255, 250, 214, 245))
+    core = core.filter(ImageFilter.GaussianBlur(radius=0.5))
+    img.alpha_composite(core)
+
+    # Rising glowing ember specks wrapping smoothly across frames 0..3
+    ed = ImageDraw.Draw(img)
+    for i in range(3):
+        p = ((f * 0.25) + i * 0.33) % 1.0
+        ex = cx + math.sin(phase + i * 2.1) * (4.0 + p * 4.5)
+        ey = by - 16 - p * 26
+        ea = int(round(230 * (1.0 - p)))
+        er = 1.6 if p < 0.5 else 1.1
+        ed.ellipse([ex - er, ey - er, ex + er, ey + er], fill=(255, 232, 130, ea))
+    return img
+
+
+def make_portal_gate_sprites(b_dir: Path) -> Dict[str, Image.Image]:
+    """Generate painted Settlers-II-style Ancient Portal Gate & seamless animation frames."""
+    sprites: Dict[str, Image.Image] = {}
+
+    gate_raw = fit_building_to_frame(b_dir / "portal_gate.webp", 264, 256, anchor_y=0.78)
+    gate = _neutralize_pink_soil_fringe(gate_raw)
+    sprites["portal_gate"] = gate
+
+    # 1. Exact aperture mask measured on the fitted 264x256 stone arch opening
+    aperture_full = _extract_portal_aperture_mask(gate)
+
+    # 2. Build 3-fold rotationally symmetric base vortex texture for seamless 8-frame loop (120 deg / 8 = 15 deg)
+    vortex_src = Image.open(b_dir / "portal_vortex.webp").convert("RGBA")
+    v_size = 160
+    v_base = vortex_src.resize((v_size, v_size), Image.LANCZOS)
+    v_accum = np.zeros((v_size, v_size, 2), dtype=np.float32)  # [lum, alpha]
+    for k in range(3):
+        rot = np.asarray(v_base.rotate(k * 120.0, resample=Image.BICUBIC)).astype(np.float32) / 255.0
+        v_accum[..., 0] += rot[..., 0] * rot[..., 3]
+        v_accum[..., 1] += rot[..., 3]
+    v_alpha_raw = np.clip(v_accum[..., 1] / 2.25, 0.0, 1.0)
+    # Increase spiral arm contrast so dark void peeks crisply between luminous energy ribbons
+    v_alpha_sym = np.clip((v_alpha_raw - 0.14) / 0.72, 0.0, 1.0) ** 1.45
+    v_lum_sym = np.where(v_accum[..., 1] > 1e-4, np.clip(v_accum[..., 0] / np.maximum(v_accum[..., 1], 1e-4), 0.0, 1.0), 0.9)
+    sym_rgba = np.dstack([
+        np.clip(0.55 + 0.45 * v_lum_sym, 0.0, 1.0),
+        np.clip(0.55 + 0.45 * v_lum_sym, 0.0, 1.0),
+        np.clip(0.62 + 0.38 * v_lum_sym, 0.0, 1.0),
+        v_alpha_sym,
+    ]) * 255.0
+    sym_img = Image.fromarray(sym_rgba.astype(np.uint8), "RGBA")
+
+    # Vortex crop box covering aperture + soft margin: x=100..158 (w=58), y=80..172 (h=92) -> center (129, 126)
+    vx0, vy0, vx1, vy1 = 100, 80, 158, 172
+    vw, vh = vx1 - vx0, vy1 - vy0
+    ap_crop = aperture_full[vy0:vy1, vx0:vx1]
+    yy, xx = np.mgrid[0:vh, 0:vw].astype(np.float32)
+    vcx, vcy = vw * 0.5, vh * 0.5
+    # Slight isometric tilt matching the 2:1 SW-facing arch opening
+    dx_n = (xx - vcx) / (vw * 0.48)
+    dy_n = ((yy - vcy) + (xx - vcx) * 0.16) / (vh * 0.48)
+    r_ell = np.hypot(dx_n, dy_n)
+    ang_g = np.arctan2(dy_n, dx_n)
+    core_bloom = np.exp(-(r_ell ** 2) * 8.5)
+
+    for f in range(8):
+        angle = f * 15.0  # 8 * 15 = 120 deg -> exact wraparound on 3-fold vortex
+        phase = 2.0 * math.pi * f / 8.0
+        pulse = 1.0 + 0.05 * math.sin(phase)
+        rot_f = sym_img.rotate(-angle, resample=Image.BICUBIC)
+        # Warp square swirl smoothly onto elliptical vertical arch with mild breathing pulse
+        sw_w = max(8, int(round(vw * 1.24 * pulse)))
+        sw_h = max(8, int(round(vh * 1.12 * pulse)))
+        scaled = rot_f.resize((sw_w, sw_h), Image.BICUBIC)
+        layer = Image.new("RGBA", (vw, vh), (0, 0, 0, 0))
+        layer.paste(scaled, ((vw - sw_w) // 2, (vh - sw_h) // 2))
+        la = np.asarray(layer).astype(np.float32) / 255.0
+
+        # Add crisp 3-arm rotating spiral wave highlight so every frame shows unmistakable swirl motion
+        spiral_wave = 0.5 + 0.5 * np.sin(3.0 * ang_g + r_ell * 7.8 - phase)
+        spiral_ribbons = (spiral_wave ** 2.4) * np.exp(-((r_ell - 0.52) ** 2) / 0.16)
+        shimmer = 0.86 + 0.14 * math.cos(phase)
+        out_a = np.clip((la[..., 3] * 0.88 + spiral_ribbons * 0.58 + core_bloom * 0.62 * shimmer) * ap_crop, 0.0, 1.0)
+        # Deeper trough contrast with bright white spiral crests & starlight core
+        lum = np.clip(0.62 + 0.30 * spiral_ribbons + 0.18 * la[..., 0] + core_bloom * 0.32, 0.0, 1.0)
+        out_rgba = np.dstack([lum, lum, lum, out_a]) * 255.0
+        sprites[f"portal_vortex_{f}"] = Image.fromarray(np.clip(out_rgba, 0, 255).astype(np.uint8), "RGBA")
+
+    # 3. Pulsing arcane arch bounce glow + keystone & pediment medallion runes (4 seamless frames)
+    # Crop box: x=92..196 (w=104), y=30..178 (h=148) -> center (144, 104)
+    rx0, ry0, rx1, ry1 = 92, 30, 196, 178
+    rw, rh = rx1 - rx0, ry1 - ry0
+    outer_halo = ndimage.gaussian_filter(aperture_full, sigma=4.8)
+    inner_trim = np.clip(aperture_full * 1.35, 0.0, 1.0)
+    arch_rim = np.clip((outer_halo - inner_trim * 0.72) * 2.1, 0.0, 1.0)[ry0:ry1, rx0:rx1]
+
+    ry_g, rx_g = np.mgrid[ry0:ry1, rx0:rx1].astype(np.float32)
+    pediment_med = np.exp(-(((rx_g - 130.0) ** 2) / 52.0 + ((ry_g - 44.0) ** 2) / 68.0))
+    keystone_glow = np.exp(-(((rx_g - 127.0) ** 2) / 48.0 + ((ry_g - 81.0) ** 2) / 48.0))
+    side_sun_top = np.exp(-(((rx_g - 183.0) ** 2) / 36.0 + ((ry_g - 107.0) ** 2) / 46.0)) * 0.55
+    side_sun_bot = np.exp(-(((rx_g - 183.0) ** 2) / 36.0 + ((ry_g - 163.0) ** 2) / 46.0)) * 0.55
+    step_spill = np.exp(-(((rx_g - 126.0) ** 2) / 460.0 + ((ry_g - 166.0) ** 2) / 46.0)) * 0.65
+
+    for f in range(4):
+        ph = 2.0 * math.pi * f / 4.0
+        p_arch = 0.72 + 0.28 * math.sin(ph)
+        p_crest = 0.65 + 0.35 * math.sin(ph + 0.9)
+        p_side = 0.55 + 0.45 * math.cos(ph + 0.4)
+        glow_a = np.clip(
+            arch_rim * 0.78 * p_arch
+            + (pediment_med * 0.92 + keystone_glow * 0.95) * p_crest
+            + (side_sun_top + side_sun_bot) * p_side
+            + step_spill * p_arch,
+            0.0,
+            1.0,
+        )
+        rgba = np.dstack([
+            np.full_like(glow_a, 245.0),
+            np.full_like(glow_a, 248.0),
+            np.full_like(glow_a, 255.0),
+            glow_a * 255.0,
+        ]).astype(np.uint8)
+        sprites[f"portal_runes_{f}"] = Image.fromarray(rgba, "RGBA")
+
+    # 4. Flickering stone brazier fire frames (4 seamless frames)
+    for f in range(4):
+        sprites[f"portal_flame_{f}"] = _make_brazier_flame_frame(f)
+
+    return sprites
+
+
 def build_buildings_atlas() -> Dict[str, Image.Image]:
     frames: Dict[str, Image.Image] = {}
     b_dir = ART_DIR / "buildings"
+
+    frames.update(make_portal_gate_sprites(b_dir))
 
     for st in range(4):
         frames[f"construct_{st}"] = fit_building_to_frame(b_dir / f"construct_{st}.webp", 228, 214)
@@ -1073,11 +1325,18 @@ def main() -> None:
         action="store_true",
         help="Rebuild only unit base/walk/tunic atlases (skips terrain/nature/buildings).",
     )
+    ap.add_argument(
+        "--buildings-only",
+        action="store_true",
+        help="Rebuild only buildings_atlas (skips terrain/nature/units).",
+    )
     args = ap.parse_args()
 
-    unit_frames, unit_tunic_frames = build_units_atlases()
-    walk_frames, walk_tunic_frames = build_units_walk_atlases()
-    if args.units_only:
+    if args.buildings_only:
+        atlases = [("buildings_atlas", build_buildings_atlas())]
+    elif args.units_only:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("units_atlas", unit_frames),
             ("units_tunic_atlas", unit_tunic_frames),
@@ -1085,6 +1344,8 @@ def main() -> None:
             ("units_walk_tunic_atlas", walk_tunic_frames),
         ]
     else:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("terrain_atlas", build_terrain_atlas()),
             ("nature_atlas", build_nature_atlas()),

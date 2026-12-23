@@ -11,6 +11,7 @@ import {
   computeConstructionVisuals,
   sampleSilhouetteSpan,
 } from './BuildingSilhouettes';
+import { PORTAL_GATE_LAYOUT } from './IsoPortalGate';
 
 export interface IsoHitUnit {
   id: number;
@@ -178,7 +179,9 @@ export function hitTestIsoWorld(
     const g = candidates.portalGate;
     const dx = worldPt.x - g.worldX;
     const dy = worldPt.y - g.worldY;
-    if (Math.abs(dx) <= 30 && dy >= -58 && dy <= 14) {
+    const hb = PORTAL_GATE_LAYOUT.hitBounds;
+    if (Math.abs(dx) <= hb.halfW && dy >= hb.topY && dy <= hb.bottomY) {
+      const centerDy = (hb.topY + hb.bottomY) * 0.5;
       directHits.push({
         target: {
           kind: 'portal_gate',
@@ -187,7 +190,7 @@ export function hitTestIsoWorld(
           zIndex: g.zIndex,
         },
         sortZ: g.zIndex,
-        normDist: Math.hypot(dx, dy + 22) / 60,
+        normDist: Math.hypot(dx, dy - centerDy) / Math.max(1, hb.bottomY - hb.topY),
       });
     }
   }

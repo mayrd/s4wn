@@ -171,4 +171,38 @@ describe('IsoHitTest — exact visual isometric picking', () => {
     });
     expect(hitOutsideHouse).toBeNull();
   });
+
+  test('clicking inside the painted Ancient Portal Gate hits portal_gate while open ground outside misses', () => {
+    const pos = tileToIso(41, 41, 0);
+    const portalGate = {
+      x: 41,
+      y: 41,
+      worldX: pos.x,
+      worldY: pos.y,
+      zIndex: isoDepth(41, 41, 21),
+    };
+
+    // Directly inside the painted upper stone arch / pediment medallion
+    const hitArch = hitTestIsoWorld({ x: pos.x, y: pos.y - 78 }, 1.0, {
+      units: [],
+      buildings: [],
+      veins: [],
+      portalGate,
+    });
+    expect(hitArch).toEqual({
+      kind: 'portal_gate',
+      x: 41,
+      y: 41,
+      zIndex: portalGate.zIndex,
+    });
+
+    // Outside the stone monument footprint returns null
+    const missOutside = hitTestIsoWorld({ x: pos.x + 56, y: pos.y - 20 }, 1.0, {
+      units: [],
+      buildings: [],
+      veins: [],
+      portalGate,
+    });
+    expect(missOutside).toBeNull();
+  });
 });
