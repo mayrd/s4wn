@@ -26,6 +26,7 @@ export type SettlerProfessionKey =
   | 'miller'
   | 'baker'
   | 'butcher'
+  | 'breeder'
   | 'smelter'
   | 'toolsmith'
   | 'weaponsmith'
@@ -130,11 +131,13 @@ function professionForBuilding(kind: BuildingType): SettlerProfessionKey {
       return 'baker';
     case BuildingType.Butcher:
     case BuildingType.Slaughterhouse:
+      return 'butcher';
     case BuildingType.PigRanch:
     case BuildingType.GoatRanch:
     case BuildingType.GooseRanch:
     case BuildingType.SheepRanch:
-      return 'butcher';
+    case BuildingType.DonkeyRanch:
+      return 'breeder';
     case BuildingType.Smelter:
     case BuildingType.IronSmelter:
     case BuildingType.GoldSmelter:

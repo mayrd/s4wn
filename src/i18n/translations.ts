@@ -2,7 +2,7 @@ import { Locale } from './types';
 
 export const EN_TRANSLATIONS = {
   // Main Menu
-  'menu.subtitle': 'Settlers IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': 'Start {nation} Skirmish',
   'menu.tutorial': 'Guided Roman Tutorial (7 Steps)',
   'menu.continue': 'Continue Saved Game',
@@ -323,7 +323,7 @@ export const EN_TRANSLATIONS = {
   'pause.returnMenu': 'Return to Main Menu',
 
   // Map Editor
-  'editor.title': '🗺️ S4WN Map Editor',
+  'editor.title': '🗺️ SCE Map Editor',
   'editor.size': 'Size',
   'editor.theme': 'Theme',
   'editor.newRandom': '🎲 New Random',
@@ -374,7 +374,7 @@ export const EN_TRANSLATIONS = {
   'm.nation.vikings.tag': 'Stout timber & fierce axemen',
   'm.nation.mayans.tag': 'Master stone & jungle scouts',
 
-  'm.menu.subtitle': 'Mobile Isometric Settlers IV · Couch Edition',
+  'm.menu.subtitle': 'SCE · Mobile Isometric Strategy',
   'm.menu.soloTab': 'Solo vs AI',
   'm.menu.couchTab': 'Couch Co-op (2–4P)',
   'm.menu.chooseTribe': 'Choose Your Tribe',
@@ -447,6 +447,20 @@ export const EN_TRANSLATIONS = {
   'm.top.pop': 'Settlers / Housing',
   'm.top.soldiers': 'Soldiers',
   'm.top.stockpileTitle': 'Settlement Stockpile',
+  'm.top.fullscreen': 'Enter Fullscreen',
+  'm.top.exitFullscreen': 'Exit Fullscreen',
+  'm.top.wakeLockOn': 'Keep Screen Awake: ON',
+  'm.top.wakeLockOff': 'Keep Screen Awake: OFF',
+  'm.pause.fullscreen': 'Fullscreen',
+  'm.pause.exitFullscreen': 'Exit Fullscreen',
+  'm.pause.wakeLockOn': 'Screen On: YES',
+  'm.pause.wakeLockOff': 'Screen On: OFF',
+  'm.pause.bgSimNote': 'Game keeps running in background & catches up after screen-off',
+  'm.toast.wakeLockOn': 'Keep screen awake enabled',
+  'm.toast.wakeLockOff': 'Keep screen awake disabled',
+  'm.toast.wakeLockUnsupported': 'Wake Lock not supported in this browser',
+  'm.toast.fullscreenUnsupported': 'Fullscreen not supported on this device',
+  'm.toast.bgSimulated': 'Simulated {duration} while in background',
 
   'm.zoom.in': 'Zoom In',
   'm.zoom.out': 'Zoom Out',
@@ -677,7 +691,7 @@ export const EN_TRANSLATIONS = {
 export type TranslationKey = keyof typeof EN_TRANSLATIONS;
 
 const DE_TRANSLATIONS: Record<TranslationKey, string> = {
-  'menu.subtitle': 'Die Siedler IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': '{nation}-Gefecht starten',
   'menu.tutorial': 'Römer-Tutorial (7 Schritte)',
   'menu.continue': 'Gespeichertes Spiel fortsetzen',
@@ -992,7 +1006,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'pause.resumeMatch': 'Spiel fortsetzen',
   'pause.returnMenu': 'Zurück zum Hauptmenü',
 
-  'editor.title': '🗺️ S4WN Karteneditor',
+  'editor.title': '🗺️ SCE Karteneditor',
   'editor.size': 'Größe',
   'editor.theme': 'Stil',
   'editor.newRandom': '🎲 Zufallskarte',
@@ -1039,7 +1053,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.nation.vikings.tag': 'Starkes Holz & tapfere Äxte',
   'm.nation.mayans.tag': 'Meister des Steins & Dschungels',
 
-  'm.menu.subtitle': 'Mobiles Isometrisches Siedler IV · Couch Edition',
+  'm.menu.subtitle': 'SCE · Mobiles Isometrisches Aufbauspiel',
   'm.menu.soloTab': 'Solo gegen KI',
   'm.menu.couchTab': 'Couch-Koop (2–4P)',
   'm.menu.chooseTribe': 'Wähle dein Volk',
@@ -1112,6 +1126,20 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.top.pop': 'Siedler / Wohnraum',
   'm.top.soldiers': 'Soldaten',
   'm.top.stockpileTitle': 'Siedlungslager',
+  'm.top.fullscreen': 'Vollbild starten',
+  'm.top.exitFullscreen': 'Vollbild beenden',
+  'm.top.wakeLockOn': 'Display wach halten: AN',
+  'm.top.wakeLockOff': 'Display wach halten: AUS',
+  'm.pause.fullscreen': 'Vollbild',
+  'm.pause.exitFullscreen': 'Vollbild aus',
+  'm.pause.wakeLockOn': 'Display an: JA',
+  'm.pause.wakeLockOff': 'Display an: AUS',
+  'm.pause.bgSimNote': 'Läuft im Hintergrund weiter & holt nach Sperrbildschirm auf',
+  'm.toast.wakeLockOn': 'Display bleibt eingeschaltet',
+  'm.toast.wakeLockOff': 'Display-Sperre wieder normal',
+  'm.toast.wakeLockUnsupported': 'Wake Lock wird in diesem Browser nicht unterstützt',
+  'm.toast.fullscreenUnsupported': 'Vollbild wird auf diesem Gerät nicht unterstützt',
+  'm.toast.bgSimulated': '{duration} im Hintergrund weitergespielt',
 
   'm.zoom.in': 'Hineinzoomen',
   'm.zoom.out': 'Herauszoomen',
@@ -1340,7 +1368,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 };
 
 const FR_TRANSLATIONS: Record<TranslationKey, string> = {
-  'menu.subtitle': 'Settlers IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': 'Escarmouche {nation}',
   'menu.tutorial': 'Tutoriel Romain (7 étapes)',
   'menu.continue': 'Continuer la partie',
@@ -1655,7 +1683,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'pause.resumeMatch': 'Reprendre la partie',
   'pause.returnMenu': 'Retour au menu',
 
-  'editor.title': '🗺️ Éditeur de carte S4WN',
+  'editor.title': '🗺️ Éditeur de carte SCE',
   'editor.size': 'Taille',
   'editor.theme': 'Thème',
   'editor.newRandom': '🎲 Aléatoire',
@@ -1702,7 +1730,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.nation.vikings.tag': 'Bois robuste & haches féroces',
   'm.nation.mayans.tag': 'Maîtres de la pierre & jungle',
 
-  'm.menu.subtitle': 'Settlers IV Isométrique Mobile · Édition Canapé',
+  'm.menu.subtitle': 'SCE · Stratégie Isométrique Mobile',
   'm.menu.soloTab': 'Solo vs IA',
   'm.menu.couchTab': 'Coop Canapé (2–4J)',
   'm.menu.chooseTribe': 'Choisis ta tribu',
@@ -1775,6 +1803,20 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.top.pop': 'Colons / Logements',
   'm.top.soldiers': 'Soldats',
   'm.top.stockpileTitle': 'Réserve de la colonie',
+  'm.top.fullscreen': 'Plein écran',
+  'm.top.exitFullscreen': 'Quitter plein écran',
+  'm.top.wakeLockOn': 'Écran actif : OUI',
+  'm.top.wakeLockOff': 'Écran actif : NON',
+  'm.pause.fullscreen': 'Plein écran',
+  'm.pause.exitFullscreen': 'Quitter plein écran',
+  'm.pause.wakeLockOn': 'Écran actif : OUI',
+  'm.pause.wakeLockOff': 'Écran actif : NON',
+  'm.pause.bgSimNote': 'Continue en arrière-plan et rattrape après veille',
+  'm.toast.wakeLockOn': 'Maintien de l’écran activé',
+  'm.toast.wakeLockOff': 'Maintien de l’écran désactivé',
+  'm.toast.wakeLockUnsupported': 'Wake Lock non pris en charge par ce navigateur',
+  'm.toast.fullscreenUnsupported': 'Plein écran non pris en charge sur cet appareil',
+  'm.toast.bgSimulated': '{duration} simulé en arrière-plan',
 
   'm.zoom.in': 'Zoom avant',
   'm.zoom.out': 'Zoom arrière',
@@ -2003,7 +2045,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
 };
 
 const ES_TRANSLATIONS: Record<TranslationKey, string> = {
-  'menu.subtitle': 'Settlers IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': 'Iniciar escaramuza {nation}',
   'menu.tutorial': 'Tutorial Romano (7 pasos)',
   'menu.continue': 'Continuar partida',
@@ -2318,7 +2360,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'pause.resumeMatch': 'Reanudar partida',
   'pause.returnMenu': 'Volver al menú',
 
-  'editor.title': '🗺️ Editor de mapas S4WN',
+  'editor.title': '🗺️ Editor de mapas SCE',
   'editor.size': 'Tamaño',
   'editor.theme': 'Tema',
   'editor.newRandom': '🎲 Aleatorio',
@@ -2365,7 +2407,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.nation.vikings.tag': 'Madera recia y hachas feroces',
   'm.nation.mayans.tag': 'Maestros de piedra y selva',
 
-  'm.menu.subtitle': 'Settlers IV Isométrico Móvil · Edición Sofá',
+  'm.menu.subtitle': 'SCE · Estrategia Isométrica Móvil',
   'm.menu.soloTab': 'Solo vs IA',
   'm.menu.couchTab': 'Coop Sofá (2–4J)',
   'm.menu.chooseTribe': 'Elige tu tribu',
@@ -2438,6 +2480,20 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.top.pop': 'Colonos / Viviendas',
   'm.top.soldiers': 'Soldados',
   'm.top.stockpileTitle': 'Almacén de la colonia',
+  'm.top.fullscreen': 'Pantalla completa',
+  'm.top.exitFullscreen': 'Salir pantalla completa',
+  'm.top.wakeLockOn': 'Pantalla activa: SÍ',
+  'm.top.wakeLockOff': 'Pantalla activa: NO',
+  'm.pause.fullscreen': 'Pantalla completa',
+  'm.pause.exitFullscreen': 'Salir pantalla completa',
+  'm.pause.wakeLockOn': 'Pantalla activa: SÍ',
+  'm.pause.wakeLockOff': 'Pantalla activa: NO',
+  'm.pause.bgSimNote': 'Sigue en segundo plano y se pone al día tras bloqueo',
+  'm.toast.wakeLockOn': 'Pantalla activa activada',
+  'm.toast.wakeLockOff': 'Pantalla activa desactivada',
+  'm.toast.wakeLockUnsupported': 'Wake Lock no compatible con este navegador',
+  'm.toast.fullscreenUnsupported': 'Pantalla completa no compatible en este dispositivo',
+  'm.toast.bgSimulated': '{duration} simulado en segundo plano',
 
   'm.zoom.in': 'Acercar',
   'm.zoom.out': 'Alejar',

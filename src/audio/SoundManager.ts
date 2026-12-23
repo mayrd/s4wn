@@ -402,6 +402,17 @@ export class SoundManager {
     return this._muted;
   }
 
+  /** Suspend Web Audio in background to save mobile battery and resume seamlessly on return. */
+  setBackgrounded(hidden: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (hidden && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+      void ctx.suspend().catch(() => {});
+    } else if (!hidden && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      void ctx.resume().catch(() => {});
+    }
+  }
+
   dispose(): void {
     this.music.dispose();
     this.ambience.dispose();

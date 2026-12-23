@@ -571,4 +571,67 @@ describe('IsoAnimationMath', () => {
     expect(row1.oy).toBeCloseTo(-2.5, 4);
     expect(GROUND_WARE_VISUAL_CENTER_DY).toBeCloseTo(-0.2 * 18 * GROUND_WARE_SCALE, 5);
   });
+
+  test('sub-frame walk, work, and idle crossfade blends progress smoothly with lively workRateHz', async () => {
+    const { getSettlerRoleSpec } = await import('../SettlerAnimationSpecs');
+    expect(getSettlerRoleSpec('woodcutter').workRateHz).toBeGreaterThanOrEqual(5.0);
+    expect(getSettlerRoleSpec('builder').workRateHz).toBeGreaterThanOrEqual(5.5);
+    expect(getSettlerRoleSpec('swordsman').workRateHz).toBeGreaterThanOrEqual(6.5);
+
+    const walkTrack = createUnitMotionTrack(5, 5, 1);
+    let sawWalkBlend = false;
+    for (let k = 1; k <= 20; k++) {
+      const p = stepUnitMotionTrack(walkTrack, 5 + k * 0.04, 5, UnitState.Moving, 2 + k, 1, k * 0.03, 1, null, null, 'settler');
+      expect(p.walkFrameBlend).toBeGreaterThanOrEqual(0);
+      expect(p.walkFrameBlend).toBeLessThanOrEqual(1);
+      expect(p.walkFrameNext).toBe((p.walkFrame + 1) % 12);
+      if (p.walkFrameBlend > 0.05 && p.walkFrameBlend < 0.95) sawWalkBlend = true;
+    }
+    expect(sawWalkBlend).toBe(true);
+
+    const workTrack = createUnitMotionTrack(5, 5, 1);
+    let sawWorkBlend = false;
+    const workFrames = new Set<number>();
+    for (let k = 0; k < 30; k++) {
+      const p = stepUnitMotionTrack(workTrack, 5, 5, UnitState.Working, 10, 0, k * 0.04, 2, 6, 5, 'woodcutter', 'axe');
+      expect(p.workFrameBlend).toBeGreaterThanOrEqual(0);
+      expect(p.workFrameBlend).toBeLessThanOrEqual(1);
+      expect(p.workFrameNext).toBe((p.workFrame + 1) % 6);
+      workFrames.add(p.workFrame);
+      if (p.workFrameBlend > 0.05 && p.workFrameBlend < 0.95) sawWorkBlend = true;
+    }
+    expect(sawWorkBlend).toBe(true);
+    expect(workFrames.size).toBeGreaterThanOrEqual(4);
+
+    const idleTrack = createUnitMotionTrack(5, 5, 1);
+    let sawIdleBlend = false;
+    for (let k = 0; k < 20; k++) {
+      const p = stepUnitMotionTrack(idleTrack, 5, 5, UnitState.Idle, 10, 0, k * 0.2, 3, null, null, 'settler');
+      expect(p.idleFrameBlend).toBeGreaterThanOrEqual(0);
+      expect(p.idleFrameBlend).toBeLessThanOrEqual(1);
+      if (p.idleFrameBlend > 0.05 && p.idleFrameBlend < 0.95) sawIdleBlend = true;
+    }
+    expect(sawIdleBlend).toBe(true);
+  });
+
+  test('computeFoliageWindTransform yields continuous travelling gusts scaled by species stiffness', async () => {
+    const { computeFoliageWindTransform } = await import('../IsoAnimationMath');
+    const a = computeFoliageWindTransform(0.0, 4, 6, 'oak');
+    const b = computeFoliageWindTransform(0.016, 4, 6, 'oak');
+    const c = computeFoliageWindTransform(0.5, 4, 6, 'oak');
+    // Continuous per-frame step without jumps
+    expect(Math.abs(b.skewX - a.skewX)).toBeLessThan(0.01);
+    expect(Math.abs(c.skewX - a.skewX)).toBeGreaterThan(0.005);
+    expect(a.scaleYMul).toBeLessThanOrEqual(1);
+    expect(a.scaleYMul).toBeGreaterThan(0.95);
+
+    // Reeds sway more strongly than stiff oaks at the same gust phase
+    const reedSamples = Array.from({ length: 20 }, (_, i) =>
+      Math.abs(computeFoliageWindTransform(i * 0.25, 3, 5, 'reeds').skewX),
+    );
+    const oakSamples = Array.from({ length: 20 }, (_, i) =>
+      Math.abs(computeFoliageWindTransform(i * 0.25, 3, 5, 'oak').skewX),
+    );
+    expect(Math.max(...reedSamples)).toBeGreaterThan(Math.max(...oakSamples) * 2.0);
+  });
 });

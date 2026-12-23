@@ -523,7 +523,7 @@ export class Economy {
     return next;
   }
 
-  /** Allow or block all 19 resources at once for a StorageYard/Storehouse. */
+  /** Allow or block all 20 resources at once for a StorageYard/Storehouse. */
   setAllStorageResourcesAllowed(buildingIndex: number, allowed: boolean): boolean {
     const building = this.getBuilding(buildingIndex);
     if (!building || !this.isStorageBuilding(building.kind)) return false;
@@ -537,7 +537,7 @@ export class Economy {
     return true;
   }
 
-  /** Return full 19-resource inventory & allow-list snapshot for a StorageYard/Storehouse. */
+  /** Return full 20-resource inventory & allow-list snapshot for a StorageYard/Storehouse. */
   getStorageInventory(buildingIndex: number): Array<{ resource: ResourceType; stored: number; allowed: boolean }> {
     const building = this.getBuilding(buildingIndex);
     if (!building || !this.isStorageBuilding(building.kind)) return [];

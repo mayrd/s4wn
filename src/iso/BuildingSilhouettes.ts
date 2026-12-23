@@ -50,6 +50,7 @@ export const BUILDING_SILHOUETTES: Readonly<Record<string, BuildingSilhouette>> 
   romans_mill: { frameW: 120, frameH: 114, contentTop: 5, contentBottom: 113, bands: [[-29, 27.5], [-45.5, 45.5], [-45, 45], [-37, 26], [-39, 21], [-25.5, 24], [-31.5, 25], [-39, 2.5]] },
   romans_bakery: { frameW: 120, frameH: 114, contentTop: 23.5, contentBottom: 113, bands: [[-21.5, 20.5], [-39.5, 40], [-53.5, 53], [-50, 51], [-39, 41], [-31, 32], [-31, 27], [-23, 40]] },
   romans_butcher: { frameW: 120, frameH: 114, contentTop: 10, contentBottom: 113, bands: [[-28, 30.5], [-45.5, 49], [-54.5, 54], [-48.5, 47], [-44, 33], [-31, 33.5], [-28.5, 17.5], [-19, 5.5]] },
+  romans_ranch: { frameW: 120, frameH: 114, contentTop: 35, contentBottom: 113, bands: [[-17, 16.5], [-33, 33], [-49, 49], [-53, 53], [-38.5, 38.5], [-38.5, 27.5], [-31.5, 19], [-13.5, 10]] },
   romans_smelter: { frameW: 120, frameH: 114, contentTop: 11.5, contentBottom: 113, bands: [[-21, 21], [-42.5, 42.5], [-53, 52.5], [-40, 40.5], [-32.5, 34], [-31, 27.5], [-8, 21], [13, 27.5]] },
   romans_toolsmith: { frameW: 120, frameH: 114, contentTop: 21, contentBottom: 113, bands: [[-32.5, 32], [-46, 46.5], [-54, 54], [-47.5, 49], [-45, 46], [-41, 42], [-21, 26], [-18, 18.5]] },
   romans_weaponsmith: { frameW: 120, frameH: 114, contentTop: 13, contentBottom: 113, bands: [[-32.5, 31.5], [-47.5, 49], [-53.5, 53], [-45, 46], [-40, 44], [-37, 27], [-34, 20], [-10, 20.5]] },
@@ -72,6 +73,7 @@ export const BUILDING_SILHOUETTES: Readonly<Record<string, BuildingSilhouette>> 
   vikings_mill: { frameW: 120, frameH: 114, contentTop: 3.5, contentBottom: 111.5, bands: [[-32.5, 30.5], [-44, 43.5], [-38, 38.5], [-33, 21.5], [-18, 38.5], [-20, 25], [-15, 31], [-13.5, 37.5]] },
   vikings_bakery: { frameW: 120, frameH: 114, contentTop: 15.5, contentBottom: 113, bands: [[-33.5, 33], [-47.5, 49], [-53.5, 54.5], [-43.5, 48], [-41.5, 37], [-33.5, 34.5], [-29.5, 38.5], [6.5, 40.5]] },
   vikings_butcher: { frameW: 120, frameH: 114, contentTop: 20, contentBottom: 113, bands: [[-23, 20.5], [-43.5, 42], [-53.5, 53.5], [-47.5, 49], [-46.5, 35.5], [-32.5, 24.5], [-26, 18], [-23, -1.5]] },
+  vikings_ranch: { frameW: 120, frameH: 114, contentTop: 22, contentBottom: 113, bands: [[-16.5, 18.5], [-39, 37], [-53, 53], [-49.5, 50], [-38, 33], [-36.5, 27.5], [-30.5, 23], [-5, 17]] },
   vikings_smelter: { frameW: 120, frameH: 114, contentTop: 5, contentBottom: 113, bands: [[-30, 29], [-47.5, 47.5], [-53, 52.5], [-40, 39.5], [-28.5, 32], [-22, 25], [-20, 18], [8, 24]] },
   vikings_toolsmith: { frameW: 120, frameH: 114, contentTop: 20, contentBottom: 113, bands: [[-31, 24], [-46, 45], [-53.5, 53.5], [-44, 45.5], [-43.5, 43.5], [-29.5, 37.5], [-31, 33.5], [-16, 1.5]] },
   vikings_weaponsmith: { frameW: 120, frameH: 114, contentTop: 17.5, contentBottom: 113, bands: [[-25.5, 25.5], [-44.5, 45.5], [-53.5, 53], [-43.5, 46.5], [-38, 41], [-31, 31], [-29, 30], [8, 22.5]] },
@@ -94,6 +96,7 @@ export const BUILDING_SILHOUETTES: Readonly<Record<string, BuildingSilhouette>> 
   mayans_mill: { frameW: 120, frameH: 114, contentTop: 4, contentBottom: 112, bands: [[-36, 34], [-46, 46], [-43, 43.5], [-35.5, 26.5], [-39, 24], [-28, 27], [-36.5, 25.5], [-38, 12.5]] },
   mayans_bakery: { frameW: 120, frameH: 114, contentTop: 23, contentBottom: 113, bands: [[-22, 22], [-41, 43.5], [-53, 52.5], [-45.5, 45.5], [-43.5, 45.5], [-43, 40.5], [-34, 33.5], [-16, 14.5]] },
   mayans_butcher: { frameW: 120, frameH: 114, contentTop: 26.5, contentBottom: 113, bands: [[-19.5, 20.5], [-36, 37], [-52.5, 53], [-50, 49], [-34.5, 35.5], [-32, 30.5], [-17.5, 23], [-1.5, 18]] },
+  mayans_ranch: { frameW: 120, frameH: 114, contentTop: 22.5, contentBottom: 113, bands: [[-20, 20], [-36.5, 36.5], [-53, 52.5], [-49, 48.5], [-29, 35.5], [-30, 30], [-22.5, 27], [-7, 21.5]] },
   mayans_smelter: { frameW: 120, frameH: 114, contentTop: 9.5, contentBottom: 113, bands: [[-23, 21], [-44.5, 43.5], [-53, 53], [-38.5, 43], [-24.5, 36.5], [-14.5, 25], [-12, 8.5], [-6.5, 10]] },
   mayans_toolsmith: { frameW: 120, frameH: 114, contentTop: 8.5, contentBottom: 113, bands: [[-36.5, 34.5], [-48, 48], [-53.5, 53], [-45.5, 46], [-47, 47], [-44, 43], [-36, 25], [-14.5, 16.5]] },
   mayans_weaponsmith: { frameW: 120, frameH: 114, contentTop: 21, contentBottom: 113, bands: [[-24, 23.5], [-43, 42], [-53.5, 53], [-50, 48], [-39.5, 42], [-35, 33], [-27.5, 23], [-11, 17]] },
@@ -307,11 +310,13 @@ export function buildingSpriteSuffix(kind: BuildingType): string {
       return 'bakery';
     case BuildingType.Butcher:
     case BuildingType.Slaughterhouse:
+      return 'butcher';
     case BuildingType.PigRanch:
     case BuildingType.GoatRanch:
     case BuildingType.GooseRanch:
     case BuildingType.SheepRanch:
-      return 'butcher';
+    case BuildingType.DonkeyRanch:
+      return 'ranch';
     case BuildingType.Smelter:
     case BuildingType.IronSmelter:
     case BuildingType.GoldSmelter:
@@ -349,4 +354,3 @@ export function buildingSpriteKey(
 ): string {
   return `${nation}_${buildingSpriteSuffix(kind)}`;
 }
-

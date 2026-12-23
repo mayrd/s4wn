@@ -24,7 +24,7 @@ describe('IsoPortalGate — Settlers II portal animations & atlas integrity', ()
     expect(neutral.outerColor).toBe(0x38d9f5);
     expect(neutral.beamAlpha).toBe(0);
     expect(neutral.dimAlpha).toBe(1.0);
-    expect(neutral.motes.length).toBe(3);
+    expect(neutral.motes.length).toBe(4);
 
     const enemy = computePortalGateAnimation(0.5, 2, false, 1, true);
     expect(enemy.state).toBe('enemy');
@@ -35,7 +35,7 @@ describe('IsoPortalGate — Settlers II portal animations & atlas integrity', ()
     expect(captured.state).toBe('captured');
     expect(captured.outerColor).toBe(0xffd859);
     expect(captured.beamAlpha).toBeGreaterThan(0);
-    expect(captured.motes.length).toBe(5);
+    expect(captured.motes.length).toBe(6);
 
     const fogged = computePortalGateAnimation(0.5, 0, false, 1, false);
     expect(fogged.dimAlpha).toBeLessThan(0.8);
@@ -43,11 +43,14 @@ describe('IsoPortalGate — Settlers II portal animations & atlas integrity', ()
     expect(fogged.motes).toHaveLength(0);
   });
 
-  test('cycles through all vortex, rune, and staggered brazier flame animation frames', () => {
+  test('cycles through all vortex, rune, and staggered brazier flame animation frames with smooth crossfade blends', () => {
     const vortexKeys = new Set<string>();
     const runeKeys = new Set<string>();
     const flameLeftKeys = new Set<string>();
     const flameRightKeys = new Set<string>();
+    let sawNonTrivialVortexBlend = false;
+    let sawNonTrivialRuneBlend = false;
+    let sawNonTrivialFlameBlend = false;
 
     for (let i = 0; i < 40; i++) {
       const anim = computePortalGateAnimation(i * 0.09, 0, false, 1, true);
@@ -55,14 +58,28 @@ describe('IsoPortalGate — Settlers II portal animations & atlas integrity', ()
       runeKeys.add(anim.runeKey);
       flameLeftKeys.add(anim.flameKeyLeft);
       flameRightKeys.add(anim.flameKeyRight);
-      // Left and right braziers flicker out of phase for organic look
       expect(anim.flameKeyLeft).not.toBe(anim.flameKeyRight);
+      expect(anim.vortexNextKey).not.toBe(anim.vortexKey);
+      expect(anim.runeNextKey).not.toBe(anim.runeKey);
+      expect(anim.flameNextKeyLeft).not.toBe(anim.flameKeyLeft);
+      expect(anim.vortexBlend).toBeGreaterThanOrEqual(0);
+      expect(anim.vortexBlend).toBeLessThanOrEqual(1);
+      expect(anim.runeBlend).toBeGreaterThanOrEqual(0);
+      expect(anim.runeBlend).toBeLessThanOrEqual(1);
+      expect(anim.flameBlend).toBeGreaterThanOrEqual(0);
+      expect(anim.flameBlend).toBeLessThanOrEqual(1);
+      if (anim.vortexBlend > 0.05 && anim.vortexBlend < 0.95) sawNonTrivialVortexBlend = true;
+      if (anim.runeBlend > 0.05 && anim.runeBlend < 0.95) sawNonTrivialRuneBlend = true;
+      if (anim.flameBlend > 0.05 && anim.flameBlend < 0.95) sawNonTrivialFlameBlend = true;
     }
 
     expect(vortexKeys.size).toBe(PORTAL_VORTEX_FRAMES);
     expect(runeKeys.size).toBe(PORTAL_RUNE_FRAMES);
     expect(flameLeftKeys.size).toBe(PORTAL_FLAME_FRAMES);
     expect(flameRightKeys.size).toBe(PORTAL_FLAME_FRAMES);
+    expect(sawNonTrivialVortexBlend).toBe(true);
+    expect(sawNonTrivialRuneBlend).toBe(true);
+    expect(sawNonTrivialFlameBlend).toBe(true);
   });
 
   test('buildings_atlas.json contains portal_gate and every animation frame with valid dimensions', () => {

@@ -21,6 +21,7 @@ const BUILDING_KEYS = [
   'mill',
   'bakery',
   'butcher',
+  'ranch',
   'smelter',
   'toolsmith',
   'weaponsmith',
@@ -43,7 +44,7 @@ describe('BuildingSilhouettes & Shape-Matched Progressive Construction', () => {
     expect(src).not.toMatch(/\b(document|window|HTMLElement)\b/);
   });
 
-  test('covers all 66 nation x building keys matching buildings_atlas.json logical dimensions', () => {
+  test('covers all 69 nation x building keys matching buildings_atlas.json logical dimensions', () => {
     const atlasRaw = fs.readFileSync(
       path.resolve(__dirname, '../../../assets/sprites/buildings_atlas.json'),
       'utf8',
@@ -60,8 +61,8 @@ describe('BuildingSilhouettes & Shape-Matched Progressive Construction', () => {
         allKeys.push(`${nation}_${b}`);
       }
     }
-    expect(allKeys).toHaveLength(66);
-    expect(Object.keys(BUILDING_SILHOUETTES)).toHaveLength(66);
+    expect(allKeys).toHaveLength(69);
+    expect(Object.keys(BUILDING_SILHOUETTES)).toHaveLength(69);
 
     for (const key of allKeys) {
       const sil = BUILDING_SILHOUETTES[key];

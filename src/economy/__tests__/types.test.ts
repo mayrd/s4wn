@@ -199,10 +199,34 @@ describe('buildingInputs / buildingOutputs', () => {
     ]);
   });
 
-  test('Sheep Ranch requires grain and water', () => {
+  test('Sheep Ranch requires grain and water and feeds Livestock into Butcher/Slaughterhouse', () => {
+    expect(resourceName(ResourceType.Livestock)).toBe('Livestock');
     expect(buildingInputs(BuildingType.SheepRanch)).toEqual([
       { resource: ResourceType.Grain, amount: 1 },
       { resource: ResourceType.Water, amount: 1 },
+    ]);
+    for (const ranch of [
+      BuildingType.SheepRanch,
+      BuildingType.PigRanch,
+      BuildingType.GoatRanch,
+      BuildingType.GooseRanch,
+    ]) {
+      expect(buildingOutputs(ranch)).toEqual([
+        { resource: ResourceType.Livestock, amount: 1 },
+      ]);
+      expect(productionInterval(ranch)).toBe(20);
+      expect(buildTime(ranch)).toBe(30);
+      expect(buildingCategory(ranch)).toBe(BuildingCategory.Economic);
+      expect(maxHp(ranch)).toBe(120);
+    }
+    expect(buildingInputs(BuildingType.Butcher)).toEqual([
+      { resource: ResourceType.Livestock, amount: 1 },
+    ]);
+    expect(buildingInputs(BuildingType.Slaughterhouse)).toEqual([
+      { resource: ResourceType.Livestock, amount: 1 },
+    ]);
+    expect(buildingOutputs(BuildingType.Butcher)).toEqual([
+      { resource: ResourceType.Meat, amount: 2 },
     ]);
   });
 

@@ -6,6 +6,7 @@
  */
 
 import { Economy } from '../Economy';
+import { evaluateBuildingStatus } from '../BuildCapabilities';
 import { ConstructionManager } from '../ConstructionManager';
 import { UnitManager } from '../UnitManager';
 import { WorkerAI } from '../WorkerAI';
@@ -400,7 +401,7 @@ describe('Economy — StorageYard capacity', () => {
     expect(economy.getResource(ResourceType.Gold)).toBe(100);
   });
 
-  test('StorageYard inventory reports all 19 resources and per-resource allow/block filters logistics demands', () => {
+  test('StorageYard inventory reports all 20 resources and per-resource allow/block filters logistics demands', () => {
     const economy = new Economy();
     const map = makeBuildableMap(10, 10, 1);
     const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 3, 3, map, 1)!;
@@ -408,7 +409,7 @@ describe('Economy — StorageYard capacity', () => {
     yard.inputBuffer[ResourceType.Stone] = 3;
 
     const inv = economy.getStorageInventory(yard.index);
-    expect(inv).toHaveLength(19);
+    expect(inv).toHaveLength(20);
     expect(inv.find(i => i.resource === ResourceType.Wood)).toEqual({
       resource: ResourceType.Wood,
       stored: 7,
@@ -416,7 +417,7 @@ describe('Economy — StorageYard capacity', () => {
     });
     expect(inv.find(i => i.resource === ResourceType.Stone)?.stored).toBe(3);
 
-    // Tick registers demands for all 19 allowed resources
+    // Tick registers demands for all 20 allowed resources
     economy.tick(1.0);
     expect(
       economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
@@ -442,7 +443,7 @@ describe('Economy — StorageYard capacity', () => {
 
     economy.setAllStorageResourcesAllowed(yard.index, true);
     economy.tick(1.0);
-    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(19);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(20);
 
     // Save/load preserves storageAllowed settings
     economy.setStorageResourceAllowed(yard.index, ResourceType.Coal, false);
@@ -451,6 +452,43 @@ describe('Economy — StorageYard capacity', () => {
     restored.restoreFromJSON(saved);
     expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Coal)).toBe(false);
     expect(restored.isStorageResourceAllowed(yard.index, ResourceType.Wood)).toBe(true);
+  });
+
+  test('Ranch turns Grain+Water into Livestock and Butcher stalls without Livestock before producing Meat', () => {
+    const economy = new Economy();
+    economy.resources[ResourceType.Livestock] = 0;
+    economy.resources[ResourceType.Meat] = 0;
+    const map = makeBuildableMap(14, 14, 1);
+    const ranch = economy.tryPlaceBuilding(BuildingType.SheepRanch, 3, 3, map, 1)!;
+    const butcher = economy.tryPlaceBuilding(BuildingType.Butcher, 7, 3, map, 1)!;
+    ranch.constructionProgress = 1.0;
+    ranch.isActive = true;
+    ranch.assignedSettlers = [1];
+    butcher.constructionProgress = 1.0;
+    butcher.isActive = true;
+    butcher.assignedSettlers = [2];
+
+    // Without Livestock, Butcher must report no_inputs and never emit Meat
+    expect(evaluateBuildingStatus(butcher, 0)).toBe('no_inputs');
+    for (let i = 0; i < 30; i++) economy.tick(1.0);
+    expect(butcher.productionCounter).toBe(0);
+    expect(economy.getResource(ResourceType.Meat)).toBe(0);
+    expect(
+      economy.logistics.getDemands().some(d => d.buildingIndex === butcher.index && d.type === ResourceType.Livestock),
+    ).toBe(true);
+
+    // Feed Ranch Grain + Water -> transfers 1 Livestock to stockpile and spawns 1 crate
+    ranch.inputBuffer[ResourceType.Grain] = 1;
+    ranch.inputBuffer[ResourceType.Water] = 1;
+    for (let i = 0; i < 25; i++) economy.tick(1.0);
+    expect(economy.getResource(ResourceType.Livestock)).toBe(1);
+    expect(economy.logistics.getItems().filter(i => i.type === ResourceType.Livestock)).toHaveLength(1);
+
+    // Deliver Livestock to Butcher -> consumes 1 Livestock, transfers 2 Meat and spawns 2 crates
+    butcher.inputBuffer[ResourceType.Livestock] = 1;
+    for (let i = 0; i < 30; i++) economy.tick(1.0);
+    expect(economy.getResource(ResourceType.Meat)).toBe(2);
+    expect(economy.logistics.getItems().filter(i => i.type === ResourceType.Meat)).toHaveLength(2);
   });
 
   test('Sawmill does not advance productionCounter or productionProgress without required Wood input', () => {

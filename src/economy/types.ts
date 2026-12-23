@@ -1,12 +1,12 @@
 /**
  * S4WN Babylon.js/TypeScript - Economy Types
  *
- * Complete BuildingType enum (77 variants), ResourceType (19 resources),
+ * Complete BuildingType enum (77 variants), ResourceType (20 resources),
  * tool types, production chains, building costs, and metadata.
  * Fully migrated from engine/src/economy.rs
  */
 
-// ── Resource Types (19 valid resources, discriminants 0–28) ─────────
+// ── Resource Types (20 valid resources, discriminants 0–28) ─────────
 export enum ResourceType {
   Wood = 0,
   IronOre = 1,
@@ -27,10 +27,11 @@ export enum ResourceType {
   IronIngots = 16,
   Mead = 17,
   Wine = 18,
+  Livestock = 19,
 }
-export const RESOURCE_COUNT = 29; // max discriminant + 1 (19 valid + 10 gaps)
+export const RESOURCE_COUNT = 29; // max discriminant + 1 (20 valid + 9 gaps)
 
-/** All 19 valid resource types in logical economy display order. */
+/** All 20 valid resource types in logical economy display order. */
 export const ALL_RESOURCES: readonly ResourceType[] = [
   ResourceType.Wood,
   ResourceType.Planks,
@@ -44,6 +45,7 @@ export const ALL_RESOURCES: readonly ResourceType[] = [
   ResourceType.Flour,
   ResourceType.Bread,
   ResourceType.Fish,
+  ResourceType.Livestock,
   ResourceType.Meat,
   ResourceType.Water,
   ResourceType.Honey,
@@ -221,7 +223,7 @@ export function resourceName(r: ResourceType | number): string {
     0: "Wood", 1: "Iron Ore", 2: "Coal", 3: "Gold", 4: "Stone",
     5: "Sulfur", 6: "Fish", 7: "Grain", 8: "Meat", 9: "Water",
     10: "Honey", 11: "Planks", 12: "Tools", 13: "Weapons", 14: "Bread",
-    15: "Flour", 16: "Iron Ingots", 17: "Mead", 18: "Wine",
+    15: "Flour", 16: "Iron Ingots", 17: "Mead", 18: "Wine", 19: "Livestock",
   };
   const disc = typeof r === 'number' ? r : (r as number);
   return names[disc] || `Resource#${disc}`;
@@ -352,6 +354,9 @@ export function buildingInputs(kind: BuildingType): ProdIO[] {
       { resource: ResourceType.Flour, amount: 1 }, { resource: ResourceType.Water, amount: 1 },
     ];
     case BuildingType.Mill: return [{ resource: ResourceType.Grain, amount: 3 }];
+    case BuildingType.Butcher:
+    case BuildingType.Slaughterhouse:
+      return [{ resource: ResourceType.Livestock, amount: 1 }];
     // ── Mining (requires food per BASE.md) ──
     case BuildingType.CoalMine: return [{ resource: ResourceType.Bread, amount: 1 }];
     case BuildingType.IronOreMine: return [{ resource: ResourceType.Meat, amount: 1 }];
@@ -447,8 +452,8 @@ export function buildingOutputs(kind: BuildingType): ProdIO[] {
     case BuildingType.GoatRanch:
     case BuildingType.PigRanch:
     case BuildingType.SheepRanch:
-      return [{ resource: ResourceType.Meat, amount: 2 }];
     case BuildingType.GooseRanch:
+      return [{ resource: ResourceType.Livestock, amount: 1 }];
     case BuildingType.DonkeyRanch:
       return [{ resource: ResourceType.Meat, amount: 1 }];
     case BuildingType.TrojanFarm:
@@ -527,6 +532,7 @@ export function productionInterval(kind: BuildingType): number {
     case BuildingType.PigRanch:
     case BuildingType.GooseRanch:
     case BuildingType.SheepRanch:
+      return 20;
     case BuildingType.DonkeyRanch:
       return 15;
     case BuildingType.TrojanFarm: return 15;
@@ -568,6 +574,11 @@ export function buildTime(kind: BuildingType): number {
       return 35;
     case BuildingType.Butcher:
     case BuildingType.Mill:
+    case BuildingType.SheepRanch:
+    case BuildingType.PigRanch:
+    case BuildingType.GoatRanch:
+    case BuildingType.GooseRanch:
+    case BuildingType.DonkeyRanch:
       return 30;
     case BuildingType.Weaponsmith: return 50;
     case BuildingType.Waterworks: return 25;
@@ -641,7 +652,10 @@ export function requiredTool(kind: BuildingType): ToolKind | null {
 export function buildingCategory(kind: BuildingType): BuildingCategory {
   switch (kind) {
     case BuildingType.Farm: case BuildingType.Mill: case BuildingType.Bakery:
-    case BuildingType.Fisherman: case BuildingType.Butcher: case BuildingType.Waterworks:
+    case BuildingType.Fisherman: case BuildingType.Butcher: case BuildingType.Slaughterhouse:
+    case BuildingType.SheepRanch: case BuildingType.PigRanch: case BuildingType.GoatRanch:
+    case BuildingType.GooseRanch: case BuildingType.DonkeyRanch:
+    case BuildingType.Waterworks:
     case BuildingType.Woodcutter: case BuildingType.Sawmill: case BuildingType.Stonecutter:
     case BuildingType.Smelter: case BuildingType.Toolsmith: case BuildingType.Castle:
     case BuildingType.Storehouse: case BuildingType.RoadLayer:
@@ -705,7 +719,9 @@ export function maxHp(kind: BuildingType): number {
     case BuildingType.Waterworks: case BuildingType.Smelter:
       return 150;
     case BuildingType.Stonecutter: case BuildingType.Sawmill: case BuildingType.Mill:
-    case BuildingType.Bakery: case BuildingType.Butcher:
+    case BuildingType.Bakery: case BuildingType.Butcher: case BuildingType.Slaughterhouse:
+    case BuildingType.SheepRanch: case BuildingType.PigRanch: case BuildingType.GoatRanch:
+    case BuildingType.GooseRanch: case BuildingType.DonkeyRanch:
       return 120;
     case BuildingType.Farm: case BuildingType.Fisherman: case BuildingType.Woodcutter:
     case BuildingType.Apiary: case BuildingType.MeadMaker:

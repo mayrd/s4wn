@@ -45,11 +45,61 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('dock-army')).toBeVisible();
     await expect(page.getByTestId('dock-map')).toBeVisible();
 
+    // 4b. Verify mobile Fullscreen & Wake Lock buttons fit cleanly inside 390px portrait viewport
+    const fsBtn = page.getByTestId('btn-fullscreen');
+    const wlBtn = page.getByTestId('btn-wakelock');
+    await expect(fsBtn).toBeVisible();
+    await expect(wlBtn).toBeVisible();
+    const fsBox = await fsBtn.boundingBox();
+    const wlBox = await wlBtn.boundingBox();
+    const stripBox = await page.getByTestId('topbar-resources').boundingBox();
+    expect(fsBox && fsBox.x >= 0 && fsBox.x + fsBox.width <= 390).toBe(true);
+    expect(wlBox && wlBox.x >= 0 && wlBox.x + wlBox.width <= 390).toBe(true);
+    expect(stripBox && fsBox && stripBox.x + stripBox.width <= fsBox.x).toBe(true);
+
+    // 4c. Verify continuous background / screen-off catch-up advances ticks & gameTime
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean((window as unknown as { s4wnSession?: { renderer?: { initialized?: boolean } } }).s4wnSession?.renderer?.initialized)),
+        { timeout: 15000 },
+      )
+      .toBe(true);
+    const bgAdvance = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: { state: { ticks: number; gameTime: number; isPaused: boolean } };
+          stepBackgroundSimulation: (wallNowMs: number) => number;
+          bgClock: { reset: (ms: number) => void; getPendingCatchUpSec: () => number };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      s.loop.state.isPaused = false;
+      const now = Date.now();
+      s.bgClock.reset(now);
+      const beforeTicks = s.loop.state.ticks;
+      const beforeTime = s.loop.state.gameTime;
+      const future = now + 15000;
+      let guard = 0;
+      while (guard < 40) {
+        s.stepBackgroundSimulation(future + guard * 10);
+        if (s.bgClock.getPendingCatchUpSec() <= 0.01) break;
+        guard++;
+      }
+      return {
+        deltaTicks: s.loop.state.ticks - beforeTicks,
+        deltaTime: s.loop.state.gameTime - beforeTime,
+      };
+    });
+    expect(bgAdvance.deltaTicks).toBeGreaterThanOrEqual(30);
+    expect(bgAdvance.deltaTime).toBeGreaterThanOrEqual(14);
+
     // 5. Open Build Drawer, verify separated Food/Smiths and Town/Military categories & no road button, choose Woodcutter
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-drawer')).toBeVisible();
     await page.getByTestId('build-subtab-food').click();
     await expect(page.getByTestId('build-btn-7')).toBeVisible(); // BuildingType.Bakery
+    await expect(page.getByTestId('build-btn-74')).toBeVisible(); // BuildingType.PigRanch (Vikings)
+    await expect(page.getByTestId('build-btn-8')).toBeVisible(); // BuildingType.Butcher
     await expect(page.getByTestId('build-btn-4')).toHaveCount(0); // Toolsmith moved to Smiths
     await page.getByTestId('build-subtab-smiths').click();
     await expect(page.getByTestId('build-btn-4')).toBeVisible(); // Toolsmith
@@ -725,6 +775,9 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
 
     await page.getByTestId('btn-menu').click();
     await expect(page.getByTestId('pause-modal')).toBeVisible();
+    await expect(page.getByTestId('pause-btn-fullscreen')).toBeVisible();
+    await expect(page.getByTestId('pause-btn-wakelock')).toBeVisible();
+    await expect(page.getByTestId('bg-sim-note')).toBeVisible();
     await page.getByTestId('pause-modal').getByRole('button', { name: /Menu|Quit/i }).click();
     await expect(page.getByTestId('main-menu')).toBeVisible();
     await expect(page.getByTestId('btn-continue-save')).toBeVisible();

@@ -1,6 +1,7 @@
 import { GameStore, GameStoreState } from '../app/GameStore';
 import { ResourceType } from '../economy/types';
 import { ResourceIcon, SettlerIcon } from './ResourceIcon';
+import { GearIcon } from './MenuIcons';
 import { useTranslation } from '../i18n/i18n';
 import { tResourceName } from '../i18n/gameNames';
 
@@ -16,6 +17,7 @@ const EXPANDED_RESOURCES: ResourceType[] = [
   ResourceType.Flour,
   ResourceType.Bread,
   ResourceType.Fish,
+  ResourceType.Livestock,
   ResourceType.Meat,
   ResourceType.Water,
   ResourceType.Tools,
@@ -62,6 +64,31 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
       <div class="m-top-actions">
         <button
           type="button"
+          class={`m-icon-btn ${state.isFullscreen ? 'active' : ''}`}
+          onClick={() => void store.commands.toggleFullscreen()}
+          title={t(state.isFullscreen ? 'm.top.exitFullscreen' : 'm.top.fullscreen')}
+          aria-label={t(state.isFullscreen ? 'm.top.exitFullscreen' : 'm.top.fullscreen')}
+          aria-pressed={state.isFullscreen}
+          data-testid="btn-fullscreen"
+        >
+          {state.isFullscreen ? (
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 2.5 V6 H2.5" />
+              <path d="M10 2.5 V6 H13.5" />
+              <path d="M6 13.5 V10 H2.5" />
+              <path d="M10 13.5 V10 H13.5" />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 6 V2.5 H6" />
+              <path d="M10 2.5 H13.5 V6" />
+              <path d="M2.5 10 V13.5 H6" />
+              <path d="M10 13.5 H13.5 V10" />
+            </svg>
+          )}
+        </button>
+        <button
+          type="button"
           class="m-icon-btn"
           onClick={() => store.commands.cycleGameSpeed()}
           title={t('m.top.speed')}
@@ -75,7 +102,7 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
           aria-label={t('top.menu')}
           data-testid="btn-menu"
         >
-          ⚙
+          <GearIcon size={18} />
         </button>
       </div>
 

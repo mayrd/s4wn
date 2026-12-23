@@ -496,7 +496,7 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
     expect(emptyWc.nextReadySeconds).toBeNull();
   });
 
-  test('all 14 worker buildings x 3 factions project doorThreshold directly onto doorPx and respect faction doorway sides & styles', () => {
+  test('all 15 worker buildings x 3 factions project doorThreshold directly onto doorPx and respect faction doorway sides & styles', () => {
     const nations: BuildingSpriteNation[] = ['romans', 'vikings', 'mayans'];
     const kinds: BuildingType[] = [
       BuildingType.Woodcutter,
@@ -510,14 +510,15 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
       BuildingType.Mill,
       BuildingType.Bakery,
       BuildingType.Butcher,
+      BuildingType.SheepRanch,
       BuildingType.Smelter,
       BuildingType.Toolsmith,
       BuildingType.Weaponsmith,
     ];
 
-    expect(Object.keys(BUILDING_DOOR_ANCHORS.romans)).toHaveLength(14);
-    expect(Object.keys(BUILDING_DOOR_ANCHORS.vikings)).toHaveLength(14);
-    expect(Object.keys(BUILDING_DOOR_ANCHORS.mayans)).toHaveLength(14);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.romans)).toHaveLength(15);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.vikings)).toHaveLength(15);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.mayans)).toHaveLength(15);
 
     for (const nation of nations) {
       for (const kind of kinds) {

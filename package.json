@@ -1,7 +1,7 @@
 {
-  "name": "s4wn",
+  "name": "sce",
   "version": "3.0.0",
-  "description": "S4WN - Mobile Isometric Settlers IV (Couch Edition)",
+  "description": "Settlers Couch Edition (SCE) — Mobile Isometric RTS with 2–4 Player Couch Co-op & AI",
   "main": "index.js",
   "directories": {
     "test": "tests"
@@ -29,15 +29,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mayrd/s4wn.git"
+    "url": "git+https://github.com/mayrd/sce.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/mayrd/s4wn/issues"
+    "url": "https://github.com/mayrd/sce/issues"
   },
-  "homepage": "https://github.com/mayrd/s4wn#readme",
+  "homepage": "https://github.com/mayrd/sce#readme",
   "devDependencies": {
     "@playwright/test": "^1.61.1",
     "@types/jest": "^30.0.0",
