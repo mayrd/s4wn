@@ -55,9 +55,15 @@ import {
 } from '../gameNames';
 
 describe('Settlers IV building names and status localization', () => {
-  it('translates the 7 newly mapped buildings in DE, FR, and ES', () => {
+  it('translates the 7 newly mapped buildings and livestock ranches in DE, FR, and ES', () => {
     expect(tBuildingName(BuildingType.Waterworks, 'de')).toBe('Wasserwerk');
     expect(tBuildingName(BuildingType.Butcher, 'de')).toBe('Metzgerei');
+    expect(tBuildingName(BuildingType.SheepRanch, 'de')).toBe('Schafzucht');
+    expect(tBuildingName(BuildingType.PigRanch, 'de')).toBe('Schweinezucht');
+    expect(tBuildingName(BuildingType.GoatRanch, 'de')).toBe('Ziegenzucht');
+    expect(tBuildingName(BuildingType.GooseRanch, 'de')).toBe('Gänsezucht');
+    expect(tBuildingName(BuildingType.PigRanch, 'fr')).toBe('Porcherie');
+    expect(tBuildingName(BuildingType.GoatRanch, 'es')).toBe('Granja de cabras');
     expect(tBuildingName(BuildingType.Marketplace, 'de')).toBe('Marktplatz');
     expect(tBuildingName(BuildingType.Slaughterhouse, 'fr')).toBe('Abattoir');
     expect(tBuildingName(BuildingType.WeaponFoundry, 'fr')).toBe("Fonderie d'armes");

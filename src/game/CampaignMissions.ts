@@ -114,6 +114,10 @@ const FOOD_BUILDINGS: ReadonlySet<BuildingType> = new Set([
   BuildingType.Waterworks,
   BuildingType.Mill,
   BuildingType.Bakery,
+  BuildingType.SheepRanch,
+  BuildingType.PigRanch,
+  BuildingType.GoatRanch,
+  BuildingType.GooseRanch,
   BuildingType.Butcher,
 ]);
 
@@ -161,6 +165,10 @@ const C1_STAGES: CampaignStageDefinition[] = [
       BuildingType.Farm,
       BuildingType.Mill,
       BuildingType.Bakery,
+      BuildingType.SheepRanch,
+      BuildingType.PigRanch,
+      BuildingType.GoatRanch,
+      BuildingType.GooseRanch,
       BuildingType.Butcher,
       BuildingType.CoalMine,
       BuildingType.IronOreMine,

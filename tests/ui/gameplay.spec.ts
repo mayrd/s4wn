@@ -50,6 +50,8 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('build-drawer')).toBeVisible();
     await page.getByTestId('build-subtab-food').click();
     await expect(page.getByTestId('build-btn-7')).toBeVisible(); // BuildingType.Bakery
+    await expect(page.getByTestId('build-btn-74')).toBeVisible(); // BuildingType.PigRanch (Vikings)
+    await expect(page.getByTestId('build-btn-8')).toBeVisible(); // BuildingType.Butcher
     await expect(page.getByTestId('build-btn-4')).toHaveCount(0); // Toolsmith moved to Smiths
     await page.getByTestId('build-subtab-smiths').click();
     await expect(page.getByTestId('build-btn-4')).toBeVisible(); // Toolsmith

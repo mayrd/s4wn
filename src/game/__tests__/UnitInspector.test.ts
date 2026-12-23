@@ -151,7 +151,7 @@ describe('UnitInspector & EN/DE/FR/ES settler descriptions', () => {
     const professions: SettlerProfessionKey[] = [
       'settler', 'carrier', 'builder', 'digger', 'woodcutter', 'forester', 'sawmiller',
       'stonecutter', 'miner', 'fisherman', 'waterworker', 'farmer', 'miller', 'baker',
-      'butcher', 'smelter', 'toolsmith', 'weaponsmith', 'healer', 'worker', 'geologist',
+      'butcher', 'breeder', 'smelter', 'toolsmith', 'weaponsmith', 'healer', 'worker', 'geologist',
       'thief', 'gardener', 'swordsman', 'archer', 'squad_leader', 'shaman', 'war_machine',
       'donkey_cart',
     ];

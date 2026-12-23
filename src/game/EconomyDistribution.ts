@@ -24,7 +24,12 @@ const DEFAULT_RULES: DistributionRule[] = [
   { resource: ResourceType.IronIngots, building: BuildingType.Weaponsmith, label: 'Iron → Weaponsmith', priority: 4 },
   { resource: ResourceType.IronIngots, building: BuildingType.Toolsmith, label: 'Iron → Toolsmith', priority: 3 },
   { resource: ResourceType.Grain, building: BuildingType.Mill, label: 'Grain → Mill', priority: 4 },
+  { resource: ResourceType.Grain, building: BuildingType.SheepRanch, label: 'Grain → Sheep Ranch', priority: 3 },
+  { resource: ResourceType.Grain, building: BuildingType.PigRanch, label: 'Grain → Pig Ranch', priority: 3 },
+  { resource: ResourceType.Grain, building: BuildingType.GoatRanch, label: 'Grain → Goat Ranch', priority: 3 },
+  { resource: ResourceType.Grain, building: BuildingType.GooseRanch, label: 'Grain → Goose Ranch', priority: 3 },
   { resource: ResourceType.Flour, building: BuildingType.Bakery, label: 'Flour → Bakery', priority: 4 },
+  { resource: ResourceType.Livestock, building: BuildingType.Butcher, label: 'Livestock → Butcher', priority: 4 },
 ];
 
 export interface TargetQuantityRule {
@@ -36,6 +41,7 @@ export interface TargetQuantityRule {
 const DEFAULT_TARGET_RESOURCES: ResourceType[] = [
   ResourceType.Planks,
   ResourceType.Bread,
+  ResourceType.Meat,
   ResourceType.IronIngots,
   ResourceType.Tools,
   ResourceType.Weapons,

@@ -6,6 +6,7 @@
  */
 
 import { BuildingType } from './types';
+import type { PlayableNation } from '../app/AssetManifest';
 
 export type BuildSubTab = 'raw' | 'food' | 'smiths' | 'settlement' | 'military' | 'decor';
 
@@ -23,6 +24,22 @@ export const BUILD_SUBTAB_ORDER: ReadonlyArray<BuildSubTab> = [
   'decor',
 ];
 
+/** Return the authentic Settlers IV livestock ranch building & icon for a faction. */
+export function getLivestockRanchForNation(nation?: PlayableNation): BuildingMenuItem {
+  switch (nation) {
+    case 'vikings':
+      return { kind: BuildingType.PigRanch, icon: '🐖' };
+    case 'mayans':
+      return { kind: BuildingType.GoatRanch, icon: '🐐' };
+    case 'trojans':
+      return { kind: BuildingType.GooseRanch, icon: '🪿' };
+    case 'romans':
+    case 'dark':
+    default:
+      return { kind: BuildingType.SheepRanch, icon: '🐑' };
+  }
+}
+
 export const BUILD_MENU_ITEMS: Record<Exclude<BuildSubTab, 'decor'>, ReadonlyArray<BuildingMenuItem>> = {
   raw: [
     { kind: BuildingType.Woodcutter, icon: '🪓' },
@@ -39,6 +56,7 @@ export const BUILD_MENU_ITEMS: Record<Exclude<BuildSubTab, 'decor'>, ReadonlyArr
     { kind: BuildingType.Farm, icon: '🌾' },
     { kind: BuildingType.Mill, icon: '🌬️' },
     { kind: BuildingType.Bakery, icon: '🍞' },
+    { kind: BuildingType.SheepRanch, icon: '🐑' },
     { kind: BuildingType.Butcher, icon: '🥩' },
   ],
   smiths: [
@@ -59,3 +77,14 @@ export const BUILD_MENU_ITEMS: Record<Exclude<BuildSubTab, 'decor'>, ReadonlyArr
     { kind: BuildingType.Healer, icon: '💚' },
   ],
 };
+
+/** Resolve build menu items for a subtab with faction-specific livestock ranch swapping. */
+export function getBuildMenuItems(
+  tab: Exclude<BuildSubTab, 'decor'>,
+  nation?: PlayableNation,
+): ReadonlyArray<BuildingMenuItem> {
+  const items = BUILD_MENU_ITEMS[tab];
+  if (tab !== 'food' || !nation) return items;
+  const ranch = getLivestockRanchForNation(nation);
+  return items.map((item) => (item.kind === BuildingType.SheepRanch ? ranch : item));
+}
