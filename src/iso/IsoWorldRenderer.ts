@@ -22,7 +22,9 @@ import {
   getBuildingWorkLayout,
   getForestTreeInfo,
   type BuildingSpriteNation,
+  type ForestTreeKind,
 } from '../game/WorkerActivity';
+import { getStoneDepositVisual, getTreeVisualScale } from '../game/WorldResources';
 import { WildlifeSim } from '../game/WildlifeSim';
 import { getPlayerColor, spriteNationKey } from '../app/AssetManifest';
 import {
@@ -107,6 +109,7 @@ export interface FallingTreeFx {
   age: number;
   duration: number;
   dir: 1 | -1;
+  kind?: ForestTreeKind;
 }
 
 export interface PlantedSaplingFx {
@@ -374,6 +377,10 @@ export class IsoWorldRenderer {
     for (const ft of overlay.fallingTrees ?? []) {
       fallingTreeTiles.add(`${Math.round(ft.x)},${Math.round(ft.y)}`);
     }
+    const plantedSaplingTiles = new Set<string>();
+    for (const sap of overlay.plantedSaplings ?? []) {
+      plantedSaplingTiles.add(`${Math.round(sap.x)},${Math.round(sap.y)}`);
+    }
 
     // ── 1. Seamless Terrain, Shoreline Blends, Roads, Territory & Nature ──
     for (let ty = bounds.minY; ty <= bounds.maxY; ty++) {
@@ -517,23 +524,58 @@ export class IsoWorldRenderer {
           this.renderTerritoryBorderStones(map, tx, ty, tile.territory, visible);
         }
 
-        // Animated Nature & Ambient Biome Scatter
+        // Animated Nature, Living Trees (Sapling -> Mature / Stump), Shrinking Stone Boulders & Ambient Scatter
         const blocked = map.isBlockedByBuilding(tx, ty) || isMainRoad;
-        if (!blocked) {
+        if (!blocked && !curIsWater) {
           const hash = Math.abs((tx * 73 + ty * 31) ^ (tx * 17)) & 31;
+          const tileKey = `${tx},${ty}`;
+          const tree = map.worldResources.getTreeAt(map, tx, ty);
+          const stone = map.worldResources.getStoneAt(map, tx, ty);
 
-          if (tile.terrain === Terrain.Forest) {
-            const treeInfo = getForestTreeInfo(tx, ty);
-            if (treeInfo) {
-              if (!fallingTreeTiles.has(`${tx},${ty}`)) {
-                const fIdx = (swayFrame + ((tx + ty) & 3)) & 3;
-                const treeSp = this.worldPool.acquire(this.sprites.get(`${treeInfo.kind}_${fIdx}`));
-                treeSp.anchor.set(0.5, 0.87);
-                treeSp.position.set(pos.x + treeInfo.jitterX, pos.y + treeInfo.jitterY);
-                treeSp.zIndex = isoDepth(tx, ty, 6);
-                if (!visible) treeSp.tint = 0x8ea0b2;
+          if (tree) {
+            if (tree.stage === 'stump') {
+              const stSp = this.worldPool.acquire(this.sprites.get('stump'));
+              stSp.anchor.set(0.5, 0.74);
+              stSp.position.set(pos.x + tree.jitterX, pos.y + tree.jitterY);
+              stSp.scale.set(getTreeVisualScale(tree));
+              stSp.zIndex = isoDepth(tx, ty, 3);
+              if (!visible) stSp.tint = 0x8ea0b2;
+            } else if (tree.stage === 'sapling') {
+              if (!plantedSaplingTiles.has(tileKey)) {
+                const sapScale = getTreeVisualScale(tree);
+                const sapSp = this.worldPool.acquire(this.sprites.get('sapling'));
+                sapSp.anchor.set(0.5, 0.8);
+                sapSp.position.set(pos.x + tree.jitterX, pos.y + tree.jitterY);
+                sapSp.scale.set(sapScale);
+                sapSp.zIndex = isoDepth(tx, ty, 5);
+                if (!visible) sapSp.tint = 0x8ea0b2;
               }
-            } else if (hash < 24) {
+            } else if (tree.stage !== 'mature' || !fallingTreeTiles.has(tileKey)) {
+              const fIdx = (swayFrame + ((tx + ty) & 3)) & 3;
+              const treeScale = getTreeVisualScale(tree);
+              const treeSp = this.worldPool.acquire(this.sprites.get(`${tree.kind}_${fIdx}`));
+              treeSp.anchor.set(0.5, 0.87);
+              treeSp.position.set(pos.x + tree.jitterX, pos.y + tree.jitterY);
+              treeSp.scale.set(treeScale);
+              treeSp.zIndex = isoDepth(tx, ty, 6);
+              if (!visible) treeSp.tint = 0x8ea0b2;
+            }
+          }
+
+          if (stone) {
+            const vis = getStoneDepositVisual(stone);
+            if (vis) {
+              const rockSp = this.worldPool.acquire(this.sprites.get(vis.spriteKey));
+              rockSp.anchor.set(0.5, vis.anchorY);
+              rockSp.position.set(pos.x, pos.y);
+              rockSp.scale.set(vis.scaleX, vis.scaleY);
+              rockSp.zIndex = isoDepth(tx, ty, 4);
+              if (!visible) rockSp.tint = 0x8ea0b2;
+            }
+          }
+
+          if (!tree && !stone) {
+            if (tile.terrain === Terrain.Forest && hash < 24) {
               const propKey = hash < 21 ? `tuft_fern_${(swayFrame + tx) & 1}` : 'fallen_log';
               const pSp = this.worldPool.acquire(this.sprites.get(propKey));
               pSp.anchor.set(0.5, 0.72);
@@ -541,46 +583,38 @@ export class IsoWorldRenderer {
               if (hash < 21 && ((tx * 3 + ty * 7) & 1) === 1) pSp.scale.x = -1;
               pSp.zIndex = isoDepth(tx, ty, 3);
               if (!visible) pSp.tint = 0x8ea0b2;
-            }
-          } else if (tile.terrain === Terrain.Mountain) {
-            if (hash < 9) {
-              const rockSp = this.worldPool.acquire(this.sprites.get(`rock_${hash & 1}`));
-              rockSp.anchor.set(0.5, 0.78);
-              rockSp.position.set(pos.x, pos.y);
-              rockSp.zIndex = isoDepth(tx, ty, 4);
-              if (!visible) rockSp.tint = 0x8ea0b2;
-            }
-          } else if (tile.terrain === Terrain.Grass && roadWear < FOOTPATH_VISIBLE_WEAR) {
-            const flipX = ((tx * 3 + ty * 7) & 1) === 1;
-            if (touchesWater && hash < 14) {
-              // Swaying cattail reeds along lakeshores & streams!
-              const rdSp = this.worldPool.acquire(this.sprites.get(`shore_reeds_${(swayFrame + tx) & 1}`));
-              rdSp.anchor.set(0.5, 0.74);
-              rdSp.position.set(pos.x, pos.y);
-              if (flipX) rdSp.scale.x = -1;
-              rdSp.zIndex = isoDepth(tx, ty, 4);
-              if (!visible) rdSp.tint = 0x8ea0b2;
-            } else if (hash === 2 || hash === 15) {
-              const flSp = this.worldPool.acquire(this.sprites.get(`tuft_flowers_${(swayFrame + ty) & 1}`));
-              flSp.anchor.set(0.5, 0.72);
-              flSp.position.set(pos.x, pos.y);
-              if (flipX) flSp.scale.x = -1;
-              flSp.zIndex = isoDepth(tx, ty, 2);
-              if (!visible) flSp.tint = 0x8ea0b2;
-            } else if (hash === 7) {
-              const bSp = this.worldPool.acquire(this.sprites.get('meadow_bush'));
-              bSp.anchor.set(0.5, 0.74);
-              bSp.position.set(pos.x, pos.y);
-              if (flipX) bSp.scale.x = -1;
-              bSp.zIndex = isoDepth(tx, ty, 4);
-              if (!visible) bSp.tint = 0x8ea0b2;
-            } else if (hash === 23) {
-              const stSp = this.worldPool.acquire(this.sprites.get('mossy_stones'));
-              stSp.anchor.set(0.5, 0.74);
-              stSp.position.set(pos.x, pos.y);
-              if (flipX) stSp.scale.x = -1;
-              stSp.zIndex = isoDepth(tx, ty, 3);
-              if (!visible) stSp.tint = 0x8ea0b2;
+            } else if (tile.terrain === Terrain.Grass && roadWear < FOOTPATH_VISIBLE_WEAR) {
+              const flipX = ((tx * 3 + ty * 7) & 1) === 1;
+              if (touchesWater && hash < 14) {
+                // Swaying cattail reeds along lakeshores & streams!
+                const rdSp = this.worldPool.acquire(this.sprites.get(`shore_reeds_${(swayFrame + tx) & 1}`));
+                rdSp.anchor.set(0.5, 0.74);
+                rdSp.position.set(pos.x, pos.y);
+                if (flipX) rdSp.scale.x = -1;
+                rdSp.zIndex = isoDepth(tx, ty, 4);
+                if (!visible) rdSp.tint = 0x8ea0b2;
+              } else if (hash === 2 || hash === 15) {
+                const flSp = this.worldPool.acquire(this.sprites.get(`tuft_flowers_${(swayFrame + ty) & 1}`));
+                flSp.anchor.set(0.5, 0.72);
+                flSp.position.set(pos.x, pos.y);
+                if (flipX) flSp.scale.x = -1;
+                flSp.zIndex = isoDepth(tx, ty, 2);
+                if (!visible) flSp.tint = 0x8ea0b2;
+              } else if (hash === 7) {
+                const bSp = this.worldPool.acquire(this.sprites.get('meadow_bush'));
+                bSp.anchor.set(0.5, 0.74);
+                bSp.position.set(pos.x, pos.y);
+                if (flipX) bSp.scale.x = -1;
+                bSp.zIndex = isoDepth(tx, ty, 4);
+                if (!visible) bSp.tint = 0x8ea0b2;
+              } else if (hash === 23) {
+                const stSp = this.worldPool.acquire(this.sprites.get('mossy_stones'));
+                stSp.anchor.set(0.5, 0.74);
+                stSp.position.set(pos.x, pos.y);
+                if (flipX) stSp.scale.x = -1;
+                stSp.zIndex = isoDepth(tx, ty, 3);
+                if (!visible) stSp.tint = 0x8ea0b2;
+              }
             }
           }
         }
@@ -2144,7 +2178,7 @@ export class IsoWorldRenderer {
       const elev = map.get(ix, iy)?.elevation ?? 0;
       const pos = tileToIso(ft.x, ft.y, elev);
       const { angleRad, alpha, impactProgress } = computeFallingTreePose(ft.age, ft.duration);
-      const treeKind = getForestTreeInfo(ix, iy)?.kind ?? 'oak';
+      const treeKind = ft.kind ?? getForestTreeInfo(ix, iy)?.kind ?? 'oak';
       const sp = this.worldPool.acquire(this.sprites.get(`${treeKind}_0`));
       sp.anchor.set(0.5, 0.87);
       sp.position.set(pos.x, pos.y);

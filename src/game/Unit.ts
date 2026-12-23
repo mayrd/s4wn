@@ -214,6 +214,9 @@ export class Unit {
   /** Passable standing tile next to Mountain/Water for field harvest, or null when standing on target tile. */
   workStandX: number | null = null;
   workStandY: number | null = null;
+  /** Exact integer world tile targeted by outdoor gatherers (tree/sapling/stone deposit). */
+  workSiteX: number | null = null;
+  workSiteY: number | null = null;
   /** Last harvested world tile so gatherers advance to neighboring items. */
   lastHarvestX: number | null = null;
   lastHarvestY: number | null = null;
@@ -350,6 +353,8 @@ export class Unit {
     this.workTargetY = null;
     this.workStandX = null;
     this.workStandY = null;
+    this.workSiteX = null;
+    this.workSiteY = null;
     this.pendingWorkshopInputs = null;
     this.pendingWorkshopOutputs = null;
     this.workshopIndoorWork = false;

@@ -235,6 +235,17 @@ function carveSkirmishGeography(map: GameMap): void {
   // Second forest near enemy
   paintCircle(map, ex + 7, ey - 6, 4, Terrain.Forest, 0);
 
+  // Accessible surface stone boulder clusters for Stonecutters near both clearings
+  const boulderOffsets: Array<[number, number, 'rock_0' | 'rock_1']> = [
+    [0, 0, 'rock_1'],
+    [1, 0, 'rock_0'],
+    [0, 1, 'rock_0'],
+    [-1, 1, 'rock_1'],
+    [1, -1, 'rock_0'],
+  ];
+  seedStoneCluster(map, px + 8, py - 2, boulderOffsets);
+  seedStoneCluster(map, ex - 8, ey + 2, boulderOffsets);
+
   // Ensure walkable crossings and a gentle scenic stream across the center
   const cx = Math.floor(map.width / 2);
   const cy = Math.floor(map.height / 2);
@@ -252,6 +263,22 @@ function carveSkirmishGeography(map: GameMap): void {
   paintCircle(map, cx, cy, 3, Terrain.Water, -1);
   paintCircle(map, cx - 7, cy + 5, 5, Terrain.Grass, 0);
   paintCircle(map, cx + 7, cy - 5, 5, Terrain.Grass, 0);
+}
+
+function seedStoneCluster(
+  map: GameMap,
+  cx: number,
+  cy: number,
+  offsets: ReadonlyArray<[number, number, 'rock_0' | 'rock_1']>,
+): void {
+  for (const [dx, dy, variant] of offsets) {
+    const tx = cx + dx;
+    const ty = cy + dy;
+    const tile = map.get(tx, ty);
+    if (tile && tile.terrain === Terrain.Grass) {
+      map.worldResources.placeStoneDeposit(tx, ty, 6, variant);
+    }
+  }
 }
 
 function paintCircle(
