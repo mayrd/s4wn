@@ -1,13 +1,13 @@
 services:
-  s4wn:
-    image: ghcr.io/mayrd/s4wn:latest
+  sce:
+    image: ghcr.io/mayrd/sce:latest
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: s4wn
+    container_name: sce
     restart: unless-stopped
     ports:
-      - "${S4WN_PORT:-8766}:80"
+      - "${SCE_PORT:-${S4WN_PORT:-8766}}:80"
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:80/healthz"]
       interval: 30s

@@ -208,15 +208,28 @@ button:disabled {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
+}
+
+.m-brand-logo {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
+}
+
+.m-brand-text {
+  min-width: 0;
 }
 
 .m-brand {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: 17px;
   font-weight: 800;
-  letter-spacing: 0.11em;
-  line-height: 1;
+  letter-spacing: 0.03em;
+  line-height: 1.12;
   color: var(--gold-strong);
   background: linear-gradient(180deg, #fff1c2 0%, #f3c864 52%, #c98c2b 100%);
   -webkit-background-clip: text;
@@ -228,7 +241,7 @@ button:disabled {
 .m-subtitle {
   margin: 3px 0 0;
   font-family: var(--font-display);
-  font-size: 11.5px;
+  font-size: 11px;
   letter-spacing: 0.03em;
   color: var(--text-muted);
 }
@@ -2090,12 +2103,17 @@ button:disabled {
 
 @media (min-width: 720px) {
   .m-menu-card {
-    max-width: 472px;
+    max-width: 492px;
     padding: 22px 24px 20px;
   }
 
+  .m-brand-logo {
+    width: 60px;
+    height: 60px;
+  }
+
   .m-brand {
-    font-size: 31px;
+    font-size: 20px;
   }
 
   .m-modal-card {
@@ -2104,13 +2122,42 @@ button:disabled {
   }
 }
 
+@media (max-width: 519px) {
+  .m-menu-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .m-lang-row {
+    order: -1;
+    align-self: flex-end;
+  }
+
+  .m-brand-logo {
+    width: 54px;
+    height: 54px;
+  }
+
+  .m-brand {
+    font-size: 19px;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 380px) {
   .m-menu-card {
     padding: 14px 12px;
   }
 
+  .m-brand-logo {
+    width: 46px;
+    height: 46px;
+  }
+
   .m-brand {
-    font-size: 24px;
+    font-size: 16.5px;
+    white-space: normal;
   }
 
   .m-mode-tab {

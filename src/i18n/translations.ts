@@ -2,7 +2,7 @@ import { Locale } from './types';
 
 export const EN_TRANSLATIONS = {
   // Main Menu
-  'menu.subtitle': 'Settlers IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': 'Start {nation} Skirmish',
   'menu.tutorial': 'Guided Roman Tutorial (7 Steps)',
   'menu.continue': 'Continue Saved Game',
@@ -323,7 +323,7 @@ export const EN_TRANSLATIONS = {
   'pause.returnMenu': 'Return to Main Menu',
 
   // Map Editor
-  'editor.title': '🗺️ S4WN Map Editor',
+  'editor.title': '🗺️ SCE Map Editor',
   'editor.size': 'Size',
   'editor.theme': 'Theme',
   'editor.newRandom': '🎲 New Random',
@@ -374,7 +374,7 @@ export const EN_TRANSLATIONS = {
   'm.nation.vikings.tag': 'Stout timber & fierce axemen',
   'm.nation.mayans.tag': 'Master stone & jungle scouts',
 
-  'm.menu.subtitle': 'Mobile Isometric Settlers IV · Couch Edition',
+  'm.menu.subtitle': 'SCE · Mobile Isometric Strategy',
   'm.menu.soloTab': 'Solo vs AI',
   'm.menu.couchTab': 'Couch Co-op (2–4P)',
   'm.menu.chooseTribe': 'Choose Your Tribe',
@@ -677,7 +677,7 @@ export const EN_TRANSLATIONS = {
 export type TranslationKey = keyof typeof EN_TRANSLATIONS;
 
 const DE_TRANSLATIONS: Record<TranslationKey, string> = {
-  'menu.subtitle': 'Die Siedler IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': '{nation}-Gefecht starten',
   'menu.tutorial': 'Römer-Tutorial (7 Schritte)',
   'menu.continue': 'Gespeichertes Spiel fortsetzen',
@@ -992,7 +992,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'pause.resumeMatch': 'Spiel fortsetzen',
   'pause.returnMenu': 'Zurück zum Hauptmenü',
 
-  'editor.title': '🗺️ S4WN Karteneditor',
+  'editor.title': '🗺️ SCE Karteneditor',
   'editor.size': 'Größe',
   'editor.theme': 'Stil',
   'editor.newRandom': '🎲 Zufallskarte',
@@ -1039,7 +1039,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.nation.vikings.tag': 'Starkes Holz & tapfere Äxte',
   'm.nation.mayans.tag': 'Meister des Steins & Dschungels',
 
-  'm.menu.subtitle': 'Mobiles Isometrisches Siedler IV · Couch Edition',
+  'm.menu.subtitle': 'SCE · Mobiles Isometrisches Aufbauspiel',
   'm.menu.soloTab': 'Solo gegen KI',
   'm.menu.couchTab': 'Couch-Koop (2–4P)',
   'm.menu.chooseTribe': 'Wähle dein Volk',
@@ -1340,7 +1340,7 @@ const DE_TRANSLATIONS: Record<TranslationKey, string> = {
 };
 
 const FR_TRANSLATIONS: Record<TranslationKey, string> = {
-  'menu.subtitle': 'Settlers IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': 'Escarmouche {nation}',
   'menu.tutorial': 'Tutoriel Romain (7 étapes)',
   'menu.continue': 'Continuer la partie',
@@ -1655,7 +1655,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'pause.resumeMatch': 'Reprendre la partie',
   'pause.returnMenu': 'Retour au menu',
 
-  'editor.title': '🗺️ Éditeur de carte S4WN',
+  'editor.title': '🗺️ Éditeur de carte SCE',
   'editor.size': 'Taille',
   'editor.theme': 'Thème',
   'editor.newRandom': '🎲 Aléatoire',
@@ -1702,7 +1702,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.nation.vikings.tag': 'Bois robuste & haches féroces',
   'm.nation.mayans.tag': 'Maîtres de la pierre & jungle',
 
-  'm.menu.subtitle': 'Settlers IV Isométrique Mobile · Édition Canapé',
+  'm.menu.subtitle': 'SCE · Stratégie Isométrique Mobile',
   'm.menu.soloTab': 'Solo vs IA',
   'm.menu.couchTab': 'Coop Canapé (2–4J)',
   'm.menu.chooseTribe': 'Choisis ta tribu',
@@ -2003,7 +2003,7 @@ const FR_TRANSLATIONS: Record<TranslationKey, string> = {
 };
 
 const ES_TRANSLATIONS: Record<TranslationKey, string> = {
-  'menu.subtitle': 'Settlers IV · Web-Native v2',
+  'menu.subtitle': 'Settlers Couch Edition (SCE)',
   'menu.startSkirmish': 'Iniciar escaramuza {nation}',
   'menu.tutorial': 'Tutorial Romano (7 pasos)',
   'menu.continue': 'Continuar partida',
@@ -2318,7 +2318,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'pause.resumeMatch': 'Reanudar partida',
   'pause.returnMenu': 'Volver al menú',
 
-  'editor.title': '🗺️ Editor de mapas S4WN',
+  'editor.title': '🗺️ Editor de mapas SCE',
   'editor.size': 'Tamaño',
   'editor.theme': 'Tema',
   'editor.newRandom': '🎲 Aleatorio',
@@ -2365,7 +2365,7 @@ const ES_TRANSLATIONS: Record<TranslationKey, string> = {
   'm.nation.vikings.tag': 'Madera recia y hachas feroces',
   'm.nation.mayans.tag': 'Maestros de piedra y selva',
 
-  'm.menu.subtitle': 'Settlers IV Isométrico Móvil · Edición Sofá',
+  'm.menu.subtitle': 'SCE · Estrategia Isométrica Móvil',
   'm.menu.soloTab': 'Solo vs IA',
   'm.menu.couchTab': 'Coop Sofá (2–4J)',
   'm.menu.chooseTribe': 'Elige tu tribu',

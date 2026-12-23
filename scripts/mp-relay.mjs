@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * S4WN v3 — Zero-Dependency Couch Multiplayer WebSocket Relay Server (RFC 6455)
+ * SCE — Settlers Couch Edition Zero-Dependency Couch Multiplayer WebSocket Relay Server (RFC 6455)
  *
  * Hosts 2–4 player couch rooms (+ AI seats) using crisp 4-character room codes.
  * Supports:
@@ -302,7 +302,7 @@ export function startRelayServer(port = PORT) {
       return;
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ service: 's4wn-couch-relay', rooms: rooms.size }));
+    res.end(JSON.stringify({ service: 'sce-couch-relay', rooms: rooms.size }));
   });
 
   server.on('upgrade', (req, socket) => {
@@ -358,7 +358,7 @@ export function startRelayServer(port = PORT) {
   });
 
   server.listen(port, '0.0.0.0', () => {
-    console.log(`S4WN v3 Couch Multiplayer Relay listening on ws://0.0.0.0:${port}`);
+    console.log(`SCE Couch Multiplayer Relay listening on ws://0.0.0.0:${port}`);
   });
   return server;
 }

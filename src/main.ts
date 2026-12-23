@@ -75,7 +75,12 @@ async function bootSession(
       return;
     }
     session = next;
-    (window as unknown as { s4wnSession?: IsoGameSession }).s4wnSession = next;
+    const win = window as unknown as {
+      sceSession?: IsoGameSession;
+      s4wnSession?: IsoGameSession;
+    };
+    win.sceSession = next;
+    win.s4wnSession = next;
     const loadedW = next.loop.map.width;
     const mapSize: MapSizeOption = loadedW <= 60 ? 56 : loadedW >= 84 ? 88 : 72;
     store.update({
@@ -95,7 +100,7 @@ async function bootSession(
       return;
     }
   } catch (err) {
-    console.error('S4WN: failed to boot session', err);
+    console.error('SCE: failed to boot session', err);
     if (next) {
       next.dispose();
     }

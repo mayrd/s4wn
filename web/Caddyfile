@@ -1,4 +1,4 @@
-# S4WN v3 — Production Caddy 2 Configuration
+# SCE — Settlers Couch Edition Production Caddy 2 Configuration
 # Serves the Mobile Isometric PWA + proxies /ws to the 2–4P couch multiplayer relay.
 
 :80 {

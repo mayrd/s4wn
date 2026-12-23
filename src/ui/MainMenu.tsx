@@ -3,13 +3,12 @@ import { GameStore, GameStoreState, MapSizeOption } from '../app/GameStore';
 import { CouchNation } from '../game/CouchMatchSetup';
 import { CAMPAIGN_MISSION_LIST } from '../game/CampaignMissions';
 import { DifficultyLevel } from '../game/EnemyAI';
-import { getPlayerColor, NATION_META } from '../app/AssetManifest';
+import { getPlayerColor, NATION_META, UI_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
 import { RoomSeatInfo } from '../core/MultiplayerNetcode';
 import { QrCodeSvg } from './QrCodeSvg';
 import {
   CastleIcon,
   CouchShieldsIcon,
-  CrestLogoIcon,
   FactionEmblem,
   PlayIcon,
   SaveIcon,
@@ -114,9 +113,15 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
       <div class="m-menu-card">
         <div class="m-menu-top">
           <div class="m-brand-lockup">
-            <CrestLogoIcon size={36} />
-            <div>
-              <h1 class="m-brand">S4WN</h1>
+            <img
+              class="m-brand-logo"
+              src={versionedAssetUrl(UI_ASSETS.logo)}
+              alt="Settlers Couch Edition (SCE)"
+              width={54}
+              height={54}
+            />
+            <div class="m-brand-text">
+              <h1 class="m-brand">Settlers Couch Edition</h1>
               <p class="m-subtitle">{t('m.menu.subtitle')}</p>
             </div>
           </div>

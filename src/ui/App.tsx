@@ -25,7 +25,7 @@ export class AppErrorBoundary extends Component<
   }
 
   componentDidCatch(err: unknown): void {
-    console.error('S4WN UI render error:', err);
+    console.error('SCE UI render error:', err);
   }
 
   render() {
@@ -33,7 +33,7 @@ export class AppErrorBoundary extends Component<
       return (
         <div class="m-modal-backdrop" style={{ pointerEvents: 'auto' }}>
           <div class="m-modal-card">
-            <h2>S4WN</h2>
+            <h2>Settlers Couch Edition (SCE)</h2>
             <p class="m-muted">{i18n.t('m.toast.loadFailed')}</p>
             <button
               type="button"
