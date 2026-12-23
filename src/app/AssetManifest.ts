@@ -125,6 +125,7 @@ export const UI_ASSETS = {
   favicon256: '/ui/favicon-256.png',
   appleTouchIcon: '/ui/apple-touch-icon.png',
   manifest: '/ui/manifest.json',
+  splash: '/ui/splash.png',
 } as const;
 
 export const NATION_PACKS = {

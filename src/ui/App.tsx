@@ -10,6 +10,7 @@ import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDr
 import { PauseModal } from './PauseModal';
 import { OutcomeModal } from './OutcomeModal';
 import { CampaignHud } from './CampaignHud';
+import { CastleIcon } from './MenuIcons';
 import { i18n, useTranslation } from '../i18n/i18n';
 import { tGameAlert } from '../i18n/gameNames';
 
@@ -105,7 +106,7 @@ export function App({ store }: { store: GameStore }) {
           aria-label={t('m.zoom.centerCastle')}
           onClick={() => store.commands.focusCastle()}
         >
-          🏰
+          <CastleIcon size={19} />
         </button>
       </div>
 

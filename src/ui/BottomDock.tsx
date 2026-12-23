@@ -1,19 +1,27 @@
+import { type JSX } from 'preact';
 import { BottomTab, GameStore, GameStoreState } from '../app/GameStore';
 import { useTranslation } from '../i18n/i18n';
 import type { TranslationKey } from '../i18n/translations';
+import {
+  ArmySwordIcon,
+  BuildHammerIcon,
+  CompassMapIcon,
+  GoodsCrateIcon,
+  SettlersGroupIcon,
+} from './MenuIcons';
 
 interface DockTab {
   id: Exclude<BottomTab, 'none'>;
-  icon: string;
+  renderIcon: () => JSX.Element;
   labelKey: TranslationKey;
 }
 
 const TABS: DockTab[] = [
-  { id: 'build', icon: '🔨', labelKey: 'm.dock.build' },
-  { id: 'settlers', icon: '👥', labelKey: 'm.dock.settlers' },
-  { id: 'economy', icon: '📦', labelKey: 'm.dock.economy' },
-  { id: 'army', icon: '⚔️', labelKey: 'm.dock.army' },
-  { id: 'map', icon: '🗺️', labelKey: 'm.dock.map' },
+  { id: 'build', renderIcon: () => <BuildHammerIcon size={20} />, labelKey: 'm.dock.build' },
+  { id: 'settlers', renderIcon: () => <SettlersGroupIcon size={20} />, labelKey: 'm.dock.settlers' },
+  { id: 'economy', renderIcon: () => <GoodsCrateIcon size={20} />, labelKey: 'm.dock.economy' },
+  { id: 'army', renderIcon: () => <ArmySwordIcon size={20} />, labelKey: 'm.dock.army' },
+  { id: 'map', renderIcon: () => <CompassMapIcon size={20} />, labelKey: 'm.dock.map' },
 ];
 
 export function BottomDock({ state, store }: { state: GameStoreState; store: GameStore }) {
@@ -43,7 +51,7 @@ export function BottomDock({ state, store }: { state: GameStoreState; store: Gam
             data-testid={`dock-${tab.id}`}
             onClick={() => toggleTab(tab.id)}
           >
-            <span class="m-dock-icon">{tab.icon}</span>
+            <span class="m-dock-icon">{tab.renderIcon()}</span>
             <span class="m-dock-label">{t(tab.labelKey)}</span>
             {badge && <span class="m-dock-badge">{badge}</span>}
           </button>
