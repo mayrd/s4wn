@@ -33,6 +33,7 @@ export interface WorkerVisualEvent {
   y: number;
   kind?: 'wood' | 'stone' | 'grain';
   fallDir?: 1 | -1;
+  treeKind?: ForestTreeKind;
 }
 
 export type BuildingSpriteNation = 'romans' | 'vikings' | 'mayans';
@@ -569,6 +570,23 @@ export function computeDepositStandPos(
   };
 }
 
+export function computeStoneChopStandPos(
+  stoneX: number,
+  stoneY: number,
+  originX: number,
+  originY: number,
+): { standX: number; standY: number } {
+  const sideSign = (originX - stoneX) - (originY - stoneY) <= 0 ? -1 : 1;
+  const sx = sideSign * 11;
+  const sy = 2;
+  const dx = sx / 64 + sy / 32;
+  const dy = sy / 32 - sx / 64;
+  return {
+    standX: Math.round((stoneX + dx) * 1000) / 1000,
+    standY: Math.round((stoneY + dy) * 1000) / 1000,
+  };
+}
+
 interface FieldWorkCandidate {
   standX: number;
   standY: number;
@@ -576,6 +594,8 @@ interface FieldWorkCandidate {
   pathTileY: number;
   aimX: number;
   aimY: number;
+  siteX: number;
+  siteY: number;
   dist: number;
 }
 
@@ -585,13 +605,20 @@ function collectFieldWorkCandidates(
   originY: number,
   targetTerrain: Terrain,
   radius: number,
+  buildingKind?: BuildingType,
+  ownerId = 0,
 ): FieldWorkCandidate[] {
   const candidates: FieldWorkCandidate[] = [];
-  const forestFallback: FieldWorkCandidate[] = [];
   const minX = Math.max(1, Math.floor(originX) - radius);
   const maxX = Math.min(map.width - 2, Math.floor(originX) + radius);
   const minY = Math.max(1, Math.floor(originY) - radius);
   const maxY = Math.min(map.height - 2, Math.floor(originY) + radius);
+
+  const isWoodcutter = buildingKind === BuildingType.Woodcutter;
+  const isForester = buildingKind === BuildingType.Forester;
+  const isStonecutter = buildingKind === BuildingType.Stonecutter;
+  const cardinalDirs: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const diagDirs: Array<[number, number]> = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
 
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
@@ -600,10 +627,105 @@ function collectFieldWorkCandidates(
       const tile = map.get(x, y);
       if (!tile) continue;
 
-      if (targetTerrain === Terrain.Water || targetTerrain === Terrain.Mountain) {
+      if (isWoodcutter) {
         if (!Pathfinder.isPassable(map, x, y)) continue;
-        const dirs: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        for (const [dx, dy] of dirs) {
+        const tree = map.worldResources.getTreeAt(map, x, y);
+        if (!tree || tree.stage !== 'mature') continue;
+        const { standX, standY } = computeTreeChopStandPos(
+          tree.trunkX,
+          tree.trunkY,
+          originX,
+          originY,
+        );
+        candidates.push({
+          standX,
+          standY,
+          pathTileX: x,
+          pathTileY: y,
+          aimX: tree.trunkX,
+          aimY: tree.trunkY,
+          siteX: x,
+          siteY: y,
+          dist,
+        });
+      } else if (isForester) {
+        if (!Pathfinder.isPassable(map, x, y)) continue;
+        if (!map.worldResources.canPlantSapling(map, x, y, ownerId)) continue;
+        let hasAdjacentTree = false;
+        for (const [dx, dy] of cardinalDirs) {
+          if (map.worldResources.getTreeAt(map, x + dx, y + dy) !== null) {
+            hasAdjacentTree = true;
+            break;
+          }
+        }
+        candidates.push({
+          standX: x,
+          standY: y,
+          pathTileX: x,
+          pathTileY: y,
+          aimX: x,
+          aimY: y,
+          siteX: x,
+          siteY: y,
+          dist: dist + (hasAdjacentTree ? 1.8 : 0),
+        });
+      } else if (isStonecutter) {
+        const stone = map.worldResources.getStoneAt(map, x, y);
+        if (!stone || stone.remaining <= 0) continue;
+        if (Pathfinder.isPassable(map, x, y)) {
+          const { standX, standY } = computeStoneChopStandPos(x, y, originX, originY);
+          candidates.push({
+            standX,
+            standY,
+            pathTileX: x,
+            pathTileY: y,
+            aimX: x,
+            aimY: y,
+            siteX: x,
+            siteY: y,
+            dist,
+          });
+        } else {
+          let bestNeighbor: { nx: number; ny: number; nDist: number } | null = null;
+          for (const [dx, dy] of cardinalDirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (!Pathfinder.isPassable(map, nx, ny)) continue;
+            const nd = Math.hypot(nx - originX, ny - originY);
+            if (!bestNeighbor || nd < bestNeighbor.nDist) {
+              bestNeighbor = { nx, ny, nDist: nd };
+            }
+          }
+          if (!bestNeighbor) {
+            for (const [dx, dy] of diagDirs) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (!Pathfinder.isPassable(map, nx, ny)) continue;
+              const nd = Math.hypot(nx - originX, ny - originY);
+              if (!bestNeighbor || nd < bestNeighbor.nDist) {
+                bestNeighbor = { nx, ny, nDist: nd };
+              }
+            }
+          }
+          if (bestNeighbor) {
+            const standX = bestNeighbor.nx + (x - bestNeighbor.nx) * 0.22;
+            const standY = bestNeighbor.ny + (y - bestNeighbor.ny) * 0.22;
+            candidates.push({
+              standX,
+              standY,
+              pathTileX: bestNeighbor.nx,
+              pathTileY: bestNeighbor.ny,
+              aimX: x,
+              aimY: y,
+              siteX: x,
+              siteY: y,
+              dist: bestNeighbor.nDist,
+            });
+          }
+        }
+      } else if (targetTerrain === Terrain.Water || targetTerrain === Terrain.Mountain) {
+        if (!Pathfinder.isPassable(map, x, y)) continue;
+        for (const [dx, dy] of cardinalDirs) {
           if (map.get(x + dx, y + dy)?.terrain === targetTerrain) {
             candidates.push({
               standX: x,
@@ -612,6 +734,8 @@ function collectFieldWorkCandidates(
               pathTileY: y,
               aimX: x + dx,
               aimY: y + dy,
+              siteX: x + dx,
+              siteY: y + dy,
               dist,
             });
             break;
@@ -619,8 +743,8 @@ function collectFieldWorkCandidates(
         }
       } else if (targetTerrain === Terrain.Forest) {
         if (tile.terrain === Terrain.Forest && Pathfinder.isPassable(map, x, y)) {
-          const tree = getForestTreeInfo(x, y);
-          if (tree) {
+          const tree = map.worldResources.getTreeAt(map, x, y);
+          if (tree && tree.stage === 'mature') {
             const { standX, standY } = computeTreeChopStandPos(
               tree.trunkX,
               tree.trunkY,
@@ -634,16 +758,8 @@ function collectFieldWorkCandidates(
               pathTileY: y,
               aimX: tree.trunkX,
               aimY: tree.trunkY,
-              dist,
-            });
-          } else {
-            forestFallback.push({
-              standX: x,
-              standY: y,
-              pathTileX: x,
-              pathTileY: y,
-              aimX: x,
-              aimY: y,
+              siteX: x,
+              siteY: y,
               dist,
             });
           }
@@ -657,6 +773,8 @@ function collectFieldWorkCandidates(
             pathTileY: y,
             aimX: x,
             aimY: y,
+            siteX: x,
+            siteY: y,
             dist,
           });
         }
@@ -664,9 +782,8 @@ function collectFieldWorkCandidates(
     }
   }
 
-  const out = candidates.length > 0 ? candidates : forestFallback;
-  out.sort((a, b) => a.dist - b.dist);
-  return out;
+  candidates.sort((a, b) => a.dist - b.dist);
+  return candidates;
 }
 
 /** Find the nearest passable tile matching the target terrain (or adjacent to it for Water/Mountain). */
@@ -693,8 +810,18 @@ function findNearestFieldWorkSite(
   radius: number,
   avoidX: number | null,
   avoidY: number | null,
+  buildingKind?: BuildingType,
+  ownerId = 0,
 ): FieldWorkCandidate | null {
-  const candidates = collectFieldWorkCandidates(map, originX, originY, targetTerrain, radius);
+  const candidates = collectFieldWorkCandidates(
+    map,
+    originX,
+    originY,
+    targetTerrain,
+    radius,
+    buildingKind,
+    ownerId,
+  );
   if (candidates.length === 0) return null;
 
   let firstReachable: FieldWorkCandidate | null = null;
@@ -705,10 +832,10 @@ function findNearestFieldWorkSite(
     if (!path) continue;
     if (!firstReachable) {
       firstReachable = c;
-      if (avoidX === null || avoidY === null || c.pathTileX !== avoidX || c.pathTileY !== avoidY) {
+      if (avoidX === null || avoidY === null || c.siteX !== avoidX || c.siteY !== avoidY) {
         return c;
       }
-    } else if (c.dist <= firstReachable.dist + 1.25 && (c.pathTileX !== avoidX || c.pathTileY !== avoidY)) {
+    } else if (c.dist <= firstReachable.dist + 1.25 && (c.siteX !== avoidX || c.siteY !== avoidY)) {
       return c;
     } else {
       return firstReachable;
@@ -1038,6 +1165,8 @@ export function tickWorkerActivity(
         job.searchRadius,
         unit.lastHarvestX,
         unit.lastHarvestY,
+        building.kind,
+        building.ownerId,
       );
       if (!site) {
         unit.workTimer = 12;
@@ -1047,6 +1176,8 @@ export function tickWorkerActivity(
       unit.workStandY = site.standY;
       unit.workTargetX = site.aimX;
       unit.workTargetY = site.aimY;
+      unit.workSiteX = site.siteX;
+      unit.workSiteY = site.siteY;
       building.workerInside = false;
       unit.workPhase = 'opening_door_out';
       unit.workTimer = DOOR_ANIM_TICKS;
@@ -1284,6 +1415,24 @@ export function tickWorkerActivity(
       unit.path = null;
       const arrived = stepTowardLocal(unit, sx, sy);
       if (arrived) {
+        const siteX = unit.workSiteX ?? Math.round(unit.workTargetX ?? sx);
+        const siteY = unit.workSiteY ?? Math.round(unit.workTargetY ?? sy);
+        let stillValid = true;
+        if (building.kind === BuildingType.Woodcutter) {
+          const t = map.worldResources.getTreeAt(map, siteX, siteY);
+          stillValid = t !== null && t.stage === 'mature';
+        } else if (job.plantsTree) {
+          stillValid = map.worldResources.canPlantSapling(map, siteX, siteY, building.ownerId);
+        } else if (building.kind === BuildingType.Stonecutter) {
+          stillValid = map.worldResources.getStoneAt(map, siteX, siteY) !== null;
+        }
+        if (!stillValid) {
+          unit.workTool = null;
+          unit.carrying = null;
+          unit.workPhase = 'returning';
+          return true;
+        }
+
         unit.state = UnitState.Working;
         unit.workPhase = 'working';
         unit.workTimer = job.workTicks;
@@ -1344,6 +1493,8 @@ export function tickWorkerActivity(
 
       const tx = unit.workTargetX ?? unit.x;
       const ty = unit.workTargetY ?? unit.y;
+      const siteX = unit.workSiteX ?? Math.round(tx);
+      const siteY = unit.workSiteY ?? Math.round(ty);
       unit.targetX = tx;
       unit.targetY = ty;
 
@@ -1355,20 +1506,44 @@ export function tickWorkerActivity(
         return true;
       }
 
+      let harvested = job.resource !== null;
       if (building.kind === BuildingType.Woodcutter) {
-        const fallDir: 1 | -1 = (unit.x - unit.y) < (tx - ty) ? 1 : -1;
-        events.push({ type: 'tree_fall', x: tx, y: ty, fallDir });
-        events.push({ type: 'tree_plant', x: tx + 0.4, y: ty + 0.4 });
+        const felled = map.worldResources.fellTree(map, siteX, siteY);
+        if (felled) {
+          const fallDir: 1 | -1 = (unit.x - unit.y) < (felled.trunkX - felled.trunkY) ? 1 : -1;
+          events.push({
+            type: 'tree_fall',
+            x: felled.trunkX,
+            y: felled.trunkY,
+            fallDir,
+            treeKind: felled.kind,
+          });
+          harvested = true;
+        } else {
+          harvested = false;
+        }
       } else if (job.plantsTree) {
-        events.push({ type: 'tree_plant', x: tx, y: ty });
+        const planted = map.worldResources.plantSapling(map, siteX, siteY, building.ownerId);
+        if (planted) {
+          events.push({ type: 'tree_plant', x: planted.trunkX, y: planted.trunkY });
+        }
+        harvested = false;
+      } else if (building.kind === BuildingType.Stonecutter) {
+        const quarried = map.worldResources.quarryStone(map, siteX, siteY, 1);
+        if (quarried && quarried.extracted > 0) {
+          events.push({ type: 'work_chips', x: siteX, y: siteY, kind: 'stone' });
+          harvested = true;
+        } else {
+          harvested = false;
+        }
       }
 
-      unit.lastHarvestX = Math.round(tx);
-      unit.lastHarvestY = Math.round(ty);
+      unit.lastHarvestX = siteX;
+      unit.lastHarvestY = siteY;
       unit.workTool = null;
       building.activelyProducing = false;
       building.productionProgress = 1;
-      unit.carrying = job.resource !== null ? { resource: job.resource, amount: 1 } : null;
+      unit.carrying = harvested && job.resource !== null ? { resource: job.resource, amount: 1 } : null;
       unit.workPhase = 'returning';
 
       const goalNode = unit.carrying
@@ -1816,6 +1991,8 @@ export function computeBuildingProductionInfo(
             job.searchRadius,
             null,
             null,
+            building.kind,
+            building.ownerId,
           );
 
       const speedPerTick = Math.max(0.05, worker.getSpeed() * 0.1);

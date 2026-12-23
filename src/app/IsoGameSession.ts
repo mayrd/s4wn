@@ -67,6 +67,7 @@ import {
 } from '../iso/IsoHitTest';
 import { IsoInputController } from '../iso/IsoInputController';
 import { isoDepth, tileToIso } from '../iso/IsoProjection';
+import { getTerrainHeightfield } from '../iso/IsoTerrainHeight';
 import {
   ActiveMapPing,
   ArrowFx,
@@ -179,7 +180,7 @@ export class IsoGameSession {
     this.focusCastle(true);
 
     this.input = new IsoInputController(this.canvas, this.camera, {
-      getElevation: (tx, ty) => this.loop.map.get(Math.round(tx), Math.round(ty))?.elevation ?? 0,
+      getElevation: (tx, ty) => getTerrainHeightfield(this.loop.map).getElevationAt(tx, ty),
       onTapTile: (tx, ty, worldPt) => this.handleTapTile(tx, ty, worldPt),
       onHoverTile: (tx, ty) => this.handleHoverTile(tx, ty),
       onFirstInteraction: () => {
@@ -241,6 +242,7 @@ export class IsoGameSession {
             age: 0,
             duration: 1.4,
             dir: wev.fallDir ?? ((Math.round(wev.x + wev.y) & 1) === 0 ? 1 : -1),
+            kind: wev.treeKind,
           });
         } else if (wev.type === 'tree_plant') {
           this.sound.playSpatial('sapling_plant', wev.x, wev.y, centerTile.x, centerTile.y, camRadius, 0.48);
@@ -675,8 +677,32 @@ export class IsoGameSession {
         break;
       }
       case 'demolish_building': {
-        const res = this.loop.economy.demolishBuilding(Number(p.buildingIndex));
+        const buildingIndex = Number(p.buildingIndex);
+        const target = this.loop.economy.getBuilding(buildingIndex);
+        const dropOriginX = target?.x ?? 0;
+        const dropOriginY = target?.y ?? 0;
+        const res = this.loop.economy.demolishBuilding(buildingIndex);
         if (res.ok) {
+          for (const unitId of res.releasedUnitIds) {
+            const unit = this.loop.unitManager.getUnit(unitId);
+            if (!unit || !unit.isAlive()) continue;
+            if (unit.assignedBuilding === buildingIndex) {
+              unit.assignedBuilding = null;
+              unit.workPhase = 'idle';
+            }
+            if (unit.isGarrisoned() && unit.garrisonBuildingIndex === buildingIndex) {
+              unit.ungarrison();
+              const drop = resolveDoorwayDropTile(
+                this.loop.map,
+                target ? dropOriginX : unit.x,
+                target ? dropOriginY : unit.y,
+              );
+              unit.x = drop.x;
+              unit.y = drop.y;
+              unit.state = UnitState.Idle;
+            }
+          }
+          this.loop.syncHousingPopulation();
           this.loop.territoryManager.updateTerritory();
           this.loop.refreshVisibility();
           if (ownerId === this.loop.localPlayerId) {
@@ -1040,9 +1066,10 @@ export class IsoGameSession {
   ): IsoHitTarget | null {
     const localId = this.loop.localPlayerId;
     const map = this.loop.map;
+    const hf = getTerrainHeightfield(map);
     const showFull = this.loop.state.showFullMap;
     const pt =
-      worldPt ?? tileToIso(tx, ty, map.get(Math.round(tx), Math.round(ty))?.elevation ?? 0);
+      worldPt ?? tileToIso(tx, ty, hf.getElevationAt(tx, ty));
 
     const units: IsoHitUnit[] = [];
     for (const u of this.loop.unitManager.getAliveUnits()) {
@@ -1055,7 +1082,7 @@ export class IsoGameSession {
         continue;
       }
       const rp = this.renderer.getUnitRenderPos(u.id) ?? { x: u.x, y: u.y };
-      const elev = map.getHeightAt(rp.x, rp.y) / 0.6;
+      const elev = hf.getElevationAt(rp.x, rp.y);
       const pos = tileToIso(rp.x, rp.y, elev);
       let unitZ = isoDepth(rp.x, rp.y, 19);
       if (
@@ -1088,7 +1115,7 @@ export class IsoGameSession {
       if (!explored || (!visible && !this.loop.diplomacy.areAllies(localId, b.ownerId))) {
         continue;
       }
-      const pos = tileToIso(b.x, b.y, tile?.elevation ?? 0);
+      const pos = tileToIso(b.x, b.y, hf.getTileElevation(b.x, b.y));
       const seatNation = spriteNationKey(this.loop.seatNations[b.ownerId] ?? 'romans');
       const silhouette = getBuildingSilhouette(buildingSpriteKey(b.kind, seatNation));
       buildings.push({
@@ -1107,7 +1134,7 @@ export class IsoGameSession {
     for (const v of this.loop.geologist.getAllVeins()) {
       if (!v.discovered) continue;
       if (!showFull && !map.isExplored(v.x, v.y)) continue;
-      const pos = tileToIso(v.x, v.y, map.get(v.x, v.y)?.elevation ?? 0);
+      const pos = tileToIso(v.x, v.y, hf.getTileElevation(v.x, v.y));
       veins.push({
         x: v.x,
         y: v.y,
@@ -1123,7 +1150,7 @@ export class IsoGameSession {
       (showFull || map.isExplored(this.loop.portalGate.x, this.loop.portalGate.y))
     ) {
       const g = this.loop.portalGate;
-      const pos = tileToIso(g.x, g.y, map.get(g.x, g.y)?.elevation ?? 0);
+      const pos = tileToIso(g.x, g.y, hf.getTileElevation(g.x, g.y));
       portalGate = {
         x: g.x,
         y: g.y,
@@ -1158,7 +1185,7 @@ export class IsoGameSession {
       (b) => b.ownerId === this.loop.localPlayerId && b.kind === BuildingType.Castle && b.hp > 0,
     );
     if (castle) {
-      const elev = this.loop.map.get(castle.x, castle.y)?.elevation ?? 0;
+      const elev = getTerrainHeightfield(this.loop.map).getTileElevation(castle.x, castle.y);
       this.camera.focusTile(castle.x, castle.y, elev, instant);
     } else {
       this.camera.focusTile(this.loop.map.width * 0.5, this.loop.map.height * 0.5, 0, instant);
@@ -1191,7 +1218,7 @@ export class IsoGameSession {
   }
 
   focusTile(x: number, y: number): void {
-    const elev = this.loop.map.get(Math.round(x), Math.round(y))?.elevation ?? 0;
+    const elev = getTerrainHeightfield(this.loop.map).getElevationAt(x, y);
     this.camera.focusTile(x, y, elev, false);
   }
 

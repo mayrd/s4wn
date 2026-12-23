@@ -10,6 +10,7 @@ import { UnitKind } from './types';
 import { Economy } from './Economy';
 import { UnitManager } from './UnitManager';
 import { Unit } from './Unit';
+import { WorldResourceState } from './WorldResources';
 
 export type MapKind = 'demo' | 'tutorial';
 
@@ -33,6 +34,7 @@ export class Map {
   tiles: Tile[][];
   explored: boolean[][];
   kind: MapKind;
+  worldResources: WorldResourceState;
 
   constructor(width: number, height: number, kind: MapKind = 'demo') {
     this.width = width;
@@ -40,6 +42,7 @@ export class Map {
     this.kind = kind;
     this.tiles = [];
     this.explored = Array.from({ length: height }, () => Array<boolean>(width).fill(false));
+    this.worldResources = new WorldResourceState(width, height);
     if (kind === 'tutorial') {
       this.generateTutorial();
     } else {
@@ -87,6 +90,7 @@ export class Map {
     const tile = this.get(x, y);
     if (!tile) return false;
     tile.terrain = terrain;
+    this.worldResources.onTerrainChanged(x, y, terrain);
     return true;
   }
 
@@ -147,12 +151,18 @@ export class Map {
     if (!tile) return false;
     const terrain = tile.terrain;
     // Water, DeepWater, Swamp, and Forest are not buildable (Forest is for Woodcutters)
-    return (
-      terrain !== Terrain.Water &&
-      terrain !== Terrain.DeepWater &&
-      terrain !== Terrain.Swamp &&
-      terrain !== Terrain.Forest
-    );
+    if (
+      terrain === Terrain.Water ||
+      terrain === Terrain.DeepWater ||
+      terrain === Terrain.Swamp ||
+      terrain === Terrain.Forest
+    ) {
+      return false;
+    }
+    if (this.worldResources.hasBlockingObject(this, x, y)) {
+      return false;
+    }
+    return true;
   }
 
   isPassable(x: number, y: number): boolean {
@@ -562,6 +572,7 @@ export class Map {
       height: this.height,
       kind: this.kind,
       exploredBits,
+      worldResources: this.worldResources.serialize(),
       tiles: this.tiles.map(row => row.map(t => ({
         terrain: t.terrain,
         elevation: t.elevation,
@@ -600,6 +611,9 @@ export class Map {
           }
         }
       }
+    }
+    if (data?.worldResources) {
+      m.worldResources.deserialize(data.worldResources);
     }
     return m;
   }

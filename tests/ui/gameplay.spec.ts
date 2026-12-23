@@ -56,6 +56,8 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('build-btn-5')).toBeVisible(); // Weaponsmith
     await page.getByTestId('build-subtab-settlement').click();
     await expect(page.getByTestId('build-btn-82')).toBeVisible(); // SmallResidence
+    await expect(page.getByTestId('build-housing-82')).toContainText('+10');
+    await expect(page.getByTestId('build-housing-83')).toContainText('+30');
     await expect(page.getByTestId('build-btn-18')).toHaveCount(0); // GuardTower moved to Military
     await page.getByTestId('build-subtab-military').click();
     await expect(page.getByTestId('build-btn-18')).toBeVisible(); // GuardTower
@@ -420,9 +422,148 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('btn-close-selection').click();
     await expect(page.getByTestId('selection-sheet')).toBeHidden();
 
+    // 5f. Verify mountain mines can be placed tightly (2 tiles apart) while 1-tile overlap is rejected
+    const mineSpacing = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          store: { state: { placingBuilding: number | null }; update: (p: { placingBuilding: number | null }) => void };
+          isPlacementTileValid: (x: number, y: number) => boolean;
+          loop: {
+            map: { get: (x: number, y: number) => { terrain: string; territory: number } | undefined };
+            economy: {
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => { index: number } | null;
+              removeBuilding: (idx: number) => boolean;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const map = s.loop.map;
+      const savedTiles: Array<{ x: number; y: number; terrain: string; territory: number }> = [];
+      const cx = 42;
+      const cy = 18;
+      for (let dx = 0; dx <= 2; dx++) {
+        const t = map.get(cx + dx, cy);
+        if (t) {
+          savedTiles.push({ x: cx + dx, y: cy, terrain: t.terrain, territory: t.territory });
+          t.terrain = 'Mountain';
+          t.territory = 1;
+        }
+      }
+      const prevPlacing = s.store.state.placingBuilding;
+      const coal = s.loop.economy.tryPlaceBuilding(62, cx, cy, map, 1); // BuildingType.CoalMine
+      s.store.update({ placingBuilding: 63 }); // BuildingType.IronOreMine
+      const adjValid = s.isPlacementTileValid(cx + 1, cy);
+      const twoTilesValid = s.isPlacementTileValid(cx + 2, cy);
+      const adjPlaced = s.loop.economy.tryPlaceBuilding(63, cx + 1, cy, map, 1);
+      const closePlaced = s.loop.economy.tryPlaceBuilding(63, cx + 2, cy, map, 1);
+
+      if (coal) s.loop.economy.removeBuilding(coal.index);
+      if (adjPlaced) s.loop.economy.removeBuilding(adjPlaced.index);
+      if (closePlaced) s.loop.economy.removeBuilding(closePlaced.index);
+      s.store.update({ placingBuilding: prevPlacing });
+      for (const st of savedTiles) {
+        const t = map.get(st.x, st.y);
+        if (t) {
+          t.terrain = st.terrain;
+          t.territory = st.territory;
+        }
+      }
+      return {
+        coalOk: coal !== null,
+        adjValid,
+        twoTilesValid,
+        adjRejected: adjPlaced === null,
+        closeOk: closePlaced !== null,
+      };
+    });
+    expect(mineSpacing).toEqual({
+      coalOk: true,
+      adjValid: false,
+      twoTilesValid: true,
+      adjRejected: true,
+      closeOk: true,
+    });
+
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();
+    await expect(page.getByTestId('settlers-housing-summary')).toHaveText('28/28');
+
+    // Complete a SmallResidence -> immediately 38/38 + housing-info card (+10), then demolish -> 28/28
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          loop: {
+            update: (dt: number) => void;
+            economy: {
+              nextBuildingIndex: number;
+              buildings: Array<{
+                index: number;
+                kind: number;
+                ownerId: number;
+                hp: number;
+                maxHp: number;
+                x: number;
+                y: number;
+                constructionProgress: number;
+                isActive: boolean;
+                productionProgress: number;
+                productionCounter: number;
+                inputBuffer: number[];
+                outputBuffer: number[];
+                assignedSettlers: number[];
+                maxSettlers: number;
+                destructionTimer: null;
+                destructionProgress: null;
+                garrisonUnitIds: number[];
+              }>;
+            };
+          };
+        };
+      }).s4wnSession!;
+      const castle = s.loop.economy.buildings.find((b) => b.ownerId === 1 && b.kind === 0 && b.hp > 0)!;
+      const idx = s.loop.economy.nextBuildingIndex++;
+      s.loop.economy.buildings.push({
+        index: idx,
+        kind: 82, // BuildingType.SmallResidence
+        x: castle.x + 5,
+        y: castle.y + 1,
+        hp: 150,
+        maxHp: 150,
+        constructionProgress: 1.0,
+        isActive: true,
+        productionProgress: 0,
+        productionCounter: 0,
+        inputBuffer: new Array(29).fill(0),
+        outputBuffer: new Array(29).fill(0),
+        assignedSettlers: [],
+        maxSettlers: 0,
+        destructionTimer: null,
+        destructionProgress: null,
+        ownerId: 1,
+        garrisonUnitIds: [],
+      });
+      s.loop.update(0.45);
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = idx;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('settlers-housing-summary')).toHaveText('38/38');
+
+    // Close settlers drawer so SelectionPanel shows the SmallResidence housing card & demolish button
+    await page.getByTestId('dock-settlers').click();
+    await expect(page.getByTestId('housing-info')).toBeVisible();
+    await expect(page.getByTestId('housing-info')).toContainText('+10');
+    await page.locator('.m-action-btn.danger').click();
+    await page.locator('.m-action-btn.danger').click();
+    await expect(page.getByTestId('selection-sheet')).toBeHidden();
+
+    await page.getByTestId('dock-settlers').click();
+    await expect(page.getByTestId('settlers-housing-summary')).toHaveText('28/28');
 
     await page.getByTestId('dock-economy').click();
     await expect(page.getByTestId('economy-drawer')).toBeVisible();

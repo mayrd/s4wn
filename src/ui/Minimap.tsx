@@ -38,7 +38,33 @@ export function Minimap({ store }: { store: GameStore }) {
         for (let x = 0; x < data.width; x++) {
           const t = data.tiles[y * data.width + x];
           if (!t?.explored) continue;
-          ctx.fillStyle = TERRAIN_HEX[t.terrain] ?? '#6ea448';
+          let fill = TERRAIN_HEX[t.terrain] ?? '#6ea448';
+          const isMtn = (nx: number, ny: number): boolean => {
+            if (nx < 0 || nx >= data.width || ny < 0 || ny >= data.height) return false;
+            const nt = data.tiles[ny * data.width + nx]?.terrain;
+            return nt === Terrain.Mountain || nt === Terrain.Snow;
+          };
+          if (t.terrain === Terrain.Mountain || t.terrain === Terrain.Snow) {
+            const nw = (isMtn(x - 1, y) ? 1 : 0) + (isMtn(x, y - 1) ? 1 : 0);
+            const se = (isMtn(x + 1, y) ? 1 : 0) + (isMtn(x, y + 1) ? 1 : 0);
+            if (se > nw) {
+              // Sunlit NW-facing slope ridge
+              fill = t.terrain === Terrain.Snow ? '#ecf4fa' : '#9e988e';
+            } else if (nw > se) {
+              // Shaded SE-facing slope flank
+              fill = t.terrain === Terrain.Snow ? '#b8cad8' : '#6b6760';
+            }
+          } else if (t.terrain === Terrain.Grass) {
+            const adjMtn =
+              (isMtn(x - 1, y) ? 1 : 0) +
+              (isMtn(x + 1, y) ? 1 : 0) +
+              (isMtn(x, y - 1) ? 1 : 0) +
+              (isMtn(x, y + 1) ? 1 : 0);
+            if (adjMtn >= 2) {
+              fill = '#7d925c';
+            }
+          }
+          ctx.fillStyle = fill;
           ctx.fillRect(x * sx, y * sy, Math.ceil(sx), Math.ceil(sy));
           if (t.territory > 0) {
             ctx.fillStyle = getPlayerColor(t.territory).hex + '55';

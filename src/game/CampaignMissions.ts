@@ -380,6 +380,7 @@ function buildChapter1Map(): GameMap {
   paintDisc(map, 11, 12, 3, Terrain.Forest, 0);
   paintDisc(map, 21, 11, 2.5, Terrain.Mountain, 3);
   paintDisc(map, 9, 16, 2.5, Terrain.Water, -1);
+  seedStoneCluster(map, 19, 13);
 
   // Central ore mountain ridge — eastern side lies just past starting Castle radius 15
   paintDisc(map, 28, 22, 4, Terrain.Mountain, 4);
@@ -392,6 +393,22 @@ function buildChapter1Map(): GameMap {
   paintDisc(map, 41, 41, 4, Terrain.Grass, 0);
 
   return map;
+}
+
+function seedStoneCluster(map: GameMap, cx: number, cy: number): void {
+  const offsets: Array<[number, number, 'rock_0' | 'rock_1']> = [
+    [0, 0, 'rock_1'],
+    [1, 0, 'rock_0'],
+    [0, 1, 'rock_0'],
+    [-1, 1, 'rock_1'],
+    [1, -1, 'rock_0'],
+  ];
+  for (const [dx, dy, variant] of offsets) {
+    const t = map.get(cx + dx, cy + dy);
+    if (t && t.terrain === Terrain.Grass) {
+      map.worldResources.placeStoneDeposit(cx + dx, cy + dy, 6, variant);
+    }
+  }
 }
 
 function buildChapter2Map(): GameMap {
@@ -418,6 +435,7 @@ function buildChapter2Map(): GameMap {
   paintDisc(map, 23, 12, 2.5, Terrain.Mountain, 3);
   paintDisc(map, 10, 15, 2.5, Terrain.Water, -1);
   paintDisc(map, 28, 24, 4, Terrain.Mountain, 4);
+  seedStoneCluster(map, 20, 14);
 
   // Viking neighbor clearing & nearby grove around Castle (58, 58)
   paintDisc(map, 58, 58, 7, Terrain.Grass, 0);
@@ -477,7 +495,10 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
       [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
       [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
-      [UnitKind.Settler, -2, 1],
+      [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
+      [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
+      [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
+      [UnitKind.Settler, 3, -1],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
       [UnitKind.Geologist, 4, -1],
       [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Swordsman, 3, 4],
@@ -501,6 +522,8 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
       [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
       [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
+      [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
+      [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
       [UnitKind.Geologist, 4, -1],
       [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Swordsman, 3, 3],
@@ -574,10 +597,11 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
     passiveAi: !isCh1,
   };
 
-  // Initial territory, gate ownership, visibility, and first tick
+  // Initial territory, gate ownership, visibility, housing sync, and first tick
   loop.territoryManager.updateTerritory();
   gate.ownerId = loop.map.get(gate.x, gate.y)?.territory ?? 0;
   gate.captured = gate.ownerId === loop.localPlayerId;
+  loop.syncHousingPopulation();
   loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
 
   return loop;

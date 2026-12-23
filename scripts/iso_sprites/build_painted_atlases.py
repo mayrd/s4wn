@@ -28,11 +28,14 @@ OUT_DIR = ROOT / "assets" / "sprites"
 # Isometric @2x tile geometry (logical 64x32 -> @2x 128x64, padded 136x96)
 FRAME_W = 136
 FLAT_H = 96
+SLOPE_H = 104
 CLIFF_H = 136
 CENTER_X = 68
 CENTER_Y = 36
+SLOPE_CENTER_Y = 60
 HALF_W = 64
 HALF_H = 32
+STEP_PX = 20
 
 MAX_SHEET_BYTES = 1420 * 1024
 MAX_SHEET_HEIGHT = 4096
@@ -190,6 +193,267 @@ def render_cliff_variant(
     out_rgb = np.where(top_mask[..., None], top_rgb, np.where(in_skirt[..., None], wall_shaded, 0.0))
     out_a = np.where(top_mask | in_skirt, 255, 0).astype(np.uint8)
     rgba = np.dstack([np.clip(out_rgb, 0, 255).astype(np.uint8), out_a])
+    return Image.fromarray(rgba, "RGBA")
+
+
+# Must match src/iso/IsoTerrainHeight.ts exactly for pixel-accurate entity & pick heights.
+SPLIT_LR_MASKS = frozenset((0, 1, 3, 4, 10, 11, 12, 14))
+SLOPE_Z_SCALE = 0.65
+_RAW_L_DIR = np.array([-0.55, 0.35, 0.76], dtype=np.float32)
+SLOPE_L_DIR = _RAW_L_DIR / float(np.linalg.norm(_RAW_L_DIR))
+
+
+def _tri_bary(
+    px: np.ndarray,
+    py: np.ndarray,
+    p0: Tuple[float, float],
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    x0, y0 = p0
+    x1, y1 = p1
+    x2, y2 = p2
+    denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    w0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / denom
+    w1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / denom
+    w2 = 1.0 - w0 - w1
+    return w0, w1, w2
+
+
+def _tri_normal(
+    v0: Tuple[float, float, float],
+    v1: Tuple[float, float, float],
+    v2: Tuple[float, float, float],
+) -> np.ndarray:
+    a = np.array([v1[0] - v0[0], v1[1] - v0[1], (v1[2] - v0[2]) * SLOPE_Z_SCALE], dtype=np.float32)
+    b = np.array([v2[0] - v0[0], v2[1] - v0[1], (v2[2] - v0[2]) * SLOPE_Z_SCALE], dtype=np.float32)
+    n = np.cross(a, b)
+    if n[2] < 0.0:
+        n = -n
+    norm = float(np.linalg.norm(n))
+    return n / max(norm, 1e-6)
+
+
+def _point_to_seg_dist_t(
+    px: np.ndarray,
+    py: np.ndarray,
+    p0: Tuple[float, float],
+    p1: Tuple[float, float],
+) -> Tuple[np.ndarray, np.ndarray]:
+    vx = p1[0] - p0[0]
+    vy = p1[1] - p0[1]
+    len_sq = vx * vx + vy * vy
+    t = np.clip(((px - p0[0]) * vx + (py - p0[1]) * vy) / max(len_sq, 1e-6), 0.0, 1.0)
+    cx = p0[0] + t * vx
+    cy = p0[1] + t * vy
+    return np.hypot(px - cx, py - cy), t
+
+
+def _apply_slope_lighting(
+    rgb: np.ndarray,
+    diffuse_ratio: np.ndarray,
+    gentle: bool = False,
+) -> np.ndarray:
+    """Apply warm NW sunlight and cool slate SE shadow from 3D triangle normal ratio."""
+    if gentle:
+        bright = np.clip(1.0 + (diffuse_ratio - 1.0) * 0.22, 0.85, 1.09)
+        warm = np.clip((diffuse_ratio - 1.0) * 0.45, 0.0, 1.0)[..., None]
+        cool = np.clip((1.0 - diffuse_ratio) * 0.55, 0.0, 1.0)[..., None]
+        tint = (
+            1.0
+            + warm * np.array([0.02, 0.00, -0.04], dtype=np.float32)
+            + cool * np.array([-0.05, -0.02, 0.03], dtype=np.float32)
+        )
+    else:
+        bright = np.clip(1.0 + (diffuse_ratio - 1.0) * 0.34, 0.76, 1.12)
+        warm = np.clip((diffuse_ratio - 1.0) * 0.75, 0.0, 1.0)[..., None]
+        cool = np.clip((1.0 - diffuse_ratio) * 0.90, 0.0, 1.0)[..., None]
+        tint = (
+            1.0
+            + warm * np.array([0.04, 0.01, -0.06], dtype=np.float32)
+            + cool * np.array([-0.09, -0.05, 0.05], dtype=np.float32)
+        )
+    return np.clip(rgb * bright[..., None] * tint, 0.0, 255.0)
+
+
+def render_slope_variant(
+    slope_mask: int,
+    mode: str,
+    rock_padded: np.ndarray,
+    rock_s: int,
+    base_padded: np.ndarray,
+    base_s: int,
+    base_k: int,
+    snow_padded: np.ndarray | None = None,
+    snow_s: int = 0,
+    uv_shift: Tuple[float, float] = (0.0, 0.0),
+) -> Image.Image:
+    """Render a 136x104 3D-shaded sloped or 50% diagonal isometric terrain tile."""
+    d_t = (slope_mask >> 0) & 1
+    d_r = (slope_mask >> 1) & 1
+    d_b = (slope_mask >> 2) & 1
+    d_l = (slope_mask >> 3) & 1
+
+    v3 = {
+        "T": (-0.5, -0.5, float(d_t)),
+        "R": (0.5, -0.5, float(d_r)),
+        "B": (0.5, 0.5, float(d_b)),
+        "L": (-0.5, 0.5, float(d_l)),
+    }
+    v2 = {
+        "T": (float(CENTER_X), float(SLOPE_CENTER_Y - HALF_H - d_t * STEP_PX)),
+        "R": (float(CENTER_X + HALF_W), float(SLOPE_CENTER_Y - d_r * STEP_PX)),
+        "B": (float(CENTER_X), float(SLOPE_CENTER_Y + HALF_H - d_b * STEP_PX)),
+        "L": (float(CENTER_X - HALF_W), float(SLOPE_CENTER_Y - d_l * STEP_PX)),
+    }
+
+    if slope_mask in SPLIT_LR_MASKS:
+        t1 = ("L", "T", "R")
+        t2 = ("L", "R", "B")
+        diag = ("L", "R")
+    else:
+        t1 = ("T", "R", "B")
+        t2 = ("T", "B", "L")
+        diag = ("T", "B")
+
+    n1 = _tri_normal(v3[t1[0]], v3[t1[1]], v3[t1[2]])
+    n2 = _tri_normal(v3[t2[0]], v3[t2[1]], v3[t2[2]])
+    d1 = float(np.dot(n1, SLOPE_L_DIR)) / float(SLOPE_L_DIR[2])
+    d2 = float(np.dot(n2, SLOPE_L_DIR)) / float(SLOPE_L_DIR[2])
+
+    py, px = np.mgrid[0:SLOPE_H, 0:FRAME_W].astype(np.float32)
+
+    w10, w11, w12 = _tri_bary(px, py, v2[t1[0]], v2[t1[1]], v2[t1[2]])
+    in1 = (w10 >= -1e-4) & (w11 >= -1e-4) & (w12 >= -1e-4)
+
+    w20, w21, w22 = _tri_bary(px, py, v2[t2[0]], v2[t2[1]], v2[t2[2]])
+    in2 = (w20 >= -1e-4) & (w21 >= -1e-4) & (w22 >= -1e-4)
+
+    u = np.where(
+        in1,
+        w10 * v3[t1[0]][0] + w11 * v3[t1[1]][0] + w12 * v3[t1[2]][0],
+        w20 * v3[t2[0]][0] + w21 * v3[t2[1]][0] + w22 * v3[t2[2]][0],
+    )
+    v = np.where(
+        in1,
+        w10 * v3[t1[0]][1] + w11 * v3[t1[1]][1] + w12 * v3[t1[2]][1],
+        w20 * v3[t2[0]][1] + w21 * v3[t2[1]][1] + w22 * v3[t2[2]][1],
+    )
+    z = np.where(
+        in1,
+        w10 * v3[t1[0]][2] + w11 * v3[t1[1]][2] + w12 * v3[t1[2]][2],
+        w20 * v3[t2[0]][2] + w21 * v3[t2[1]][2] + w22 * v3[t2[2]][2],
+    )
+
+    inside = in1 | in2
+    diag_dist, _ = _point_to_seg_dist_t(px, py, v2[diag[0]], v2[diag[1]])
+    diag_blend = np.clip(diag_dist / 10.0, 0.0, 1.0)
+    diag_blend = diag_blend * diag_blend * (3.0 - 2.0 * diag_blend)
+    base_d = np.where(in1, d1, d2)
+    avg_d = 0.5 * (d1 + d2)
+    # Blend interior facet seam softly so slopes read as sculpted painted ridges, not origami
+    diff_ratio = np.where(diag_dist < 10.0, avg_d * (1.0 - diag_blend) + base_d * diag_blend, base_d)
+    diff_ratio = 0.72 * diff_ratio + 0.28 * avg_d
+
+    # Seam-free 2.2px outward overdraw clamped onto the nearest outer edge
+    outer_edges = (("T", "R"), ("R", "B"), ("B", "L"), ("L", "T"))
+    best_dist = np.full_like(px, 1e6)
+    out_u = u.copy()
+    out_v = v.copy()
+    out_z = z.copy()
+    out_d = diff_ratio.copy()
+    for a_k, b_k in outer_edges:
+        ed, et = _point_to_seg_dist_t(px, py, v2[a_k], v2[b_k])
+        closer = ed < best_dist
+        best_dist = np.where(closer, ed, best_dist)
+        eu = v3[a_k][0] + et * (v3[b_k][0] - v3[a_k][0])
+        ev = v3[a_k][1] + et * (v3[b_k][1] - v3[a_k][1])
+        ez = v3[a_k][2] + et * (v3[b_k][2] - v3[a_k][2])
+        ediff = d1 if (a_k in t1 and b_k in t1) else d2
+        ediff = 0.72 * ediff + 0.28 * avg_d
+        out_u = np.where(closer, eu, out_u)
+        out_v = np.where(closer, ev, out_v)
+        out_z = np.where(closer, ez, out_z)
+        out_d = np.where(closer, ediff, out_d)
+
+    u = np.where(inside, u, out_u)
+    v = np.where(inside, v, out_v)
+    z = np.where(inside, z, out_z)
+    diff_ratio = np.where(inside, diff_ratio, out_d)
+
+    alpha = np.where(inside | (best_dist <= 1.6), 255.0, np.clip((2.3 - best_dist) / 0.7, 0.0, 1.0) * 255.0)
+    visible = alpha > 0.5
+
+    su, sv = uv_shift
+    u_s = u + 0.5 + su
+    v_s = v + 0.5 + sv
+
+    # Sample seamless alpine granite at period 1.0 so adjacent tile borders match pixel-for-pixel
+    rock_rgb = sample_periodic_bilinear(
+        rock_padded,
+        rock_s,
+        u_s * rock_s,
+        v_s * rock_s,
+    )
+    # Warm earthy Settlers-IV alpine granite tone (separates vividly from meadow & snow)
+    rock_warm = np.array([0.96, 0.91, 0.84], dtype=np.float32)
+    rock_rgb = np.clip(rock_rgb * rock_warm, 0.0, 255.0)
+    # Subtle contour strata bands reinforce ridge topology without harsh lines
+    strata = 1.0 - 0.055 * np.sin((z * 2.0 + 0.12 * np.sin(u * 2.0 * math.pi)) * math.pi * 2.0)
+    rock_rgb = np.clip(rock_rgb * strata[..., None], 0.0, 255.0)
+
+    # Strictly 1-periodic organic wobble so adjacent tile borders match pixel-for-pixel
+    wobble = (
+        0.075 * np.sin(2.0 * math.pi * u) * np.cos(2.0 * math.pi * v)
+        + 0.040 * np.sin(4.0 * math.pi * u + 2.0 * math.pi * v)
+    )
+
+    if mode == "mountain":
+        out_rgb = _apply_slope_lighting(rock_rgb, diff_ratio, gentle=False)
+    elif mode == "snow":
+        assert snow_padded is not None
+        snow_rgb = sample_periodic_bilinear(
+            snow_padded,
+            snow_s,
+            (u_s / 2.0) * snow_s,
+            (v_s / 2.0) * snow_s,
+        )
+        snow_t = np.clip((z + wobble * 0.90 - 0.18) / 0.42, 0.0, 1.0)
+        snow_t = snow_t * snow_t * (3.0 - 2.0 * snow_t)
+        rock_lit = _apply_slope_lighting(rock_rgb, diff_ratio, gentle=False)
+        snow_lit = _apply_slope_lighting(snow_rgb, diff_ratio, gentle=True)
+        out_rgb = rock_lit * (1.0 - snow_t[..., None]) + snow_lit * snow_t[..., None]
+    elif mode in ("foothill_grass", "foothill_forest"):
+        base_rgb = sample_periodic_bilinear(
+            base_padded,
+            base_s,
+            (u_s / float(base_k)) * base_s,
+            (v_s / float(base_k)) * base_s,
+        )
+        eff_z = z + wobble
+        rock_t = np.clip((eff_z - 0.08) / 0.48, 0.0, 1.0)
+        rock_t = rock_t * rock_t * (3.0 - 2.0 * rock_t)
+
+        # Warm-gray gravelly alpine scree band along the diagonal meadow->rock seam
+        scree_band = np.clip(1.0 - np.abs(eff_z - 0.28) / 0.21, 0.0, 1.0)
+        scree_rgb = np.clip(rock_rgb * 0.76 + base_rgb * 0.24 + np.array([10.0, 7.0, 0.0], dtype=np.float32), 0.0, 255.0)
+        blended_unlit = base_rgb * (1.0 - rock_t[..., None]) + rock_rgb * rock_t[..., None]
+        blended_unlit = blended_unlit * (1.0 - 0.36 * scree_band[..., None]) + scree_rgb * (0.36 * scree_band[..., None])
+
+        # Flat grass stays neutrally lit (1.0); rock faces pick up 3D NW sun / SE shadow
+        eff_diff = 1.0 + (diff_ratio - 1.0) * (0.14 + 0.86 * rock_t)
+        out_rgb = _apply_slope_lighting(blended_unlit, eff_diff, gentle=False)
+    else:  # "grass" rolling hill
+        base_rgb = sample_periodic_bilinear(
+            base_padded,
+            base_s,
+            (u_s / float(base_k)) * base_s,
+            (v_s / float(base_k)) * base_s,
+        )
+        out_rgb = _apply_slope_lighting(base_rgb, diff_ratio, gentle=True)
+
+    out_rgb = np.where(visible[..., None], out_rgb, 0.0)
+    rgba = np.dstack([np.clip(out_rgb, 0, 255).astype(np.uint8), np.clip(alpha, 0, 255).astype(np.uint8)])
     return Image.fromarray(rgba, "RGBA")
 
 
@@ -449,14 +713,41 @@ def build_terrain_atlas() -> Dict[str, Image.Image]:
     emit_grid("swamp", "swamp", 2)     # swamp_0..3
 
     mtn_arr, mtn_s = loaded["mountain"]
+    snow_arr, snow_s = loaded["snow"]
+    grass_arr, grass_s = loaded["grass"]
+    for_arr, for_s = loaded["forest"]
+
+    mtn_warm = np.clip(mtn_arr * np.array([0.96, 0.91, 0.84], dtype=np.float32), 0.0, 255.0)
+    # Match flat mountain_0..8 and snow_0..3 to K=1 seamless edges so slopes & peaks join with zero seam
     for iy in range(3):
         for ix in range(3):
-            frames[f"mountain_{iy * 3 + ix}"] = render_cliff_variant(mtn_arr, mtn_arr, mtn_s, ix, iy, 3, snow_cap=False)
+            frames[f"mountain_{iy * 3 + ix}"] = render_diamond_variant(mtn_warm, mtn_s, 0, 0, 1)
+    emit_grid("snow", "snow", 2)          # flat snow_0..3 (136x96)
 
-    snow_arr, snow_s = loaded["snow"]
-    for iy in range(2):
-        for ix in range(2):
-            frames[f"snow_{iy * 2 + ix}"] = render_cliff_variant(snow_arr, mtn_arr, snow_s, ix, iy, 2, snow_cap=True)
+    straight_flanks = (3, 6, 9, 12)
+    for mask in range(1, 15):
+        frames[f"mtn_slope_{mask}"] = render_slope_variant(
+            mask, "mountain", mtn_arr, mtn_s, mtn_arr, mtn_s, 3,
+        )
+        frames[f"snow_slope_{mask}"] = render_slope_variant(
+            mask, "snow", mtn_arr, mtn_s, snow_arr, snow_s, 2, snow_padded=snow_arr, snow_s=snow_s,
+        )
+        frames[f"foothill_grass_{mask}"] = render_slope_variant(
+            mask, "foothill_grass", mtn_arr, mtn_s, grass_arr, grass_s, 4,
+        )
+        frames[f"foothill_forest_{mask}"] = render_slope_variant(
+            mask, "foothill_forest", mtn_arr, mtn_s, for_arr, for_s, 3,
+        )
+        frames[f"grass_slope_{mask}"] = render_slope_variant(
+            mask, "grass", mtn_arr, mtn_s, grass_arr, grass_s, 4,
+        )
+        if mask in straight_flanks:
+            frames[f"mtn_slope_{mask}_b"] = render_slope_variant(
+                mask, "mountain", mtn_arr, mtn_s, mtn_arr, mtn_s, 3,
+            )
+            frames[f"foothill_grass_{mask}_b"] = render_slope_variant(
+                mask, "foothill_grass", mtn_arr, mtn_s, grass_arr, grass_s, 4,
+            )
 
     wat_arr, wat_s = loaded["water"]
     dw_arr, dw_s = loaded["deep_water"]
@@ -780,9 +1071,261 @@ def fit_building_to_frame(cut_path: Path, fw: int, fh: int, anchor_y: float = 0.
     return canvas
 
 
+def _neutralize_pink_soil_fringe(img: Image.Image) -> Image.Image:
+    """Neutralize residual pinkish/magenta chroma spill on outer dirt/grass base fringes."""
+    arr = np.asarray(img).astype(np.float32) / 255.0
+    r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+    # Only touch the ground skirt area (lower 52% of frame) where chroma-key bounce lands on soil
+    h_src = arr.shape[0]
+    ys = np.linspace(0.0, 1.0, h_src, dtype=np.float32)[:, None]
+    lower_mask = np.clip((ys - 0.48) / 0.14, 0.0, 1.0)
+    pink_score = (np.minimum(r, b * 1.18) - g)
+    # Match both bright magenta fringe and dusty rose/maroon soil bleed
+    w_pink = np.clip((pink_score - 0.02) / 0.10, 0.0, 1.0) * lower_mask * (a > 0.02).astype(np.float32)
+    if np.any(w_pink > 0.01):
+        # Warm muted mossy-earth tone matching sunlit grass/dirt blend
+        lum = 0.34 * r + 0.48 * g + 0.18 * b
+        nr = np.clip(lum * 0.96, 0.0, 1.0)
+        ng = np.clip(lum * 1.04, 0.0, 1.0)
+        nb = np.clip(lum * 0.72, 0.0, 1.0)
+        arr[..., 0] = r * (1.0 - w_pink) + nr * w_pink
+        arr[..., 1] = g * (1.0 - w_pink) + ng * w_pink
+        arr[..., 2] = b * (1.0 - w_pink) + nb * w_pink
+    return Image.fromarray(np.clip(arr * 255.0, 0, 255).astype(np.uint8), "RGBA")
+
+
+def _extract_portal_aperture_mask(gate_img: Image.Image) -> np.ndarray:
+    """Measure the dark recessed archway interior directly from the fitted 264x256 portal_gate frame."""
+    arr = np.asarray(gate_img).astype(np.float32)
+    rgb, a = arr[..., :3], arr[..., 3]
+    lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    dark = (a > 200) & (lum < 86)
+    labels, n = ndimage.label(dark)
+    best_lbl, best_sz = 0, 0
+    for lbl in range(1, n + 1):
+        ys, xs = np.where(labels == lbl)
+        cy, cx = ys.mean(), xs.mean()
+        if 96 < cx < 170 and 82 < cy < 172 and len(ys) > best_sz:
+            best_sz = len(ys)
+            best_lbl = lbl
+    mask = labels == best_lbl
+    mask = ndimage.binary_fill_holes(mask)
+    # Trim cleanly along the slanted isometric cobblestone threshold plane (108,166)->(148,158)
+    py, px = np.mgrid[0:gate_img.height, 0:gate_img.width].astype(np.float32)
+    floor_y = 165.5 - (px - 108.0) * (7.5 / 40.0)
+    mask &= (py <= floor_y)
+    # Feather slightly so vortex energy blends organically inside the shadowed stone jambs
+    soft = ndimage.gaussian_filter(mask.astype(np.float32), sigma=1.15)
+    return np.clip(soft * 1.12, 0.0, 1.0)
+
+
+def _make_brazier_flame_frame(f: int) -> Image.Image:
+    """Hand-painted layered medieval brazier fire frame (40x56 @2x, anchor 0.5, 0.85)."""
+    fw, fh = 40, 56
+    cx, by = 20, 48
+    img = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    phase = f * (math.pi * 0.5)
+    sway1 = math.sin(phase) * 3.0
+    sway2 = math.cos(phase + 0.8) * 2.2
+    h_scale = 1.0 + 0.14 * math.sin(phase * 2.0 + 0.5)
+
+    # Soft warm firelight aura
+    aura = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(aura)
+    ar = int(round(13 + 2.5 * math.sin(phase)))
+    ad.ellipse([cx - ar, by - 14 - ar // 2, cx + ar, by + 4], fill=(255, 130, 32, 118))
+    aura = aura.filter(ImageFilter.GaussianBlur(radius=3.8))
+    img.alpha_composite(aura)
+
+    # Outer orange flame body + curling side tongues
+    body = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(body)
+    top_y = by - int(round(27 * h_scale))
+    bd.polygon(
+        [
+            (cx - 10, by - 3),
+            (cx - 11 + sway2 * 0.5, by - 13),
+            (cx - 5 + sway1 * 0.7, by - 21),
+            (cx + sway1, top_y),
+            (cx + 6 + sway2 * 0.6, by - 19),
+            (cx + 11 + sway1 * 0.4, by - 12),
+            (cx + 9, by - 3),
+            (cx, by + 2),
+        ],
+        fill=(242, 98, 22, 232),
+    )
+    # Left & right flickering licks
+    bd.polygon(
+        [
+            (cx - 8, by - 6),
+            (cx - 13 + sway2, by - 17 - (f % 2) * 3),
+            (cx - 6 + sway1 * 0.5, by - 14),
+        ],
+        fill=(255, 128, 30, 215),
+    )
+    bd.polygon(
+        [
+            (cx + 8, by - 7),
+            (cx + 13 + sway1, by - 16 - ((f + 1) % 2) * 4),
+            (cx + 5 + sway2 * 0.4, by - 13),
+        ],
+        fill=(255, 128, 30, 215),
+    )
+    body = body.filter(ImageFilter.GaussianBlur(radius=0.85))
+    img.alpha_composite(body)
+
+    # Golden-yellow mid flame
+    mid = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    md = ImageDraw.Draw(mid)
+    md.polygon(
+        [
+            (cx - 6, by - 3),
+            (cx - 6 + sway2 * 0.4, by - 11),
+            (cx + sway1 * 0.65, by - int(round(20 * h_scale))),
+            (cx + 6 + sway1 * 0.3, by - 10),
+            (cx + 5, by - 3),
+            (cx, by + 1),
+        ],
+        fill=(255, 206, 62, 240),
+    )
+    mid = mid.filter(ImageFilter.GaussianBlur(radius=0.6))
+    img.alpha_composite(mid)
+
+    # White-cream hot core
+    core = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(core)
+    cd.ellipse([cx - 4 + int(sway2 * 0.2), by - 11, cx + 4 + int(sway2 * 0.2), by - 1], fill=(255, 250, 214, 245))
+    core = core.filter(ImageFilter.GaussianBlur(radius=0.5))
+    img.alpha_composite(core)
+
+    # Rising glowing ember specks wrapping smoothly across frames 0..3
+    ed = ImageDraw.Draw(img)
+    for i in range(3):
+        p = ((f * 0.25) + i * 0.33) % 1.0
+        ex = cx + math.sin(phase + i * 2.1) * (4.0 + p * 4.5)
+        ey = by - 16 - p * 26
+        ea = int(round(230 * (1.0 - p)))
+        er = 1.6 if p < 0.5 else 1.1
+        ed.ellipse([ex - er, ey - er, ex + er, ey + er], fill=(255, 232, 130, ea))
+    return img
+
+
+def make_portal_gate_sprites(b_dir: Path) -> Dict[str, Image.Image]:
+    """Generate painted Settlers-II-style Ancient Portal Gate & seamless animation frames."""
+    sprites: Dict[str, Image.Image] = {}
+
+    gate_raw = fit_building_to_frame(b_dir / "portal_gate.webp", 264, 256, anchor_y=0.78)
+    gate = _neutralize_pink_soil_fringe(gate_raw)
+    sprites["portal_gate"] = gate
+
+    # 1. Exact aperture mask measured on the fitted 264x256 stone arch opening
+    aperture_full = _extract_portal_aperture_mask(gate)
+
+    # 2. Build 3-fold rotationally symmetric base vortex texture for seamless 8-frame loop (120 deg / 8 = 15 deg)
+    vortex_src = Image.open(b_dir / "portal_vortex.webp").convert("RGBA")
+    v_size = 160
+    v_base = vortex_src.resize((v_size, v_size), Image.LANCZOS)
+    v_accum = np.zeros((v_size, v_size, 2), dtype=np.float32)  # [lum, alpha]
+    for k in range(3):
+        rot = np.asarray(v_base.rotate(k * 120.0, resample=Image.BICUBIC)).astype(np.float32) / 255.0
+        v_accum[..., 0] += rot[..., 0] * rot[..., 3]
+        v_accum[..., 1] += rot[..., 3]
+    v_alpha_raw = np.clip(v_accum[..., 1] / 2.25, 0.0, 1.0)
+    # Increase spiral arm contrast so dark void peeks crisply between luminous energy ribbons
+    v_alpha_sym = np.clip((v_alpha_raw - 0.14) / 0.72, 0.0, 1.0) ** 1.45
+    v_lum_sym = np.where(v_accum[..., 1] > 1e-4, np.clip(v_accum[..., 0] / np.maximum(v_accum[..., 1], 1e-4), 0.0, 1.0), 0.9)
+    sym_rgba = np.dstack([
+        np.clip(0.55 + 0.45 * v_lum_sym, 0.0, 1.0),
+        np.clip(0.55 + 0.45 * v_lum_sym, 0.0, 1.0),
+        np.clip(0.62 + 0.38 * v_lum_sym, 0.0, 1.0),
+        v_alpha_sym,
+    ]) * 255.0
+    sym_img = Image.fromarray(sym_rgba.astype(np.uint8), "RGBA")
+
+    # Vortex crop box covering aperture + soft margin: x=100..158 (w=58), y=80..172 (h=92) -> center (129, 126)
+    vx0, vy0, vx1, vy1 = 100, 80, 158, 172
+    vw, vh = vx1 - vx0, vy1 - vy0
+    ap_crop = aperture_full[vy0:vy1, vx0:vx1]
+    yy, xx = np.mgrid[0:vh, 0:vw].astype(np.float32)
+    vcx, vcy = vw * 0.5, vh * 0.5
+    # Slight isometric tilt matching the 2:1 SW-facing arch opening
+    dx_n = (xx - vcx) / (vw * 0.48)
+    dy_n = ((yy - vcy) + (xx - vcx) * 0.16) / (vh * 0.48)
+    r_ell = np.hypot(dx_n, dy_n)
+    ang_g = np.arctan2(dy_n, dx_n)
+    core_bloom = np.exp(-(r_ell ** 2) * 8.5)
+
+    for f in range(8):
+        angle = f * 15.0  # 8 * 15 = 120 deg -> exact wraparound on 3-fold vortex
+        phase = 2.0 * math.pi * f / 8.0
+        pulse = 1.0 + 0.05 * math.sin(phase)
+        rot_f = sym_img.rotate(-angle, resample=Image.BICUBIC)
+        # Warp square swirl smoothly onto elliptical vertical arch with mild breathing pulse
+        sw_w = max(8, int(round(vw * 1.24 * pulse)))
+        sw_h = max(8, int(round(vh * 1.12 * pulse)))
+        scaled = rot_f.resize((sw_w, sw_h), Image.BICUBIC)
+        layer = Image.new("RGBA", (vw, vh), (0, 0, 0, 0))
+        layer.paste(scaled, ((vw - sw_w) // 2, (vh - sw_h) // 2))
+        la = np.asarray(layer).astype(np.float32) / 255.0
+
+        # Add crisp 3-arm rotating spiral wave highlight so every frame shows unmistakable swirl motion
+        spiral_wave = 0.5 + 0.5 * np.sin(3.0 * ang_g + r_ell * 7.8 - phase)
+        spiral_ribbons = (spiral_wave ** 2.4) * np.exp(-((r_ell - 0.52) ** 2) / 0.16)
+        shimmer = 0.86 + 0.14 * math.cos(phase)
+        out_a = np.clip((la[..., 3] * 0.88 + spiral_ribbons * 0.58 + core_bloom * 0.62 * shimmer) * ap_crop, 0.0, 1.0)
+        # Deeper trough contrast with bright white spiral crests & starlight core
+        lum = np.clip(0.62 + 0.30 * spiral_ribbons + 0.18 * la[..., 0] + core_bloom * 0.32, 0.0, 1.0)
+        out_rgba = np.dstack([lum, lum, lum, out_a]) * 255.0
+        sprites[f"portal_vortex_{f}"] = Image.fromarray(np.clip(out_rgba, 0, 255).astype(np.uint8), "RGBA")
+
+    # 3. Pulsing arcane arch bounce glow + keystone & pediment medallion runes (4 seamless frames)
+    # Crop box: x=92..196 (w=104), y=30..178 (h=148) -> center (144, 104)
+    rx0, ry0, rx1, ry1 = 92, 30, 196, 178
+    rw, rh = rx1 - rx0, ry1 - ry0
+    outer_halo = ndimage.gaussian_filter(aperture_full, sigma=4.8)
+    inner_trim = np.clip(aperture_full * 1.35, 0.0, 1.0)
+    arch_rim = np.clip((outer_halo - inner_trim * 0.72) * 2.1, 0.0, 1.0)[ry0:ry1, rx0:rx1]
+
+    ry_g, rx_g = np.mgrid[ry0:ry1, rx0:rx1].astype(np.float32)
+    pediment_med = np.exp(-(((rx_g - 130.0) ** 2) / 52.0 + ((ry_g - 44.0) ** 2) / 68.0))
+    keystone_glow = np.exp(-(((rx_g - 127.0) ** 2) / 48.0 + ((ry_g - 81.0) ** 2) / 48.0))
+    side_sun_top = np.exp(-(((rx_g - 183.0) ** 2) / 36.0 + ((ry_g - 107.0) ** 2) / 46.0)) * 0.55
+    side_sun_bot = np.exp(-(((rx_g - 183.0) ** 2) / 36.0 + ((ry_g - 163.0) ** 2) / 46.0)) * 0.55
+    step_spill = np.exp(-(((rx_g - 126.0) ** 2) / 460.0 + ((ry_g - 166.0) ** 2) / 46.0)) * 0.65
+
+    for f in range(4):
+        ph = 2.0 * math.pi * f / 4.0
+        p_arch = 0.72 + 0.28 * math.sin(ph)
+        p_crest = 0.65 + 0.35 * math.sin(ph + 0.9)
+        p_side = 0.55 + 0.45 * math.cos(ph + 0.4)
+        glow_a = np.clip(
+            arch_rim * 0.78 * p_arch
+            + (pediment_med * 0.92 + keystone_glow * 0.95) * p_crest
+            + (side_sun_top + side_sun_bot) * p_side
+            + step_spill * p_arch,
+            0.0,
+            1.0,
+        )
+        rgba = np.dstack([
+            np.full_like(glow_a, 245.0),
+            np.full_like(glow_a, 248.0),
+            np.full_like(glow_a, 255.0),
+            glow_a * 255.0,
+        ]).astype(np.uint8)
+        sprites[f"portal_runes_{f}"] = Image.fromarray(rgba, "RGBA")
+
+    # 4. Flickering stone brazier fire frames (4 seamless frames)
+    for f in range(4):
+        sprites[f"portal_flame_{f}"] = _make_brazier_flame_frame(f)
+
+    return sprites
+
+
 def build_buildings_atlas() -> Dict[str, Image.Image]:
     frames: Dict[str, Image.Image] = {}
     b_dir = ART_DIR / "buildings"
+
+    frames.update(make_portal_gate_sprites(b_dir))
 
     for st in range(4):
         frames[f"construct_{st}"] = fit_building_to_frame(b_dir / f"construct_{st}.webp", 228, 214)
@@ -1073,11 +1616,38 @@ def main() -> None:
         action="store_true",
         help="Rebuild only unit base/walk/tunic atlases (skips terrain/nature/buildings).",
     )
+    ap.add_argument(
+        "--nature-only",
+        action="store_true",
+        help="Rebuild only nature_atlas (skips terrain/buildings/units).",
+    )
+    ap.add_argument(
+        "--terrain-only",
+        action="store_true",
+        help="Rebuild only terrain_atlas (skips nature/buildings/units).",
+    )
+    ap.add_argument(
+        "--buildings-only",
+        action="store_true",
+        help="Rebuild only buildings_atlas (skips terrain/nature/units).",
+    )
     args = ap.parse_args()
 
-    unit_frames, unit_tunic_frames = build_units_atlases()
-    walk_frames, walk_tunic_frames = build_units_walk_atlases()
-    if args.units_only:
+    if args.nature_only:
+        atlases = [
+            ("nature_atlas", build_nature_atlas()),
+        ]
+    elif args.terrain_only:
+        atlases = [
+            ("terrain_atlas", build_terrain_atlas()),
+        ]
+    elif args.buildings_only:
+        atlases = [
+            ("buildings_atlas", build_buildings_atlas()),
+        ]
+    elif args.units_only:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("units_atlas", unit_frames),
             ("units_tunic_atlas", unit_tunic_frames),
@@ -1085,6 +1655,8 @@ def main() -> None:
             ("units_walk_tunic_atlas", walk_tunic_frames),
         ]
     else:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("terrain_atlas", build_terrain_atlas()),
             ("nature_atlas", build_nature_atlas()),

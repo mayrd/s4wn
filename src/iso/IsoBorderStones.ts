@@ -12,7 +12,7 @@ export interface BorderStonePlacement {
   wy: number;
   /** Deterministic hand-painted stone shape variant (0..2). */
   variant: 0 | 1 | 2;
-  /** Deterministic horizontal mirror for organic variety. */
+  /** Always false so 2:1 isometric perspective and NW sunlight stay consistent across borders. */
   flipX: boolean;
   /** World scale factor (compact waist-high medieval Grenzstein). */
   scale: number;
@@ -38,7 +38,7 @@ function stoneHash(tx: number, ty: number, slot: number): number {
 function makePlacement(tx: number, ty: number, offX: number, offY: number, slot: number): BorderStonePlacement {
   const h = stoneHash(tx, ty, slot);
   const variant = (h % BORDER_STONE_VARIANTS) as 0 | 1 | 2;
-  const flipX = ((h >>> 3) & 1) === 1;
+  const flipX = false;
   const scaleT = ((h >>> 5) & 31) / 31; // 0..1
   const jxT = (((h >>> 10) & 31) / 31) * 2 - 1; // -1..+1
   const jyT = (((h >>> 15) & 31) / 31) * 2 - 1; // -1..+1

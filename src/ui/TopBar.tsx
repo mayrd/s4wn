@@ -48,7 +48,11 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
           <ResourceIcon resource={ResourceType.Gold} size={16} />
           <b>{res[ResourceType.Gold] ?? 0}</b>
         </span>
-        <span class="m-res-chip m-res-settlers" data-testid="free-settlers-badge">
+        <span
+          class="m-res-chip m-res-settlers"
+          data-testid="free-settlers-badge"
+          title={`${t('m.top.freeSettlers')}: ${state.army.freeSettlers} · ${t('m.top.pop')}: ${state.army.housingUsed}/${state.army.housingCap}`}
+        >
           <SettlerIcon size={16} />
           <b>{state.army.freeSettlers}</b>
           <small>/{state.army.housingCap}</small>

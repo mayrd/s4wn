@@ -163,6 +163,21 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     const mdx = a.x < cx ? 10 : -10;
     const mdy = a.y < cy ? -3 : 3;
     paintDisc(map, a.x + mdx, a.y + mdy, 3, Terrain.Mountain, 3);
+
+    const sx = a.x + (a.x < cx ? 6 : -6);
+    const sy = a.y + (a.y < cy ? -2 : 2);
+    const stoneOffsets: Array<[number, number, 'rock_0' | 'rock_1']> = [
+      [0, 0, 'rock_1'],
+      [1, 0, 'rock_0'],
+      [0, 1, 'rock_0'],
+      [-1, 0, 'rock_1'],
+    ];
+    for (const [dx, dy, variant] of stoneOffsets) {
+      const st = map.get(sx + dx, sy + dy);
+      if (st && st.terrain === Terrain.Grass) {
+        map.worldResources.placeStoneDeposit(sx + dx, sy + dy, 6, variant);
+      }
+    }
   }
 
   const loop = new GameLoop(map);
@@ -208,12 +223,15 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     }
 
     if (seat.kind === 'human') {
-      // Cozy full Settlers IV starting crew (12 free settlers + 3 builders + 1 geologist + 3 guards)
+      // Exact 1:1 Castle housing starting crew (19 settlers + 3 builders + 1 geologist + 3 guards + 2 garrison = 28)
       const offsets: Array<[UnitKind, number, number]> = [
         [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
         [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
         [UnitKind.Settler, 2, 3], [UnitKind.Settler, -1, 2], [UnitKind.Settler, -2, 2],
         [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
+        [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
+        [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
+        [UnitKind.Settler, 3, -1],
         [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
         [UnitKind.Geologist, 4, -1],
         [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Bowman, 3, 4],
@@ -256,8 +274,9 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     loop.enemyAI = loop.aiControllers[0];
   }
 
-  // Initial territory & visibility pass
+  // Initial territory, housing sync & visibility pass
   loop.territoryManager.updateTerritory();
+  loop.syncHousingPopulation();
   loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
 
   return loop;

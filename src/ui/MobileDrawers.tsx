@@ -23,7 +23,7 @@ export function SettlersDrawer({ state, store }: { state: GameStoreState; store:
           <strong>{t('m.drawer.settlersTitle')}</strong>
           <div class="m-muted">
             {t('m.drawer.freeCarriers')}: <b>{army.freeSettlers}</b> · {t('m.drawer.housingCap')}:{' '}
-            <b>
+            <b data-testid="settlers-housing-summary">
               {army.housingUsed}/{army.housingCap}
             </b>
           </div>

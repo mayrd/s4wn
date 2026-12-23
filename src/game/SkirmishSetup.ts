@@ -140,7 +140,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.logistics.spawnItem(ResourceType.Stone, px - 1, py - 2);
   }
 
-  // Starting settlers (14 Settlers + 4 Workers = 18 civilians) & small escort
+  // Starting settlers (19 Settlers + 4 Workers = 23 civilians) & small escort (+ 2 Castle garrison = 28)
   const pUnits: Array<[UnitKind, number, number]> = [
     [UnitKind.Settler, px + 2, py + 1],
     [UnitKind.Settler, px + 3, py + 1],
@@ -156,6 +156,11 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     [UnitKind.Settler, px + 3, py - 1],
     [UnitKind.Settler, px + 2, py - 2],
     [UnitKind.Settler, px + 3, py - 2],
+    [UnitKind.Settler, px + 1, py - 2],
+    [UnitKind.Settler, px + 0, py - 2],
+    [UnitKind.Settler, px - 1, py - 2],
+    [UnitKind.Settler, px - 2, py - 2],
+    [UnitKind.Settler, px + 0, py + 3],
     [UnitKind.Worker, px - 2, py + 1],
     [UnitKind.Worker, px - 2, py + 2],
     [UnitKind.Worker, px - 3, py + 1],
@@ -207,8 +212,9 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     loop.enemyAI.setDifficulty(config.difficulty);
   }
 
-  // Compute initial territory & fog of war immediately
+  // Compute initial territory, housing sync & fog of war immediately
   loop.territoryManager.updateTerritory();
+  loop.syncHousingPopulation();
   loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01); // Advance 1 tick so visibility & territory are populated
 
   return loop;
@@ -235,6 +241,17 @@ function carveSkirmishGeography(map: GameMap): void {
   // Second forest near enemy
   paintCircle(map, ex + 7, ey - 6, 4, Terrain.Forest, 0);
 
+  // Accessible surface stone boulder clusters for Stonecutters near both clearings
+  const boulderOffsets: Array<[number, number, 'rock_0' | 'rock_1']> = [
+    [0, 0, 'rock_1'],
+    [1, 0, 'rock_0'],
+    [0, 1, 'rock_0'],
+    [-1, 1, 'rock_1'],
+    [1, -1, 'rock_0'],
+  ];
+  seedStoneCluster(map, px + 8, py - 2, boulderOffsets);
+  seedStoneCluster(map, ex - 8, ey + 2, boulderOffsets);
+
   // Ensure walkable crossings and a gentle scenic stream across the center
   const cx = Math.floor(map.width / 2);
   const cy = Math.floor(map.height / 2);
@@ -252,6 +269,22 @@ function carveSkirmishGeography(map: GameMap): void {
   paintCircle(map, cx, cy, 3, Terrain.Water, -1);
   paintCircle(map, cx - 7, cy + 5, 5, Terrain.Grass, 0);
   paintCircle(map, cx + 7, cy - 5, 5, Terrain.Grass, 0);
+}
+
+function seedStoneCluster(
+  map: GameMap,
+  cx: number,
+  cy: number,
+  offsets: ReadonlyArray<[number, number, 'rock_0' | 'rock_1']>,
+): void {
+  for (const [dx, dy, variant] of offsets) {
+    const tx = cx + dx;
+    const ty = cy + dy;
+    const tile = map.get(tx, ty);
+    if (tile && tile.terrain === Terrain.Grass) {
+      map.worldResources.placeStoneDeposit(tx, ty, 6, variant);
+    }
+  }
 }
 
 function paintCircle(
