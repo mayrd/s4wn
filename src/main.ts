@@ -23,6 +23,7 @@ import {
 } from './game/CampaignMissions';
 import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
+import { MobileDeviceControls } from './app/MobileDeviceControls';
 import { i18n } from './i18n/store';
 import { tMultiplayerError } from './i18n/gameNames';
 import { App, AppErrorBoundary } from './ui/App';
@@ -36,6 +37,29 @@ const store = new GameStore(SaveManager.hasSave());
 let session: IsoGameSession | null = null;
 let mpClient: MultiplayerClient | null = null;
 let bootNonce = 0;
+
+const mobileControls = new MobileDeviceControls({
+  onStateChange: (snap) => store.update(snap),
+  onFullscreenChange: () => session?.handleViewportResize(),
+  onVisibilityChange: (hidden) => session?.handleVisibilityChange(hidden, Date.now()),
+  onBackgroundTick: () => {
+    session?.stepBackgroundSimulation(Date.now());
+  },
+  onResume: () => {
+    session?.handleVisibilityChange(false, Date.now());
+  },
+});
+
+store.update(mobileControls.getSnapshot());
+(window as unknown as { s4wnMobileControls?: MobileDeviceControls }).s4wnMobileControls =
+  mobileControls;
+window.addEventListener(
+  'pointerdown',
+  () => {
+    mobileControls.ensureWakeLockOnInteraction();
+  },
+  { passive: true },
+);
 
 function disposeSession(): void {
   if (session) {
@@ -66,6 +90,7 @@ async function bootSession(
   const myNonce = ++bootNonce;
   disposeSession();
   const canvas = resetRenderCanvas();
+  mobileControls.setMatchActive(true);
 
   let next: IsoGameSession | null = null;
   try {
@@ -103,6 +128,7 @@ async function bootSession(
       session = null;
     }
     if (myNonce === bootNonce) {
+      mobileControls.setMatchActive(false);
       store.update({
         screen: 'menu',
         pauseMenuOpen: false,
@@ -265,6 +291,7 @@ store.commands = {
   returnToMenu: () => {
     bootNonce++;
     disposeSession();
+    mobileControls.setMatchActive(false);
     store.update({
       screen: 'menu',
       pauseMenuOpen: false,
@@ -296,6 +323,21 @@ store.commands = {
     session.loop.state.isPaused = false;
     session.loop.setGameSpeed(next);
     session.syncStore();
+  },
+
+  toggleFullscreen: async () => {
+    const res = await mobileControls.toggleFullscreen();
+    if (!res.supported) {
+      store.showToast(i18n.t('m.toast.fullscreenUnsupported'));
+    }
+  },
+  toggleWakeLock: async () => {
+    const res = await mobileControls.toggleWakeLock();
+    if (!res.supported) {
+      store.showToast(i18n.t('m.toast.wakeLockUnsupported'));
+    } else {
+      store.showToast(i18n.t(res.enabled ? 'm.toast.wakeLockOn' : 'm.toast.wakeLockOff'));
+    }
   },
 
   startPlaceBuilding: (kind) => session?.startPlaceBuilding(kind),
