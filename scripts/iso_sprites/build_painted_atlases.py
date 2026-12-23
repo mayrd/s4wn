@@ -1073,11 +1073,20 @@ def main() -> None:
         action="store_true",
         help="Rebuild only unit base/walk/tunic atlases (skips terrain/nature/buildings).",
     )
+    ap.add_argument(
+        "--nature-only",
+        action="store_true",
+        help="Rebuild only nature_atlas (skips terrain/buildings/units).",
+    )
     args = ap.parse_args()
 
-    unit_frames, unit_tunic_frames = build_units_atlases()
-    walk_frames, walk_tunic_frames = build_units_walk_atlases()
-    if args.units_only:
+    if args.nature_only:
+        atlases = [
+            ("nature_atlas", build_nature_atlas()),
+        ]
+    elif args.units_only:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("units_atlas", unit_frames),
             ("units_tunic_atlas", unit_tunic_frames),
@@ -1085,6 +1094,8 @@ def main() -> None:
             ("units_walk_tunic_atlas", walk_tunic_frames),
         ]
     else:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("terrain_atlas", build_terrain_atlas()),
             ("nature_atlas", build_nature_atlas()),
