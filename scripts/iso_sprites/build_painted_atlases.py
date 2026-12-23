@@ -28,11 +28,14 @@ OUT_DIR = ROOT / "assets" / "sprites"
 # Isometric @2x tile geometry (logical 64x32 -> @2x 128x64, padded 136x96)
 FRAME_W = 136
 FLAT_H = 96
+SLOPE_H = 104
 CLIFF_H = 136
 CENTER_X = 68
 CENTER_Y = 36
+SLOPE_CENTER_Y = 60
 HALF_W = 64
 HALF_H = 32
+STEP_PX = 20
 
 MAX_SHEET_BYTES = 1420 * 1024
 MAX_SHEET_HEIGHT = 4096
@@ -190,6 +193,267 @@ def render_cliff_variant(
     out_rgb = np.where(top_mask[..., None], top_rgb, np.where(in_skirt[..., None], wall_shaded, 0.0))
     out_a = np.where(top_mask | in_skirt, 255, 0).astype(np.uint8)
     rgba = np.dstack([np.clip(out_rgb, 0, 255).astype(np.uint8), out_a])
+    return Image.fromarray(rgba, "RGBA")
+
+
+# Must match src/iso/IsoTerrainHeight.ts exactly for pixel-accurate entity & pick heights.
+SPLIT_LR_MASKS = frozenset((0, 1, 3, 4, 10, 11, 12, 14))
+SLOPE_Z_SCALE = 0.65
+_RAW_L_DIR = np.array([-0.55, 0.35, 0.76], dtype=np.float32)
+SLOPE_L_DIR = _RAW_L_DIR / float(np.linalg.norm(_RAW_L_DIR))
+
+
+def _tri_bary(
+    px: np.ndarray,
+    py: np.ndarray,
+    p0: Tuple[float, float],
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    x0, y0 = p0
+    x1, y1 = p1
+    x2, y2 = p2
+    denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    w0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / denom
+    w1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / denom
+    w2 = 1.0 - w0 - w1
+    return w0, w1, w2
+
+
+def _tri_normal(
+    v0: Tuple[float, float, float],
+    v1: Tuple[float, float, float],
+    v2: Tuple[float, float, float],
+) -> np.ndarray:
+    a = np.array([v1[0] - v0[0], v1[1] - v0[1], (v1[2] - v0[2]) * SLOPE_Z_SCALE], dtype=np.float32)
+    b = np.array([v2[0] - v0[0], v2[1] - v0[1], (v2[2] - v0[2]) * SLOPE_Z_SCALE], dtype=np.float32)
+    n = np.cross(a, b)
+    if n[2] < 0.0:
+        n = -n
+    norm = float(np.linalg.norm(n))
+    return n / max(norm, 1e-6)
+
+
+def _point_to_seg_dist_t(
+    px: np.ndarray,
+    py: np.ndarray,
+    p0: Tuple[float, float],
+    p1: Tuple[float, float],
+) -> Tuple[np.ndarray, np.ndarray]:
+    vx = p1[0] - p0[0]
+    vy = p1[1] - p0[1]
+    len_sq = vx * vx + vy * vy
+    t = np.clip(((px - p0[0]) * vx + (py - p0[1]) * vy) / max(len_sq, 1e-6), 0.0, 1.0)
+    cx = p0[0] + t * vx
+    cy = p0[1] + t * vy
+    return np.hypot(px - cx, py - cy), t
+
+
+def _apply_slope_lighting(
+    rgb: np.ndarray,
+    diffuse_ratio: np.ndarray,
+    gentle: bool = False,
+) -> np.ndarray:
+    """Apply warm NW sunlight and cool slate SE shadow from 3D triangle normal ratio."""
+    if gentle:
+        bright = np.clip(1.0 + (diffuse_ratio - 1.0) * 0.22, 0.85, 1.09)
+        warm = np.clip((diffuse_ratio - 1.0) * 0.45, 0.0, 1.0)[..., None]
+        cool = np.clip((1.0 - diffuse_ratio) * 0.55, 0.0, 1.0)[..., None]
+        tint = (
+            1.0
+            + warm * np.array([0.02, 0.00, -0.04], dtype=np.float32)
+            + cool * np.array([-0.05, -0.02, 0.03], dtype=np.float32)
+        )
+    else:
+        bright = np.clip(1.0 + (diffuse_ratio - 1.0) * 0.34, 0.76, 1.12)
+        warm = np.clip((diffuse_ratio - 1.0) * 0.75, 0.0, 1.0)[..., None]
+        cool = np.clip((1.0 - diffuse_ratio) * 0.90, 0.0, 1.0)[..., None]
+        tint = (
+            1.0
+            + warm * np.array([0.04, 0.01, -0.06], dtype=np.float32)
+            + cool * np.array([-0.09, -0.05, 0.05], dtype=np.float32)
+        )
+    return np.clip(rgb * bright[..., None] * tint, 0.0, 255.0)
+
+
+def render_slope_variant(
+    slope_mask: int,
+    mode: str,
+    rock_padded: np.ndarray,
+    rock_s: int,
+    base_padded: np.ndarray,
+    base_s: int,
+    base_k: int,
+    snow_padded: np.ndarray | None = None,
+    snow_s: int = 0,
+    uv_shift: Tuple[float, float] = (0.0, 0.0),
+) -> Image.Image:
+    """Render a 136x104 3D-shaded sloped or 50% diagonal isometric terrain tile."""
+    d_t = (slope_mask >> 0) & 1
+    d_r = (slope_mask >> 1) & 1
+    d_b = (slope_mask >> 2) & 1
+    d_l = (slope_mask >> 3) & 1
+
+    v3 = {
+        "T": (-0.5, -0.5, float(d_t)),
+        "R": (0.5, -0.5, float(d_r)),
+        "B": (0.5, 0.5, float(d_b)),
+        "L": (-0.5, 0.5, float(d_l)),
+    }
+    v2 = {
+        "T": (float(CENTER_X), float(SLOPE_CENTER_Y - HALF_H - d_t * STEP_PX)),
+        "R": (float(CENTER_X + HALF_W), float(SLOPE_CENTER_Y - d_r * STEP_PX)),
+        "B": (float(CENTER_X), float(SLOPE_CENTER_Y + HALF_H - d_b * STEP_PX)),
+        "L": (float(CENTER_X - HALF_W), float(SLOPE_CENTER_Y - d_l * STEP_PX)),
+    }
+
+    if slope_mask in SPLIT_LR_MASKS:
+        t1 = ("L", "T", "R")
+        t2 = ("L", "R", "B")
+        diag = ("L", "R")
+    else:
+        t1 = ("T", "R", "B")
+        t2 = ("T", "B", "L")
+        diag = ("T", "B")
+
+    n1 = _tri_normal(v3[t1[0]], v3[t1[1]], v3[t1[2]])
+    n2 = _tri_normal(v3[t2[0]], v3[t2[1]], v3[t2[2]])
+    d1 = float(np.dot(n1, SLOPE_L_DIR)) / float(SLOPE_L_DIR[2])
+    d2 = float(np.dot(n2, SLOPE_L_DIR)) / float(SLOPE_L_DIR[2])
+
+    py, px = np.mgrid[0:SLOPE_H, 0:FRAME_W].astype(np.float32)
+
+    w10, w11, w12 = _tri_bary(px, py, v2[t1[0]], v2[t1[1]], v2[t1[2]])
+    in1 = (w10 >= -1e-4) & (w11 >= -1e-4) & (w12 >= -1e-4)
+
+    w20, w21, w22 = _tri_bary(px, py, v2[t2[0]], v2[t2[1]], v2[t2[2]])
+    in2 = (w20 >= -1e-4) & (w21 >= -1e-4) & (w22 >= -1e-4)
+
+    u = np.where(
+        in1,
+        w10 * v3[t1[0]][0] + w11 * v3[t1[1]][0] + w12 * v3[t1[2]][0],
+        w20 * v3[t2[0]][0] + w21 * v3[t2[1]][0] + w22 * v3[t2[2]][0],
+    )
+    v = np.where(
+        in1,
+        w10 * v3[t1[0]][1] + w11 * v3[t1[1]][1] + w12 * v3[t1[2]][1],
+        w20 * v3[t2[0]][1] + w21 * v3[t2[1]][1] + w22 * v3[t2[2]][1],
+    )
+    z = np.where(
+        in1,
+        w10 * v3[t1[0]][2] + w11 * v3[t1[1]][2] + w12 * v3[t1[2]][2],
+        w20 * v3[t2[0]][2] + w21 * v3[t2[1]][2] + w22 * v3[t2[2]][2],
+    )
+
+    inside = in1 | in2
+    diag_dist, _ = _point_to_seg_dist_t(px, py, v2[diag[0]], v2[diag[1]])
+    diag_blend = np.clip(diag_dist / 10.0, 0.0, 1.0)
+    diag_blend = diag_blend * diag_blend * (3.0 - 2.0 * diag_blend)
+    base_d = np.where(in1, d1, d2)
+    avg_d = 0.5 * (d1 + d2)
+    # Blend interior facet seam softly so slopes read as sculpted painted ridges, not origami
+    diff_ratio = np.where(diag_dist < 10.0, avg_d * (1.0 - diag_blend) + base_d * diag_blend, base_d)
+    diff_ratio = 0.72 * diff_ratio + 0.28 * avg_d
+
+    # Seam-free 2.2px outward overdraw clamped onto the nearest outer edge
+    outer_edges = (("T", "R"), ("R", "B"), ("B", "L"), ("L", "T"))
+    best_dist = np.full_like(px, 1e6)
+    out_u = u.copy()
+    out_v = v.copy()
+    out_z = z.copy()
+    out_d = diff_ratio.copy()
+    for a_k, b_k in outer_edges:
+        ed, et = _point_to_seg_dist_t(px, py, v2[a_k], v2[b_k])
+        closer = ed < best_dist
+        best_dist = np.where(closer, ed, best_dist)
+        eu = v3[a_k][0] + et * (v3[b_k][0] - v3[a_k][0])
+        ev = v3[a_k][1] + et * (v3[b_k][1] - v3[a_k][1])
+        ez = v3[a_k][2] + et * (v3[b_k][2] - v3[a_k][2])
+        ediff = d1 if (a_k in t1 and b_k in t1) else d2
+        ediff = 0.72 * ediff + 0.28 * avg_d
+        out_u = np.where(closer, eu, out_u)
+        out_v = np.where(closer, ev, out_v)
+        out_z = np.where(closer, ez, out_z)
+        out_d = np.where(closer, ediff, out_d)
+
+    u = np.where(inside, u, out_u)
+    v = np.where(inside, v, out_v)
+    z = np.where(inside, z, out_z)
+    diff_ratio = np.where(inside, diff_ratio, out_d)
+
+    alpha = np.where(inside | (best_dist <= 1.6), 255.0, np.clip((2.3 - best_dist) / 0.7, 0.0, 1.0) * 255.0)
+    visible = alpha > 0.5
+
+    su, sv = uv_shift
+    u_s = u + 0.5 + su
+    v_s = v + 0.5 + sv
+
+    # Sample seamless alpine granite at period 1.0 so adjacent tile borders match pixel-for-pixel
+    rock_rgb = sample_periodic_bilinear(
+        rock_padded,
+        rock_s,
+        u_s * rock_s,
+        v_s * rock_s,
+    )
+    # Warm earthy Settlers-IV alpine granite tone (separates vividly from meadow & snow)
+    rock_warm = np.array([0.96, 0.91, 0.84], dtype=np.float32)
+    rock_rgb = np.clip(rock_rgb * rock_warm, 0.0, 255.0)
+    # Subtle contour strata bands reinforce ridge topology without harsh lines
+    strata = 1.0 - 0.055 * np.sin((z * 2.0 + 0.12 * np.sin(u * 2.0 * math.pi)) * math.pi * 2.0)
+    rock_rgb = np.clip(rock_rgb * strata[..., None], 0.0, 255.0)
+
+    # Strictly 1-periodic organic wobble so adjacent tile borders match pixel-for-pixel
+    wobble = (
+        0.075 * np.sin(2.0 * math.pi * u) * np.cos(2.0 * math.pi * v)
+        + 0.040 * np.sin(4.0 * math.pi * u + 2.0 * math.pi * v)
+    )
+
+    if mode == "mountain":
+        out_rgb = _apply_slope_lighting(rock_rgb, diff_ratio, gentle=False)
+    elif mode == "snow":
+        assert snow_padded is not None
+        snow_rgb = sample_periodic_bilinear(
+            snow_padded,
+            snow_s,
+            (u_s / 2.0) * snow_s,
+            (v_s / 2.0) * snow_s,
+        )
+        snow_t = np.clip((z + wobble * 0.90 - 0.18) / 0.42, 0.0, 1.0)
+        snow_t = snow_t * snow_t * (3.0 - 2.0 * snow_t)
+        rock_lit = _apply_slope_lighting(rock_rgb, diff_ratio, gentle=False)
+        snow_lit = _apply_slope_lighting(snow_rgb, diff_ratio, gentle=True)
+        out_rgb = rock_lit * (1.0 - snow_t[..., None]) + snow_lit * snow_t[..., None]
+    elif mode in ("foothill_grass", "foothill_forest"):
+        base_rgb = sample_periodic_bilinear(
+            base_padded,
+            base_s,
+            (u_s / float(base_k)) * base_s,
+            (v_s / float(base_k)) * base_s,
+        )
+        eff_z = z + wobble
+        rock_t = np.clip((eff_z - 0.08) / 0.48, 0.0, 1.0)
+        rock_t = rock_t * rock_t * (3.0 - 2.0 * rock_t)
+
+        # Warm-gray gravelly alpine scree band along the diagonal meadow->rock seam
+        scree_band = np.clip(1.0 - np.abs(eff_z - 0.28) / 0.21, 0.0, 1.0)
+        scree_rgb = np.clip(rock_rgb * 0.76 + base_rgb * 0.24 + np.array([10.0, 7.0, 0.0], dtype=np.float32), 0.0, 255.0)
+        blended_unlit = base_rgb * (1.0 - rock_t[..., None]) + rock_rgb * rock_t[..., None]
+        blended_unlit = blended_unlit * (1.0 - 0.36 * scree_band[..., None]) + scree_rgb * (0.36 * scree_band[..., None])
+
+        # Flat grass stays neutrally lit (1.0); rock faces pick up 3D NW sun / SE shadow
+        eff_diff = 1.0 + (diff_ratio - 1.0) * (0.14 + 0.86 * rock_t)
+        out_rgb = _apply_slope_lighting(blended_unlit, eff_diff, gentle=False)
+    else:  # "grass" rolling hill
+        base_rgb = sample_periodic_bilinear(
+            base_padded,
+            base_s,
+            (u_s / float(base_k)) * base_s,
+            (v_s / float(base_k)) * base_s,
+        )
+        out_rgb = _apply_slope_lighting(base_rgb, diff_ratio, gentle=True)
+
+    out_rgb = np.where(visible[..., None], out_rgb, 0.0)
+    rgba = np.dstack([np.clip(out_rgb, 0, 255).astype(np.uint8), np.clip(alpha, 0, 255).astype(np.uint8)])
     return Image.fromarray(rgba, "RGBA")
 
 
@@ -449,14 +713,41 @@ def build_terrain_atlas() -> Dict[str, Image.Image]:
     emit_grid("swamp", "swamp", 2)     # swamp_0..3
 
     mtn_arr, mtn_s = loaded["mountain"]
+    snow_arr, snow_s = loaded["snow"]
+    grass_arr, grass_s = loaded["grass"]
+    for_arr, for_s = loaded["forest"]
+
+    mtn_warm = np.clip(mtn_arr * np.array([0.96, 0.91, 0.84], dtype=np.float32), 0.0, 255.0)
+    # Match flat mountain_0..8 and snow_0..3 to K=1 seamless edges so slopes & peaks join with zero seam
     for iy in range(3):
         for ix in range(3):
-            frames[f"mountain_{iy * 3 + ix}"] = render_cliff_variant(mtn_arr, mtn_arr, mtn_s, ix, iy, 3, snow_cap=False)
+            frames[f"mountain_{iy * 3 + ix}"] = render_diamond_variant(mtn_warm, mtn_s, 0, 0, 1)
+    emit_grid("snow", "snow", 2)          # flat snow_0..3 (136x96)
 
-    snow_arr, snow_s = loaded["snow"]
-    for iy in range(2):
-        for ix in range(2):
-            frames[f"snow_{iy * 2 + ix}"] = render_cliff_variant(snow_arr, mtn_arr, snow_s, ix, iy, 2, snow_cap=True)
+    straight_flanks = (3, 6, 9, 12)
+    for mask in range(1, 15):
+        frames[f"mtn_slope_{mask}"] = render_slope_variant(
+            mask, "mountain", mtn_arr, mtn_s, mtn_arr, mtn_s, 3,
+        )
+        frames[f"snow_slope_{mask}"] = render_slope_variant(
+            mask, "snow", mtn_arr, mtn_s, snow_arr, snow_s, 2, snow_padded=snow_arr, snow_s=snow_s,
+        )
+        frames[f"foothill_grass_{mask}"] = render_slope_variant(
+            mask, "foothill_grass", mtn_arr, mtn_s, grass_arr, grass_s, 4,
+        )
+        frames[f"foothill_forest_{mask}"] = render_slope_variant(
+            mask, "foothill_forest", mtn_arr, mtn_s, for_arr, for_s, 3,
+        )
+        frames[f"grass_slope_{mask}"] = render_slope_variant(
+            mask, "grass", mtn_arr, mtn_s, grass_arr, grass_s, 4,
+        )
+        if mask in straight_flanks:
+            frames[f"mtn_slope_{mask}_b"] = render_slope_variant(
+                mask, "mountain", mtn_arr, mtn_s, mtn_arr, mtn_s, 3,
+            )
+            frames[f"foothill_grass_{mask}_b"] = render_slope_variant(
+                mask, "foothill_grass", mtn_arr, mtn_s, grass_arr, grass_s, 4,
+            )
 
     wat_arr, wat_s = loaded["water"]
     dw_arr, dw_s = loaded["deep_water"]
@@ -1073,11 +1364,20 @@ def main() -> None:
         action="store_true",
         help="Rebuild only unit base/walk/tunic atlases (skips terrain/nature/buildings).",
     )
+    ap.add_argument(
+        "--terrain-only",
+        action="store_true",
+        help="Rebuild only terrain_atlas (skips nature/buildings/units).",
+    )
     args = ap.parse_args()
 
-    unit_frames, unit_tunic_frames = build_units_atlases()
-    walk_frames, walk_tunic_frames = build_units_walk_atlases()
-    if args.units_only:
+    if args.terrain_only:
+        atlases = [
+            ("terrain_atlas", build_terrain_atlas()),
+        ]
+    elif args.units_only:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("units_atlas", unit_frames),
             ("units_tunic_atlas", unit_tunic_frames),
@@ -1085,6 +1385,8 @@ def main() -> None:
             ("units_walk_tunic_atlas", walk_tunic_frames),
         ]
     else:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        walk_frames, walk_tunic_frames = build_units_walk_atlases()
         atlases = [
             ("terrain_atlas", build_terrain_atlas()),
             ("nature_atlas", build_nature_atlas()),
