@@ -163,6 +163,21 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     const mdx = a.x < cx ? 10 : -10;
     const mdy = a.y < cy ? -3 : 3;
     paintDisc(map, a.x + mdx, a.y + mdy, 3, Terrain.Mountain, 3);
+
+    const sx = a.x + (a.x < cx ? 6 : -6);
+    const sy = a.y + (a.y < cy ? -2 : 2);
+    const stoneOffsets: Array<[number, number, 'rock_0' | 'rock_1']> = [
+      [0, 0, 'rock_1'],
+      [1, 0, 'rock_0'],
+      [0, 1, 'rock_0'],
+      [-1, 0, 'rock_1'],
+    ];
+    for (const [dx, dy, variant] of stoneOffsets) {
+      const st = map.get(sx + dx, sy + dy);
+      if (st && st.terrain === Terrain.Grass) {
+        map.worldResources.placeStoneDeposit(sx + dx, sy + dy, 6, variant);
+      }
+    }
   }
 
   const loop = new GameLoop(map);

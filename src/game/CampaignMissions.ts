@@ -380,6 +380,7 @@ function buildChapter1Map(): GameMap {
   paintDisc(map, 11, 12, 3, Terrain.Forest, 0);
   paintDisc(map, 21, 11, 2.5, Terrain.Mountain, 3);
   paintDisc(map, 9, 16, 2.5, Terrain.Water, -1);
+  seedStoneCluster(map, 19, 13);
 
   // Central ore mountain ridge — eastern side lies just past starting Castle radius 15
   paintDisc(map, 28, 22, 4, Terrain.Mountain, 4);
@@ -392,6 +393,22 @@ function buildChapter1Map(): GameMap {
   paintDisc(map, 41, 41, 4, Terrain.Grass, 0);
 
   return map;
+}
+
+function seedStoneCluster(map: GameMap, cx: number, cy: number): void {
+  const offsets: Array<[number, number, 'rock_0' | 'rock_1']> = [
+    [0, 0, 'rock_1'],
+    [1, 0, 'rock_0'],
+    [0, 1, 'rock_0'],
+    [-1, 1, 'rock_1'],
+    [1, -1, 'rock_0'],
+  ];
+  for (const [dx, dy, variant] of offsets) {
+    const t = map.get(cx + dx, cy + dy);
+    if (t && t.terrain === Terrain.Grass) {
+      map.worldResources.placeStoneDeposit(cx + dx, cy + dy, 6, variant);
+    }
+  }
 }
 
 function buildChapter2Map(): GameMap {
@@ -418,6 +435,7 @@ function buildChapter2Map(): GameMap {
   paintDisc(map, 23, 12, 2.5, Terrain.Mountain, 3);
   paintDisc(map, 10, 15, 2.5, Terrain.Water, -1);
   paintDisc(map, 28, 24, 4, Terrain.Mountain, 4);
+  seedStoneCluster(map, 20, 14);
 
   // Viking neighbor clearing & nearby grove around Castle (58, 58)
   paintDisc(map, 58, 58, 7, Terrain.Grass, 0);

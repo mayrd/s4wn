@@ -317,6 +317,11 @@ export class GameLoop {
       this.roadNetwork.decayUnused(0.004);
     }
 
+    // Advance living tree growth & stump decay before Worker AI chooses targets
+    if (this.map.worldResources) {
+      this.map.worldResources.tick(this.map);
+    }
+
     // Worker AI
     this.workerAI.tick();
     this.workerAI.logisticsTick();
