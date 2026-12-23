@@ -2157,7 +2157,7 @@ button:disabled {
     gap: 8px;
   }
 
-  .m-lang-row {
+  .m-menu-top .m-lang-row {
     order: -1;
     align-self: flex-end;
   }
