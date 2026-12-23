@@ -109,3 +109,123 @@ describe('IsoBorderStones', () => {
     expect(Array.from(seenVariants).sort()).toEqual([0, 1, 2]);
   });
 });
+
+import { Terrain } from '../../game/types';
+import {
+  ROUNDED_BORDER_INSET,
+  ROUNDED_BORDER_STONE_STEP_ISO_PX,
+  computeRoundedTerritoryBorders,
+  getRoundedTerritoryBorders,
+  type TerritoryGridLike,
+} from '../IsoBorderStones';
+
+function makeGrid(
+  w: number,
+  h: number,
+  paint: (x: number, y: number) => { territory: number; terrain: Terrain },
+): TerritoryGridLike {
+  const tiles = new Array<{ territory: number; terrain: Terrain }>(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      tiles[y * w + x] = paint(x, y);
+    }
+  }
+  return {
+    width: w,
+    height: h,
+    get(x: number, y: number) {
+      if (x < 0 || x >= w || y < 0 || y >= h) return undefined;
+      return tiles[y * w + x];
+    },
+  };
+}
+
+describe('IsoBorderStones — rounded territory borders', () => {
+  test('circular territory yields a closed rounded contour inset inward with uniform isometric stone spacing', () => {
+    const cx = 12;
+    const cy = 12;
+    const radius = 5;
+    const grid = makeGrid(25, 25, (x, y) => ({
+      territory: Math.hypot(x - cx, y - cy) <= radius ? 1 : 0,
+      terrain: Terrain.Grass,
+    }));
+
+    const res = computeRoundedTerritoryBorders(grid);
+    expect(res.contours).toHaveLength(1);
+    const contour = res.contours[0];
+    expect(contour.ownerId).toBe(1);
+    expect(contour.closed).toBe(true);
+    expect(contour.points.length).toBeGreaterThan(24);
+
+    // Every contour point sits strictly inside radius (proving inward normal sign!).
+    const radii = contour.points.map((p) => Math.hypot(p.wx - cx, p.wy - cy));
+    const avgR = radii.reduce((a, b) => a + b, 0) / radii.length;
+    expect(avgR).toBeLessThan(radius);
+    expect(avgR).toBeGreaterThan(radius - 0.9);
+    expect(Math.min(...radii)).toBeGreaterThan(radius - 1.2);
+    expect(Math.max(...radii)).toBeLessThan(radius + 0.15);
+
+    // Stones sit evenly spaced in isometric screen pixels with flipX === false.
+    expect(res.stones.length).toBeGreaterThan(12);
+    for (const st of res.stones) {
+      expect(st.flipX).toBe(false);
+      expect(st.ownerId).toBe(1);
+    }
+    const isoPts = res.stones.map((s) => tileToIso(s.wx, s.wy, 0));
+    const gaps: number[] = [];
+    for (let i = 0; i < isoPts.length; i++) {
+      const a = isoPts[i];
+      const b = isoPts[(i + 1) % isoPts.length];
+      gaps.push(Math.hypot(b.x - a.x, b.y - a.y));
+    }
+    const minGap = Math.min(...gaps);
+    const maxGap = Math.max(...gaps);
+    expect(minGap).toBeGreaterThan(ROUNDED_BORDER_STONE_STEP_ISO_PX * 0.7);
+    expect(maxGap).toBeLessThan(ROUNDED_BORDER_STONE_STEP_ISO_PX * 1.3);
+  });
+
+  test('touching rival territories stay separated by ~2x ROUNDED_BORDER_INSET along shared edge', () => {
+    const grid = makeGrid(20, 20, (x, y) => {
+      if (y < 4 || y > 15 || x < 3 || x > 16) return { territory: 0, terrain: Terrain.Grass };
+      return { territory: x <= 9 ? 1 : 2, terrain: Terrain.Grass };
+    });
+    const res = computeRoundedTerritoryBorders(grid);
+    const p1Right = Math.max(...res.contours.filter((c) => c.ownerId === 1).flatMap((c) => c.points.map((p) => p.wx)));
+    const p2Left = Math.min(...res.contours.filter((c) => c.ownerId === 2).flatMap((c) => c.points.map((p) => p.wx)));
+    expect(p2Left - p1Right).toBeGreaterThan(ROUNDED_BORDER_INSET * 1.7);
+    expect(p2Left - p1Right).toBeLessThan(ROUNDED_BORDER_INSET * 2.4);
+  });
+
+  test('contours and stones skip water tiles and getRoundedTerritoryBorders caches until territory changes', () => {
+    let flipOwner = false;
+    const grid: TerritoryGridLike = {
+      width: 18,
+      height: 18,
+      get(x, y) {
+        if (x < 0 || x >= 18 || y < 0 || y >= 18) return undefined;
+        const isWater = y >= 9 && y <= 11;
+        const inside = Math.hypot(x - 9, y - 9) <= (flipOwner ? 6 : 5);
+        return {
+          territory: inside ? 1 : 0,
+          terrain: isWater ? Terrain.Water : Terrain.Grass,
+        };
+      },
+    };
+
+    const first = getRoundedTerritoryBorders(grid);
+    const second = getRoundedTerritoryBorders(grid);
+    expect(second).toBe(first);
+    expect(first.contours.length).toBeGreaterThanOrEqual(2);
+    for (const c of first.contours) {
+      expect(c.closed).toBe(false);
+    }
+    for (const st of first.stones) {
+      const tile = grid.get(Math.round(st.wx), Math.round(st.wy));
+      expect(tile?.terrain).toBe(Terrain.Grass);
+    }
+
+    flipOwner = true;
+    const third = getRoundedTerritoryBorders(grid);
+    expect(third).not.toBe(first);
+  });
+});

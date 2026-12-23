@@ -137,6 +137,7 @@ export interface UnitMotionTrack {
   smoothScaleX: number;
   smoothScaleY: number;
   smoothRotRad: number;
+  smoothSkewX: number;
   smoothWareX: number;
   smoothWareY: number;
   workPhaseAcc: number;
@@ -161,13 +162,22 @@ export interface UnitVisualPose {
   stepSide: 'left' | 'right';
   headingRad: number;
   walkFrame: number; // 0..11
+  walkFrameNext: number; // 0..11
+  walkFrameBlend: number; // 0..1 smooth sub-frame blend
   idleFrame: number; // 0..1
+  idleFrameNext: number; // 0..1
+  idleFrameBlend: number; // 0..1
   crouchFrame: number | null; // 0..3 while picking up / putting down
+  crouchFrameNext: number | null;
+  crouchFrameBlend: number;
   workFrame: number; // 0..5
+  workFrameNext: number; // 0..5
+  workFrameBlend: number; // 0..1
   bobY: number;
   scaleX: number;
   scaleY: number;
   rotationRad: number;
+  skewX: number;
   wareOffsetX: number;
   wareOffsetY: number;
   wareVisibleDuringAction: boolean;
@@ -227,6 +237,11 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
   return current + (target - current) * f;
 }
 
+export function smoothBlend(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 export function resolveTargetFacing(
   dx: number,
   dy: number,
@@ -269,6 +284,7 @@ export function createUnitMotionTrack(
     smoothScaleX: 1,
     smoothScaleY: 1,
     smoothRotRad: 0,
+    smoothSkewX: 0,
     smoothWareX: 0,
     smoothWareY: 0,
     workPhaseAcc: r0.value * WORK_FRAME_COUNT,
@@ -398,14 +414,23 @@ export function stepUnitMotionTrack(
 
   let facingFlipOut = track.facingFlip;
   let walkFrame = 0;
+  let walkFrameNext = 0;
+  let walkFrameBlend = 0;
   let idleFrame = 0;
+  let idleFrameNext = 1;
+  let idleFrameBlend = 0;
   let crouchFrame: number | null = null;
+  let crouchFrameNext: number | null = null;
+  let crouchFrameBlend = 0;
   let workFrame = 0;
+  let workFrameNext = 0;
+  let workFrameBlend = 0;
   let stepSide: 'left' | 'right' = 'left';
   let targetBobY = 0;
   let targetScaleX = turnSquashX;
   let targetScaleY = 1;
   let targetRotRad = 0;
+  let targetSkewX = 0;
   let targetWareX = 0;
   let targetWareY = 0;
   let wareVisibleDuringAction = false;
@@ -422,7 +447,11 @@ export function stepUnitMotionTrack(
     const p = Math.max(0, Math.min(1, actionCueProgress));
     // Smooth bell curve: upright (0) -> crouched reach (1) -> upright (0)
     const bend = Math.sin(p * Math.PI);
-    crouchFrame = Math.min(CROUCH_FRAME_COUNT - 1, Math.round(bend * (CROUCH_FRAME_COUNT - 1)));
+    const cfPos = bend * (CROUCH_FRAME_COUNT - 1);
+    crouchFrame = Math.min(CROUCH_FRAME_COUNT - 1, Math.floor(cfPos + 0.05));
+    crouchFrameNext = Math.min(CROUCH_FRAME_COUNT - 1, crouchFrame + 1);
+    crouchFrameBlend =
+      crouchFrame === crouchFrameNext ? 0 : smoothBlend(0.1, 0.95, Math.max(0, cfPos - crouchFrame));
     const forwardSign = facingFlipOut ? -1 : 1;
 
     if (actionCue === 'pick_up') {
@@ -447,8 +476,9 @@ export function stepUnitMotionTrack(
     targetBobY = 0;
     targetScaleX = turnSquashX;
     targetScaleY = 1;
+    targetSkewX = forwardSign * bend * 0.035;
   } else if (isMoving) {
-    // ── 3. Smooth 12-Frame Periodic Walk Gait (Zero Double-Bounce!) ────────
+    // ── 3. Smooth 12-Frame Periodic Walk Gait with Sub-Frame Blend ─────────
     track.idleVariant = 'breathe';
     track.idleTimer = 0;
     if (track.idleDuration < 1.2) track.idleDuration = 1.8;
@@ -466,7 +496,10 @@ export function stepUnitMotionTrack(
     track.walkDist += rawStep * slopeCadence;
 
     const cyclePos = track.walkDist * spec.cyclesPerTile;
-    walkFrame = ((Math.floor(cyclePos * WALK_FRAME_COUNT) % WALK_FRAME_COUNT) + WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+    const framePos = cyclePos * WALK_FRAME_COUNT;
+    walkFrame = ((Math.floor(framePos) % WALK_FRAME_COUNT) + WALK_FRAME_COUNT) % WALK_FRAME_COUNT;
+    walkFrameNext = (walkFrame + 1) % WALK_FRAME_COUNT;
+    walkFrameBlend = smoothBlend(0.20, 1.0, framePos - Math.floor(framePos));
     stepSide = walkFrame < WALK_FRAME_COUNT / 2 ? 'left' : 'right';
 
     // Exactly 2 footfalls per stride cycle (frames 0 & 6)
@@ -476,10 +509,9 @@ export function stepUnitMotionTrack(
       track.lastStepHalf = halfIdx;
     }
 
-    // Atlas frames already carry the anatomical boot stride & natural bob;
-    // keep runtime overlay ultra-clean so sprites never double-bounce!
+    // Subtle continuous 60 FPS stride rhythm keeping |bobY| well under 0.5px (zero double-bounce)
     const strideWave = Math.sin(cyclePos * Math.PI * 2.0);
-    targetBobY = 0;
+    targetBobY = -Math.abs(strideWave) * 0.28;
     targetScaleX = turnSquashX;
     targetScaleY = 1;
     // Subtle terrain incline torso lean on diagonal & lateral walks (0 when strictly S/N or flat)
@@ -487,6 +519,7 @@ export function stepUnitMotionTrack(
       walkDir !== 's' && walkDir !== 'n'
         ? clampedSlope * 0.045 * (walkMirrorX ? -1 : 1)
         : 0;
+    targetSkewX = strideWave * 0.022;
     targetWareX = strideWave * (spec.carryMode ? 0.85 : 1.0);
     targetWareY = -Math.abs(strideWave) * (spec.carryMode ? 0.7 : 0.9);
   } else if (state === UnitState.Working || state === UnitState.Fighting) {
@@ -501,7 +534,7 @@ export function stepUnitMotionTrack(
     const effectiveRate = isFishing
       ? spec.workRateHz * 0.55
       : isSawing
-        ? spec.workRateHz * 1.1
+        ? spec.workRateHz * 1.15
         : spec.workRateHz;
 
     if (dt > 0) {
@@ -510,26 +543,32 @@ export function stepUnitMotionTrack(
       track.workPhaseAcc = (elapsedSec * effectiveRate + (unitId % 17) * 0.37) % WORK_FRAME_COUNT;
     }
 
+    workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
+    workFrameNext = (workFrame + 1) % WORK_FRAME_COUNT;
+    workFrameBlend = smoothBlend(0.15, 1.0, track.workPhaseAcc - Math.floor(track.workPhaseAcc));
+    const dirSign = facingFlipOut ? -1 : 1;
+    const swingPhase = (track.workPhaseAcc / WORK_FRAME_COUNT) * Math.PI * 2;
+    const swing = Math.sin(swingPhase);
+
     if (isFishing) {
       // Calm cast (0..1) -> serene rod bobbing (2..3) -> gentle tug (4..5)
-      workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
       isStrikeApex = workFrame === 4;
-      targetRotRad = Math.sin((track.workPhaseAcc / WORK_FRAME_COUNT) * Math.PI * 2) * 0.025;
+      targetRotRad = swing * 0.028 * dirSign;
+      targetSkewX = -swing * 0.022 * dirSign;
     } else if (isSawing) {
       // Reciprocating smooth sawmill push-pull rhythm
-      const sawWave = Math.sin((track.workPhaseAcc / WORK_FRAME_COUNT) * Math.PI * 2);
-      workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
       isStrikeApex = workFrame === 2 || workFrame === 4;
-      targetRotRad = sawWave * 0.045 * (facingFlipOut ? -1 : 1);
-      targetBobY = Math.abs(sawWave) * 0.4;
+      targetRotRad = swing * 0.055 * dirSign;
+      targetSkewX = -swing * 0.068 * dirSign;
+      targetBobY = Math.abs(swing) * 0.5;
     } else {
-      workFrame = Math.floor(track.workPhaseAcc) % WORK_FRAME_COUNT;
       isStrikeApex = spec.strikeApexFrames.includes(workFrame);
-      // Atlas work frames already encode the full swing & dip; keep runtime transform steady!
-      targetBobY = 0;
-      targetScaleX = turnSquashX;
-      targetScaleY = 1;
-      targetRotRad = 0;
+      // Continuous 60 FPS wind-up lean back into crisp forward strike follow-through
+      targetSkewX = -swing * 0.065 * dirSign;
+      targetRotRad = swing * 0.045 * dirSign;
+      targetBobY = Math.max(0, swing) * 0.65;
+      targetScaleX = turnSquashX * (1 + Math.max(0, swing) * 0.02);
+      targetScaleY = 1 - Math.max(0, swing) * 0.025;
     }
     targetWareY = targetBobY * 0.4;
   } else {
@@ -570,7 +609,9 @@ export function stepUnitMotionTrack(
       case 'chewing_gum': {
         // Rhythmic jaw munch -> inflate glossy pink bubble -> POP! with tiny head recoil
         const chew = Math.sin(p * Math.PI * 10);
-        idleFrame = chew >= 0 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = 0.5 + 0.5 * chew;
         if (p < 0.78) {
           targetScaleY = 1 + chew * 0.012 * env;
           targetRotRad = -0.025 * env * dirSign;
@@ -589,7 +630,9 @@ export function stepUnitMotionTrack(
       case 'reading_book': {
         // Tilt gently downward reading an open miniature tome with page turns
         const pageNod = Math.sin(p * Math.PI * 4) * 0.02;
-        idleFrame = Math.sin(p * Math.PI * 2) >= 0 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = 0.5 + 0.5 * Math.sin(p * Math.PI * 2);
         targetRotRad = (0.055 + pageNod) * env * dirSign;
         targetBobY = 0.55 * env;
         targetScaleY = 1 - 0.015 * env;
@@ -608,10 +651,13 @@ export function stepUnitMotionTrack(
           targetBobY = -hop * 3.8;
           targetScaleY = 1 + (hop - 0.35) * 0.045;
           targetScaleX = turnSquashX * (1 - (hop - 0.35) * 0.03);
-          idleFrame = hop > 0.45 ? 1 : 0;
+          idleFrame = 0;
+          idleFrameNext = 1;
+          idleFrameBlend = hop;
           if (frac > 0.88) steppedNow = true;
         } else {
           idleFrame = 0;
+          idleFrameBlend = 0;
         }
         idleFx = 'jumprope';
         break;
@@ -619,7 +665,9 @@ export function stepUnitMotionTrack(
       case 'whistling': {
         // Jaunty relaxed head-sway while musical notes float up
         const sway = Math.sin(p * Math.PI * 4);
-        idleFrame = sway >= 0 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = 0.5 + 0.5 * sway;
         targetRotRad = (-0.04 + sway * 0.045) * env * dirSign;
         targetBobY = -Math.abs(sway) * 0.55 * env;
         targetScaleY = 1 + 0.014 * env;
@@ -629,7 +677,9 @@ export function stepUnitMotionTrack(
       case 'loitering': {
         // Casual slouch lean + impatient weight shift + kicking a little pebble
         const sway = Math.sin(p * Math.PI * 2);
-        idleFrame = Math.abs(sway) > 0.5 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = Math.abs(sway);
         targetRotRad = (-0.03 + sway * 0.065) * env;
         targetBobY = Math.abs(sway) * 0.45 * env;
         targetScaleX = turnSquashX * (1 + Math.abs(sway) * 0.018 * env);
@@ -640,7 +690,9 @@ export function stepUnitMotionTrack(
       case 'wipe_brow': {
         // Lean slightly back & wipe forehead with glistening sweat flick
         const arc = Math.sin(p * Math.PI);
-        idleFrame = arc > 0.45 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = arc;
         targetRotRad = -0.055 * arc * dirSign;
         targetScaleY = 1 + 0.022 * arc;
         targetBobY = -0.5 * arc;
@@ -650,7 +702,9 @@ export function stepUnitMotionTrack(
       case 'stretch': {
         // Smooth gentle arched back-stretch + soft sigh puff
         const arc = Math.sin(p * Math.PI);
-        idleFrame = arc > 0.4 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = arc;
         targetScaleY = 1 + arc * 0.075;
         targetScaleX = turnSquashX * (1 - arc * 0.045);
         targetBobY = -arc * 1.25;
@@ -670,7 +724,9 @@ export function stepUnitMotionTrack(
         // Gently foreshorten across the 0.24 and 0.58 flip edges so it reads as a smooth pivot
         const edgeDist = Math.min(Math.abs(p - 0.24), Math.abs(p - 0.58));
         const flipForeshorten = edgeDist < 0.07 ? 0.76 + (edgeDist / 0.07) * 0.24 : 1;
-        idleFrame = turnCross > 0.45 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = turnCross;
         targetScaleX = turnSquashX * flipForeshorten;
         targetRotRad = glanceWave * 0.045 * env;
         targetScaleY = 1 + 0.01 * env;
@@ -679,7 +735,9 @@ export function stepUnitMotionTrack(
       case 'inspect_gear': {
         // Steady downward inspection nod with metallic tool/weapon glint
         const nod = Math.sin(p * Math.PI);
-        idleFrame = nod > 0.45 ? 1 : 0;
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = nod;
         targetRotRad = 0.065 * nod * dirSign;
         targetBobY = nod * 0.65;
         targetScaleY = 1 - nod * 0.02;
@@ -689,12 +747,20 @@ export function stepUnitMotionTrack(
       case 'breathe':
       default: {
         const breathe = Math.sin(elapsedSec * 1.9 + (unitId % 23) * 1.13);
-        idleFrame = breathe >= 0 ? 1 : 0;
-        targetScaleY = 1 + breathe * 0.012;
-        targetScaleX = turnSquashX * (1 - breathe * 0.006);
+        idleFrame = 0;
+        idleFrameNext = 1;
+        idleFrameBlend = 0.5 + 0.5 * breathe;
+        targetScaleY = 1 + breathe * 0.014;
+        targetScaleX = turnSquashX * (1 - breathe * 0.007);
+        targetSkewX = Math.sin(elapsedSec * 1.1 + unitId) * 0.012;
         targetWareY = breathe * 0.35;
         break;
       }
+    }
+    if (idleFrame === 0 && idleFrameNext === 1 && idleFrameBlend > 0.5) {
+      idleFrame = 1;
+      idleFrameNext = 0;
+      idleFrameBlend = 1 - idleFrameBlend;
     }
     targetWareX = Math.sin(targetRotRad) * 2.2;
     targetWareY += targetBobY * 0.5;
@@ -706,6 +772,7 @@ export function stepUnitMotionTrack(
   track.smoothScaleX = damp(track.smoothScaleX, targetScaleX, 16, dt);
   track.smoothScaleY = damp(track.smoothScaleY, targetScaleY, 16, dt);
   track.smoothRotRad = damp(track.smoothRotRad, targetRotRad, 14, dt);
+  track.smoothSkewX = damp(track.smoothSkewX, targetSkewX, 16, dt);
   track.smoothWareX = damp(track.smoothWareX, targetWareX, 16, dt);
   track.smoothWareY = damp(track.smoothWareY, targetWareY, 16, dt);
 
@@ -723,13 +790,22 @@ export function stepUnitMotionTrack(
     stepSide,
     headingRad: track.headingRad,
     walkFrame,
+    walkFrameNext,
+    walkFrameBlend,
     idleFrame,
+    idleFrameNext,
+    idleFrameBlend,
     crouchFrame,
+    crouchFrameNext,
+    crouchFrameBlend,
     workFrame,
+    workFrameNext,
+    workFrameBlend,
     bobY: track.smoothBobY,
     scaleX: track.smoothScaleX,
     scaleY: track.smoothScaleY,
     rotationRad: track.smoothRotRad,
+    skewX: track.smoothSkewX,
     wareOffsetX: track.smoothWareX,
     wareOffsetY: track.smoothWareY,
     wareVisibleDuringAction,
@@ -1018,3 +1094,46 @@ export function computeSproutSaplingScale(age: number, duration: number): number
   const settle = (t - 0.55) / 0.45;
   return 1.08 - 0.08 * settle;
 }
+
+export type FoliageWindKind = 'oak' | 'pine' | 'birch' | 'palm' | 'sapling' | 'fern' | 'reeds' | 'flowers' | 'bush';
+
+export interface FoliageWindTransform {
+  /** Horizontal lean shear (`sprite.skew.x`) anchored at the trunk/stem base. */
+  skewX: number;
+  /** Subtle vertical squash multiplier so bending canopies preserve silhouette length. */
+  scaleYMul: number;
+}
+
+const FOLIAGE_WIND_AMPLITUDE: Record<FoliageWindKind, number> = {
+  oak: 0.048,
+  pine: 0.048,
+  birch: 0.062,
+  palm: 0.072,
+  sapling: 0.085,
+  fern: 0.105,
+  flowers: 0.105,
+  bush: 0.105,
+  reeds: 0.135,
+};
+
+/**
+ * Compute a smooth 60 FPS travelling wind gust transform for trees, saplings,
+ * ferns, reeds, wildflowers, and bushes anchored at their base.
+ */
+export function computeFoliageWindTransform(
+  elapsedSec: number,
+  tx: number,
+  ty: number,
+  kind: FoliageWindKind,
+): FoliageWindTransform {
+  const t = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+  const amp = FOLIAGE_WIND_AMPLITUDE[kind];
+  const wave =
+    0.68 * Math.sin(t * 1.85 + tx * 0.34 + ty * 0.22) +
+    0.32 * Math.sin(t * 3.55 - tx * 0.21 + ty * 0.46) +
+    0.16;
+  const skewX = wave * amp;
+  const scaleYMul = 1 - Math.abs(skewX) * 0.14;
+  return { skewX, scaleYMul };
+}
+
