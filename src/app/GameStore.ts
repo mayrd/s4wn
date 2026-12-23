@@ -18,10 +18,21 @@ import {
   loadCompletedCampaignIds,
 } from '../game/CampaignMissions';
 import { MatchStatsData } from '../game/MatchStats';
-import { PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
+import { PingIntent, PlayerSlotId, RoomSeatInfo, RoomStatePayload } from '../core/MultiplayerNetcode';
+import { PlayerStanding, ReconnectSessionInfo } from '../game/CouchCoopActions';
 import type { BuildSubTab } from '../economy/buildCategories';
 import type { MineralType } from '../game/GeologistSystem';
 import type { SelectedUnitDetail } from '../game/UnitInspector';
+
+export interface LatestPingInfo {
+  id: number;
+  from: PlayerSlotId;
+  x: number;
+  y: number;
+  intent: PingIntent;
+  label: string;
+  expiresAt: number;
+}
 
 export type { BuildSubTab };
 export type BottomTab = 'none' | 'build' | 'settlers' | 'economy' | 'army' | 'map';
@@ -114,6 +125,8 @@ export interface GameStoreState {
   placingDecoration: DecorationTier | null;
   settingWorkArea: boolean;
   pingMode: boolean;
+  pingIntent: PingIntent;
+  latestPing: LatestPingInfo | null;
   pendingPlacementTile: { x: number; y: number; valid: boolean } | null;
 
   // Selection
@@ -134,9 +147,14 @@ export interface GameStoreState {
 
   // Multiplayer room status
   mpConnected: boolean;
+  mpError: string | null;
   mpRoom: RoomStatePayload | null;
   mpChatLog: Array<{ from: PlayerSlotId; text: string }>;
+  mpUnreadChat: number;
   matchStats: MatchStatsData | null;
+  matchStandings: PlayerStanding[] | null;
+  reconnectOffer: ReconnectSessionInfo | null;
+  allyIds: number[];
 
   // Campaign state (Settlers II-inspired chapters)
   campaign: CampaignHudSnapshot | null;
@@ -191,17 +209,25 @@ export interface GameCommands {
   issueUnitStanceOrStop: (action: 'stop' | 'attack_move_nearest') => void;
   recruitQuickUnit: (kind: 'geologist') => void;
 
-  // Economy Distribution
+  // Economy Distribution & Ally Gifts
   setDistributionPriority: (resource: number, building: number, weight: number) => void;
   getDistributionSnapshot: () => Array<{ resource: number; building: number; weight: number }>;
+  giftResourceToAlly: (toPlayerId: number, resource: ResourceType, amount: number) => void;
 
   // Couch Multiplayer & Pings
   togglePingMode: () => void;
+  setPingIntent: (intent: PingIntent) => void;
   sendCouchChat: (text: string) => void;
+  clearUnreadChat: () => void;
   hostCouchRoom: (nation: CouchNation, mode: 'coop' | 'pvp', mapSize: MapSizeOption, seats?: RoomSeatInfo[]) => Promise<void>;
   joinCouchRoom: (roomCode: string, nation: CouchNation) => Promise<void>;
+  reconnectCouchRoom: (info: ReconnectSessionInfo) => Promise<void>;
+  dismissReconnectOffer: () => void;
   updateCouchSeats: (seats: RoomSeatInfo[]) => void;
+  updateMyCouchSeat: (patch: { nation?: CouchNation; ready?: boolean }) => void;
   launchCouchRoomMatch: () => void;
+  requestCouchRematch: () => void;
+  returnToCouchLobby: () => void;
   leaveCouchRoom: () => void;
 
   // Save & Audio
@@ -216,6 +242,7 @@ export interface GameCommands {
     tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean }>;
     buildings: Array<{ x: number; y: number; ownerId: number; isCastle: boolean }>;
     units: Array<{ x: number; y: number; ownerId: number }>;
+    pings: Array<{ x: number; y: number; color: string; age: number }>;
     portalGate?: { x: number; y: number; ownerId: number; captured: boolean } | null;
     cameraTile: { x: number; y: number };
   } | null;
@@ -249,6 +276,8 @@ export class GameStore {
       placingDecoration: null,
       settingWorkArea: false,
       pingMode: false,
+      pingIntent: 'look',
+      latestPing: null,
       pendingPlacementTile: null,
       selectedBuilding: null,
       selectedUnits: null,
@@ -273,9 +302,14 @@ export class GameStore {
       muted: false,
       musicTrackLabel: 'Founding March (Overture)',
       mpConnected: false,
+      mpError: null,
       mpRoom: null,
       mpChatLog: [],
+      mpUnreadChat: 0,
       matchStats: null,
+      matchStandings: null,
+      reconnectOffer: null,
+      allyIds: [],
       campaign: null,
       completedCampaigns: loadCompletedCampaignIds(),
       fullscreenSupported: false,

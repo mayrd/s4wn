@@ -31,6 +31,9 @@ export function BottomDock({ state, store }: { state: GameStoreState; store: Gam
     if (next !== 'none') {
       store.commands.cancelModes();
     }
+    if (next === 'map') {
+      store.commands.clearUnreadChat();
+    }
     store.update({ activeTab: next });
   };
 
@@ -41,7 +44,10 @@ export function BottomDock({ state, store }: { state: GameStoreState; store: Gam
         let badge: string | null = null;
         if (tab.id === 'settlers') badge = String(state.army.freeSettlers);
         if (tab.id === 'army' && state.army.totalSoldiers > 0) badge = String(state.army.totalSoldiers);
-        if (tab.id === 'map' && state.alerts.length > 0) badge = String(state.alerts.length);
+        if (tab.id === 'map') {
+          const mapCount = state.alerts.length + state.mpUnreadChat;
+          if (mapCount > 0) badge = String(mapCount);
+        }
 
         return (
           <button

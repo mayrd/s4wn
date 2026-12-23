@@ -1,15 +1,17 @@
 /**
- * S4WN v3 — Deterministic Lockstep Multiplayer Netcode (2–4 Couch Players + AI)
+ * SCE — Settlers Couch Edition Deterministic Lockstep Multiplayer Netcode (2–4 Couch Players + AI)
  *
  * Pure TypeScript module (zero rendering imports).
  * Features:
- * - FNV-1a 32-bit state checksum across tick, buildings, units & resources
- * - Multi-peer LockstepCoordinator (2..4 human players) with input-delay & desync detection
- * - Lightweight WebSocket MultiplayerClient for 4-char room codes, AI seat config,
- *   ally map pings, quick couch chat, and mobile reconnect state snapshots
+ * - FNV-1a 32-bit state checksum across tick, all players' stockpiles, buildings & units
+ * - Multi-peer LockstepCoordinator (2..4 human players) with input-delay, desync detection,
+ *   and dynamic peer disconnect/reconnect support (no match freezes when a phone sleeps)
+ * - Lightweight WebSocket MultiplayerClient for 4-char room codes, guest faction/ready toggle,
+ *   typed ally map pings, ally resource gifting, quick couch chat, reconnect snapshots & rematch
  */
 
 export type PlayerSlotId = 1 | 2 | 3 | 4;
+export type PingIntent = 'look' | 'attack' | 'defend' | 'goods';
 
 export interface ReplayCommand {
   tick: number;
@@ -26,6 +28,7 @@ export interface ReplayCommand {
     | 'demolish_building'
     | 'garrison_tower'
     | 'ungarrison_tower'
+    | 'gift_resource'
     | 'ping_map';
   payload: Record<string, unknown>;
 }
@@ -63,10 +66,14 @@ export type NetMessage =
   | { type: 'create_room'; nation: string; mode: MultiplayerMode; mapSize: number; theme: string; seats?: RoomSeatInfo[] }
   | { type: 'join_room'; roomCode: string; nation: string; reconnectPlayerId?: PlayerSlotId }
   | { type: 'update_seats'; seats: RoomSeatInfo[] }
+  | { type: 'update_my_seat'; nation?: 'romans' | 'vikings' | 'mayans'; ready?: boolean }
   | { type: 'room_state'; room: RoomStatePayload; assignedPlayerId: PlayerSlotId }
   | { type: 'start_match'; room: RoomStatePayload }
+  | { type: 'rematch' }
+  | { type: 'return_to_lobby'; room?: RoomStatePayload }
+  | { type: 'peer_disconnected'; playerId: PlayerSlotId }
   | { type: 'turn_commands'; tick: number; playerId: PlayerSlotId; commands: ReplayCommand[]; checksum?: string }
-  | { type: 'ping_map'; from: PlayerSlotId; x: number; y: number; label?: string }
+  | { type: 'ping_map'; from: PlayerSlotId; x: number; y: number; intent?: PingIntent; label?: string }
   | { type: 'sync_request'; from: PlayerSlotId }
   | { type: 'sync_snapshot'; to: PlayerSlotId; snapshotJson: string }
   | { type: 'chat'; from: PlayerSlotId; text: string }
@@ -137,7 +144,7 @@ export interface ScheduledCommand extends ReplayCommand {
 export class LockstepCoordinator {
   public readonly localPlayerId: PlayerSlotId;
   public readonly remotePlayerIds: PlayerSlotId[];
-  public readonly remotePlayerId: PlayerSlotId;
+  public remotePlayerId: PlayerSlotId;
   public readonly inputDelayTicks: number;
 
   private pendingLocal: ReplayCommand[] = [];
@@ -161,6 +168,60 @@ export class LockstepCoordinator {
     this.inputDelayTicks = Math.max(0, inputDelayTicks);
     for (const rid of this.remotePlayerIds) {
       this.remoteTurns.set(rid, new Map());
+    }
+  }
+
+  /** Detach a disconnected peer so remaining couch players keep simulating without freezing. */
+  removeRemotePeer(peerId: PlayerSlotId): void {
+    const idx = this.remotePlayerIds.indexOf(peerId);
+    if (idx >= 0) this.remotePlayerIds.splice(idx, 1);
+    this.remoteTurns.delete(peerId);
+    if (this.remotePlayerId === peerId) {
+      this.remotePlayerId = this.remotePlayerIds[0] ?? (this.localPlayerId === 1 ? 2 : 1);
+    }
+  }
+
+  /** Re-attach a reconnecting peer once they receive a fresh state snapshot. */
+  addRemotePeer(peerId: PlayerSlotId): void {
+    if (peerId === this.localPlayerId) return;
+    if (!this.remotePlayerIds.includes(peerId)) {
+      this.remotePlayerIds.push(peerId);
+      this.remotePlayerIds.sort((a, b) => a - b);
+    }
+    if (!this.remoteTurns.has(peerId)) {
+      this.remoteTurns.set(peerId, new Map());
+    }
+    if (this.remotePlayerIds.length === 1) {
+      this.remotePlayerId = peerId;
+    }
+  }
+
+  /** Reset buffered lockstep turns after applying an authoritative reconnect snapshot. */
+  resyncFromTick(currentTick: number, activeRemoteIds?: PlayerSlotId[]): void {
+    this.pendingLocal = [];
+    this.localTurns.clear();
+    this.localChecksums.clear();
+    this.remoteChecksums.clear();
+    if (activeRemoteIds) {
+      this.remotePlayerIds.length = 0;
+      for (const id of activeRemoteIds) {
+        if (id !== this.localPlayerId && !this.remotePlayerIds.includes(id)) {
+          this.remotePlayerIds.push(id);
+        }
+      }
+      this.remotePlayerIds.sort((a, b) => a - b);
+      this.remotePlayerId = this.remotePlayerIds[0] ?? (this.localPlayerId === 1 ? 2 : 1);
+    }
+    this.remoteTurns.clear();
+    for (const rid of this.remotePlayerIds) {
+      const m = new Map<number, ReplayCommand[]>();
+      for (let t = currentTick; t < currentTick + this.inputDelayTicks; t++) {
+        m.set(t, []);
+      }
+      this.remoteTurns.set(rid, m);
+    }
+    for (let t = currentTick; t < currentTick + this.inputDelayTicks; t++) {
+      this.localTurns.set(t, []);
     }
   }
 
@@ -196,12 +257,14 @@ export class LockstepCoordinator {
     fromPlayerId?: PlayerSlotId,
   ): void {
     const pid = fromPlayerId ?? this.remotePlayerId;
+    if (pid === this.localPlayerId) return;
     let bucket = this.remoteTurns.get(pid);
     if (!bucket) {
       bucket = new Map();
       this.remoteTurns.set(pid, bucket);
-      if (!this.remotePlayerIds.includes(pid) && pid !== this.localPlayerId) {
+      if (!this.remotePlayerIds.includes(pid)) {
         this.remotePlayerIds.push(pid);
+        this.remotePlayerIds.sort((a, b) => a - b);
       }
     }
     bucket.set(tick, commands);
@@ -266,8 +329,10 @@ export interface MinimalSocket {
 export interface MultiplayerClientHandlers {
   onRoomState?: (room: RoomStatePayload, playerId: PlayerSlotId) => void;
   onMatchStart?: (room: RoomStatePayload, playerId: PlayerSlotId) => void;
+  onReturnToLobby?: (room: RoomStatePayload, playerId: PlayerSlotId) => void;
+  onPeerDisconnected?: (playerId: PlayerSlotId) => void;
   onRemoteTurn?: (tick: number, playerId: PlayerSlotId, commands: ReplayCommand[], checksum?: string) => void;
-  onMapPing?: (from: PlayerSlotId, x: number, y: number, label?: string) => void;
+  onMapPing?: (from: PlayerSlotId, x: number, y: number, intent?: PingIntent, label?: string) => void;
   onSyncRequest?: (from: PlayerSlotId) => void;
   onSyncSnapshot?: (snapshotJson: string) => void;
   onChat?: (from: PlayerSlotId, text: string) => void;
@@ -286,7 +351,7 @@ export function resolveDefaultRelayUrl(loc?: { protocol: string; hostname: strin
   return `${proto}//${l.host}/ws`;
 }
 
-/** Lightweight WebSocket client for S4WN's 2–4P couch room relay server. */
+/** Lightweight WebSocket client for SCE's 2–4P couch room relay server. */
 export class MultiplayerClient {
   private ws: MinimalSocket | null = null;
   public playerId: PlayerSlotId = 1;
@@ -301,7 +366,14 @@ export class MultiplayerClient {
     this.handlers = handlers;
   }
 
+  isConnected(): boolean {
+    return Boolean(this.ws && this.ws.readyState === 1);
+  }
+
   connect(url: string): Promise<void> {
+    if (this.ws && this.ws.readyState === 1) {
+      return Promise.resolve();
+    }
     return new Promise((resolve, reject) => {
       try {
         const ws = this.socketFactory(url);
@@ -342,11 +414,18 @@ export class MultiplayerClient {
         this.room = msg.room;
         this.handlers.onMatchStart?.(msg.room, this.playerId);
         break;
+      case 'return_to_lobby':
+        if (msg.room) this.room = msg.room;
+        if (this.room) this.handlers.onReturnToLobby?.(this.room, this.playerId);
+        break;
+      case 'peer_disconnected':
+        this.handlers.onPeerDisconnected?.(msg.playerId);
+        break;
       case 'turn_commands':
         this.handlers.onRemoteTurn?.(msg.tick, msg.playerId, msg.commands, msg.checksum);
         break;
       case 'ping_map':
-        this.handlers.onMapPing?.(msg.from, msg.x, msg.y, msg.label);
+        this.handlers.onMapPing?.(msg.from, msg.x, msg.y, msg.intent ?? 'look', msg.label);
         break;
       case 'sync_request':
         this.handlers.onSyncRequest?.(msg.from);
@@ -392,13 +471,25 @@ export class MultiplayerClient {
     return this.send({ type: 'update_seats', seats });
   }
 
+  updateMySeat(patch: { nation?: 'romans' | 'vikings' | 'mayans'; ready?: boolean }): boolean {
+    return this.send({ type: 'update_my_seat', ...patch });
+  }
+
   startMatch(): boolean {
     if (!this.room) return false;
     return this.send({ type: 'start_match', room: { ...this.room, started: true } });
   }
 
-  sendMapPing(x: number, y: number, label?: string): boolean {
-    return this.send({ type: 'ping_map', from: this.playerId, x, y, label });
+  requestRematch(): boolean {
+    return this.send({ type: 'rematch' });
+  }
+
+  returnToLobby(): boolean {
+    return this.send({ type: 'return_to_lobby' });
+  }
+
+  sendMapPing(x: number, y: number, label?: string, intent: PingIntent = 'look'): boolean {
+    return this.send({ type: 'ping_map', from: this.playerId, x, y, intent, label });
   }
 
   requestResync(): boolean {

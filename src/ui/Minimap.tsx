@@ -112,6 +112,23 @@ export function Minimap({ store }: { store: GameStore }) {
         ctx.stroke();
       }
 
+      if (data.pings && data.pings.length > 0) {
+        for (const p of data.pings) {
+          const px = p.x * sx;
+          const py = p.y * sy;
+          const pulse = (p.age * 2.2) % 1;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(px, py, 3 + pulse * 10, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       // Camera crosshair
       ctx.strokeStyle = '#ffe066';
       ctx.lineWidth = 1.5;

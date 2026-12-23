@@ -153,6 +153,24 @@ export function App({ store }: { store: GameStore }) {
         </button>
       )}
 
+      {/* Floating Ally Ping Jump Pill */}
+      {state.latestPing && !isPlacing && (
+        <button
+          type="button"
+          class={`m-ping-pill intent-${state.latestPing.intent}`}
+          data-testid="ping-jump-pill"
+          onClick={() => {
+            const p = state.latestPing;
+            if (!p) return;
+            store.commands.focusTile(p.x, p.y);
+            store.update({ latestPing: null });
+          }}
+        >
+          <span>{state.latestPing.intent === 'attack' ? '⚔️' : state.latestPing.intent === 'defend' ? '🛡️' : state.latestPing.intent === 'goods' ? '📦' : '📍'}</span>
+          <b>P{state.latestPing.from}: {state.latestPing.label}</b>
+        </button>
+      )}
+
       {/* Floating Toast Notification */}
       {state.toast && <div class="m-toast">{state.toast}</div>}
 

@@ -100,8 +100,15 @@ export interface ActiveMapPing {
   y: number;
   ownerId: number;
   label?: string;
+  intent?: 'look' | 'attack' | 'defend' | 'goods';
   age: number;
 }
+
+const PING_INTENT_COLORS: Record<string, number> = {
+  attack: 0xff5a5a,
+  defend: 0x4da6ff,
+  goods: 0xf4c44e,
+};
 
 export interface GroundMarkerFx {
   x: number;
@@ -2509,12 +2516,26 @@ export class IsoWorldRenderer {
       const elev = hf.getElevationAt(ping.x, ping.y);
       const pos = tileToIso(ping.x, ping.y, elev);
       const pulse = (ping.age * 2.2) % 1;
-      const col = getPlayerColor(ping.ownerId).num;
+      const col = ping.intent
+        ? PING_INTENT_COLORS[ping.intent] ?? getPlayerColor(ping.ownerId).num
+        : getPlayerColor(ping.ownerId).num;
+      // Soft steady halo on ground
+      this.fxGfx.ellipse(pos.x, pos.y, 18, 9).fill({ color: col, alpha: 0.18 });
+      // Primary pulsing ring
       this.fxGfx.ellipse(pos.x, pos.y, 12 + pulse * 30, 6 + pulse * 15).stroke({
         color: col,
         width: 3,
         alpha: 1 - pulse,
       });
+      // Second staggered pulse ring for high-urgency attack/defend alerts
+      if (ping.intent === 'attack' || ping.intent === 'defend') {
+        const pulse2 = (ping.age * 2.2 + 0.5) % 1;
+        this.fxGfx.ellipse(pos.x, pos.y, 12 + pulse2 * 30, 6 + pulse2 * 15).stroke({
+          color: col,
+          width: 2.2,
+          alpha: (1 - pulse2) * 0.85,
+        });
+      }
       const bSp = this.helpPool.acquire(this.sprites.get('ping_beacon'));
       bSp.anchor.set(0.5, 0.5);
       bSp.position.set(pos.x, pos.y - 16 - Math.sin(ping.age * 7) * 4);

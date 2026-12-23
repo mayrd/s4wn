@@ -345,8 +345,54 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
 
         {modeTab === 'couch' && (
           <div class="m-menu-body">
+            {state.mpError && (
+              <div class="m-error-banner" data-testid="couch-error">
+                {state.mpError}
+              </div>
+            )}
+
             {!state.mpRoom ? (
               <>
+                {state.reconnectOffer && (
+                  <div class="m-reconnect-banner" data-testid="couch-reconnect-banner">
+                    <div class="m-reconnect-copy">
+                      <b>{t('m.couch.reconnectTitle')}</b>
+                      <small>{state.reconnectOffer.roomCode} · P{state.reconnectOffer.playerId}</small>
+                    </div>
+                    <div class="m-reconnect-actions">
+                      <button
+                        type="button"
+                        class="m-action-btn primary"
+                        disabled={busy}
+                        data-testid="btn-reconnect-couch"
+                        onClick={async () => {
+                          if (!state.reconnectOffer) return;
+                          setBusy(true);
+                          try {
+                            await store.commands.reconnectCouchRoom(state.reconnectOffer);
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        {t('m.couch.reconnectBtn', {
+                          code: state.reconnectOffer.roomCode,
+                          player: state.reconnectOffer.playerId,
+                        })}
+                      </button>
+                      <button
+                        type="button"
+                        class="m-action-btn"
+                        aria-label={t('m.couch.dismiss')}
+                        data-testid="btn-dismiss-reconnect"
+                        onClick={() => store.commands.dismissReconnectOffer()}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label class="m-field-label">{t('m.menu.yourFaction')}</label>
                   <div class="m-nation-grid">
@@ -449,47 +495,79 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                 </div>
 
                 <div class="m-seat-list">
-                  {localSeats.map((s, idx) => (
-                    <div class="m-seat-row" key={s.playerId}>
-                      <span class="m-dot" style={{ background: getPlayerColor(s.playerId).hex }} />
-                      <b class="m-seat-id">{t('m.menu.seatPlayer', { n: s.playerId })}</b>
-                      <button
-                        type="button"
-                        class="m-chip-btn"
-                        disabled={!isHost || idx === 0}
-                        onClick={() => cycleSeatKind(idx)}
-                      >
-                        {s.kind === 'human'
-                          ? s.connected
-                            ? t('m.menu.seatJoined')
-                            : t('m.menu.seatEmpty')
-                          : s.kind === 'ai'
-                            ? t('m.menu.seatAi')
-                            : `— ${t('m.menu.seatOff')}`}
-                      </button>
-                      {s.kind !== 'empty' && (
-                        <>
-                          <button
-                            type="button"
-                            class="m-chip-btn"
-                            disabled={!isHost}
-                            onClick={() => cycleSeatNation(idx)}
-                          >
-                            {t(NATION_NAME_KEYS[s.nation as CouchNation])}
-                          </button>
-                          <button
-                            type="button"
-                            class="m-chip-btn"
-                            disabled={!isHost}
-                            onClick={() => cycleSeatTeam(idx)}
-                          >
-                            {t('m.menu.seatTeam', { team: s.team })}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  ))}
+                  {localSeats.map((s, idx) => {
+                    const isMe = s.playerId === state.localPlayerId;
+                    const peer = state.mpRoom?.peers.find((p) => p.playerId === s.playerId);
+                    const canCycleNation = Boolean(isHost || (isMe && s.kind === 'human'));
+                    return (
+                      <div class={`m-seat-row ${isMe ? 'is-me' : ''}`} key={s.playerId}>
+                        <span class="m-dot" style={{ background: getPlayerColor(s.playerId).hex }} />
+                        <b class="m-seat-id">
+                          {t('m.menu.seatPlayer', { n: s.playerId })}
+                          {s.kind === 'human' && peer?.ready && (
+                            <span class="m-ready-badge">{t('m.couch.readyBadge')}</span>
+                          )}
+                        </b>
+                        <button
+                          type="button"
+                          class="m-chip-btn"
+                          disabled={!isHost || idx === 0}
+                          onClick={() => cycleSeatKind(idx)}
+                        >
+                          {s.kind === 'human'
+                            ? s.connected
+                              ? t('m.menu.seatJoined')
+                              : t('m.menu.seatEmpty')
+                            : s.kind === 'ai'
+                              ? t('m.menu.seatAi')
+                              : `— ${t('m.menu.seatOff')}`}
+                        </button>
+                        {s.kind !== 'empty' && (
+                          <>
+                            <button
+                              type="button"
+                              class="m-chip-btn"
+                              disabled={!canCycleNation}
+                              onClick={() => {
+                                if (isHost) {
+                                  cycleSeatNation(idx);
+                                } else if (isMe) {
+                                  const nextNat = NATIONS[(NATIONS.indexOf(s.nation) + 1) % NATIONS.length];
+                                  store.commands.updateMyCouchSeat({ nation: nextNat });
+                                }
+                              }}
+                            >
+                              {t(NATION_NAME_KEYS[s.nation as CouchNation])}
+                            </button>
+                            <button
+                              type="button"
+                              class="m-chip-btn"
+                              disabled={!isHost}
+                              onClick={() => cycleSeatTeam(idx)}
+                            >
+                              {t('m.menu.seatTeam', { team: s.team })}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
+
+                {!isHost && (() => {
+                  const myPeer = state.mpRoom?.peers.find((p) => p.playerId === state.localPlayerId);
+                  const isReady = Boolean(myPeer?.ready);
+                  return (
+                    <button
+                      type="button"
+                      class={isReady ? 'm-cta-btn' : 'm-secondary-btn'}
+                      data-testid="btn-couch-ready"
+                      onClick={() => store.commands.updateMyCouchSeat({ ready: !isReady })}
+                    >
+                      <span>{isReady ? `✓ ${t('m.couch.ready')}` : t('m.couch.notReady')}</span>
+                    </button>
+                  );
+                })()}
 
                 <div class="m-row-2">
                   <button
