@@ -197,6 +197,7 @@ export type BuildingDoorSuffix =
   | 'mill'
   | 'bakery'
   | 'butcher'
+  | 'ranch'
   | 'smelter'
   | 'toolsmith'
   | 'weaponsmith';
@@ -234,12 +235,13 @@ export function buildingDoorSuffix(kind: BuildingType): BuildingDoorSuffix {
       return 'bakery';
     case BuildingType.Butcher:
     case BuildingType.Slaughterhouse:
+      return 'butcher';
     case BuildingType.PigRanch:
     case BuildingType.GoatRanch:
     case BuildingType.GooseRanch:
     case BuildingType.SheepRanch:
     case BuildingType.DonkeyRanch:
-      return 'butcher';
+      return 'ranch';
     case BuildingType.Smelter:
     case BuildingType.IronSmelter:
     case BuildingType.GoldSmelter:
@@ -274,6 +276,7 @@ export const BUILDING_DOOR_ANCHORS: Record<
     mill: { x: -12, y: -4, w: 8, h: 13, side: 'left', style: 'door' },
     bakery: { x: -11, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
     butcher: { x: 12, y: -10, w: 8, h: 12, side: 'right', style: 'door' },
+    ranch: { x: -27, y: -10, w: 8, h: 13, side: 'left', style: 'door' },
     smelter: { x: -23, y: -11, w: 8, h: 12, side: 'left', style: 'door' },
     toolsmith: { x: 30, y: -2, w: 8, h: 13, side: 'right', style: 'door' },
     weaponsmith: { x: -23, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
@@ -290,6 +293,7 @@ export const BUILDING_DOOR_ANCHORS: Record<
     mill: { x: -7, y: -8, w: 8, h: 13, side: 'left', style: 'door' },
     bakery: { x: -15, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
     butcher: { x: 11, y: -9, w: 8, h: 12, side: 'right', style: 'door' },
+    ranch: { x: -27, y: -11, w: 8, h: 13, side: 'left', style: 'door' },
     smelter: { x: 14, y: -7, w: 8, h: 12, side: 'right', style: 'door' },
     toolsmith: { x: 17, y: -8, w: 8, h: 12, side: 'right', style: 'door' },
     weaponsmith: { x: -21, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
@@ -306,6 +310,7 @@ export const BUILDING_DOOR_ANCHORS: Record<
     mill: { x: -14, y: -1, w: 9, h: 13, side: 'left', style: 'door' },
     bakery: { x: -27, y: -8, w: 8, h: 13, side: 'left', style: 'door' },
     butcher: { x: -13, y: -4, w: 8, h: 13, side: 'left', style: 'door' },
+    ranch: { x: -17, y: -17, w: 10, h: 13, side: 'left', style: 'arch' },
     smelter: { x: 21, y: -11, w: 8, h: 12, side: 'right', style: 'door' },
     toolsmith: { x: -24, y: -5, w: 8, h: 13, side: 'left', style: 'door' },
     weaponsmith: { x: -22, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
@@ -421,6 +426,17 @@ export function getBuildingWorkLayout(
       };
     case BuildingType.Butcher:
     case BuildingType.Slaughterhouse:
+      return {
+        doorThreshold,
+        doorFront,
+        doorPx,
+        inputPile: { dx: -0.18, dy: 1.02 },
+        station: { dx: 0.08, dy: 0.72, aimDx: -0.15, aimDy: 0.35 },
+        tool: 'axe',
+        chipKind: 'wood',
+        workTicks: 16,
+        restTicks: 8,
+      };
     case BuildingType.PigRanch:
     case BuildingType.GoatRanch:
     case BuildingType.GooseRanch:
@@ -431,9 +447,9 @@ export function getBuildingWorkLayout(
         doorFront,
         doorPx,
         inputPile: { dx: -0.18, dy: 1.02 },
-        station: { dx: 0.08, dy: 0.72, aimDx: -0.15, aimDy: 0.35 },
-        tool: 'axe',
-        chipKind: 'wood',
+        station: { dx: 0.20, dy: 0.68, aimDx: 0.0, aimDy: 0.30 },
+        tool: 'scythe',
+        chipKind: 'grain',
         workTicks: 16,
         restTicks: 8,
       };

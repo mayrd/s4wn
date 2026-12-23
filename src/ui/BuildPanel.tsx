@@ -1,6 +1,6 @@
 import { BuildSubTab, GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType, ResourceType, buildCost } from '../economy/types';
-import { BUILD_MENU_ITEMS, BUILD_SUBTAB_ORDER } from '../economy/buildCategories';
+import { BUILD_SUBTAB_ORDER, getBuildMenuItems } from '../economy/buildCategories';
 import { getDecorationsForNation } from '../game/Decorations';
 import { getBuildingUnlockStage } from '../game/CampaignMissions';
 import { buildingHousingCapacity } from '../game/HousingSystem';
@@ -37,10 +37,10 @@ export function BuildPanel({ state, store }: { state: GameStoreState; store: Gam
   const isTabLocked = (id: BuildSubTab) => {
     if (!unlockedSet) return false;
     if (id === 'decor') return decorLocked;
-    return BUILD_MENU_ITEMS[id].every((item) => !unlockedSet.has(item.kind));
+    return getBuildMenuItems(id, state.nation).every((item) => !unlockedSet.has(item.kind));
   };
 
-  const list = sub === 'decor' ? [] : BUILD_MENU_ITEMS[sub];
+  const list = sub === 'decor' ? [] : getBuildMenuItems(sub, state.nation);
 
   const decorList = getDecorationsForNation(state.nation);
 

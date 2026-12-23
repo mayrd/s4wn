@@ -1,5 +1,10 @@
 import { BuildingType } from '../types';
-import { BUILD_MENU_ITEMS, BUILD_SUBTAB_ORDER } from '../buildCategories';
+import {
+  BUILD_MENU_ITEMS,
+  BUILD_SUBTAB_ORDER,
+  getBuildMenuItems,
+  getLivestockRanchForNation,
+} from '../buildCategories';
 
 describe('Building menu categories catalog', () => {
   test('declares 6 dedicated subtabs including separated smiths and military tabs', () => {
@@ -13,7 +18,7 @@ describe('Building menu categories catalog', () => {
     ]);
   });
 
-  test('covers all 24 buildable structures without duplicates across categories', () => {
+  test('covers all 25 buildable structures without duplicates across categories', () => {
     const allKinds: BuildingType[] = [];
     for (const tab of BUILD_SUBTAB_ORDER) {
       if (tab === 'decor') continue;
@@ -21,8 +26,8 @@ describe('Building menu categories catalog', () => {
         allKinds.push(item.kind);
       }
     }
-    expect(allKinds.length).toBe(24);
-    expect(new Set(allKinds).size).toBe(24);
+    expect(allKinds.length).toBe(25);
+    expect(new Set(allKinds).size).toBe(25);
   });
 
   test('separates food buildings from smelters and smiths', () => {
@@ -35,6 +40,7 @@ describe('Building menu categories catalog', () => {
       BuildingType.Farm,
       BuildingType.Mill,
       BuildingType.Bakery,
+      BuildingType.SheepRanch,
       BuildingType.Butcher,
     ]);
     expect(smithKinds).toEqual([
@@ -46,6 +52,25 @@ describe('Building menu categories catalog', () => {
     for (const k of smithKinds) {
       expect(foodKinds).not.toContain(k);
     }
+  });
+
+  test('swaps livestock ranch per nation cleanly in the food tab', () => {
+    expect(getLivestockRanchForNation('romans').kind).toBe(BuildingType.SheepRanch);
+    expect(getLivestockRanchForNation('vikings').kind).toBe(BuildingType.PigRanch);
+    expect(getLivestockRanchForNation('mayans').kind).toBe(BuildingType.GoatRanch);
+    expect(getLivestockRanchForNation('trojans').kind).toBe(BuildingType.GooseRanch);
+
+    expect(getBuildMenuItems('food', 'vikings').map((b) => b.kind)).toEqual([
+      BuildingType.Fisherman,
+      BuildingType.Waterworks,
+      BuildingType.Farm,
+      BuildingType.Mill,
+      BuildingType.Bakery,
+      BuildingType.PigRanch,
+      BuildingType.Butcher,
+    ]);
+    expect(getBuildMenuItems('food', 'mayans').some((b) => b.kind === BuildingType.GoatRanch)).toBe(true);
+    expect(getBuildMenuItems('food', 'romans').some((b) => b.kind === BuildingType.SheepRanch)).toBe(true);
   });
 
   test('separates town buildings from military fortifications and barracks', () => {

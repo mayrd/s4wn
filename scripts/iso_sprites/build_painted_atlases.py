@@ -1050,7 +1050,7 @@ def build_nature_atlas() -> Dict[str, Image.Image]:
 GRAND_BUILDINGS = {"castle", "fortress"}
 MEDIUM_BUILDINGS = {
     "mill", "barracks", "storage", "farm", "smelter",
-    "weaponsmith", "toolsmith", "residence_m", "sawmill", "bakery", "butcher", "tower",
+    "weaponsmith", "toolsmith", "residence_m", "sawmill", "bakery", "butcher", "ranch", "tower",
 }
 
 
@@ -1071,7 +1071,7 @@ def fit_building_to_frame(cut_path: Path, fw: int, fh: int, anchor_y: float = 0.
     return canvas
 
 
-def _neutralize_pink_soil_fringe(img: Image.Image) -> Image.Image:
+def _neutralize_pink_soil_fringe(img: Image.Image, edge_only: bool = False) -> Image.Image:
     """Neutralize residual pinkish/magenta chroma spill on outer dirt/grass base fringes."""
     arr = np.asarray(img).astype(np.float32) / 255.0
     r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
@@ -1079,6 +1079,10 @@ def _neutralize_pink_soil_fringe(img: Image.Image) -> Image.Image:
     h_src = arr.shape[0]
     ys = np.linspace(0.0, 1.0, h_src, dtype=np.float32)[:, None]
     lower_mask = np.clip((ys - 0.48) / 0.14, 0.0, 1.0)
+    if edge_only:
+        dist = ndimage.distance_transform_edt(a > 0.15)
+        edge_mask = np.clip((10.0 - dist) / 4.0, 0.0, 1.0)
+        lower_mask = lower_mask * edge_mask
     pink_score = (np.minimum(r, b * 1.18) - g)
     # Match both bright magenta fringe and dusty rose/maroon soil bleed
     w_pink = np.clip((pink_score - 0.02) / 0.10, 0.0, 1.0) * lower_mask * (a > 0.02).astype(np.float32)
@@ -1332,7 +1336,7 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
 
     bkeys = [
         "castle", "woodcutter", "forester", "sawmill", "stonecutter", "mine",
-        "fisherman", "waterworks", "farm", "mill", "bakery", "butcher",
+        "fisherman", "waterworks", "farm", "mill", "bakery", "butcher", "ranch",
         "smelter", "toolsmith", "weaponsmith", "residence_s", "residence_m",
         "storage", "tower", "fortress", "barracks", "healer",
     ]
@@ -1344,7 +1348,10 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
                 fw, fh = 240, 228
             else:
                 fw, fh = 212, 202
-            frames[f"{faction}_{bkey}"] = fit_building_to_frame(b_dir / f"{faction}_{bkey}.webp", fw, fh)
+            frame = fit_building_to_frame(b_dir / f"{faction}_{bkey}.webp", fw, fh)
+            if bkey == "ranch":
+                frame = _neutralize_pink_soil_fringe(frame, edge_only=True)
+            frames[f"{faction}_{bkey}"] = frame
 
         for tier, (dw, dh) in (("small", (104, 116)), ("medium", (124, 136)), ("grand", (144, 156))):
             frames[f"{faction}_decor_{tier}"] = fit_building_to_frame(
@@ -1524,7 +1531,7 @@ def build_units_atlases() -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image
 
     for wkey in (
         "wood", "planks", "stone", "coal", "ironore", "iron", "gold",
-        "grain", "flour", "bread", "fish", "meat", "water", "tools", "weapons",
+        "grain", "flour", "bread", "fish", "livestock", "meat", "water", "tools", "weapons",
     ):
         frames[f"ware_{wkey}"] = make_painted_ware(wkey)
 
@@ -1617,6 +1624,11 @@ def main() -> None:
         help="Rebuild only unit base/walk/tunic atlases (skips terrain/nature/buildings).",
     )
     ap.add_argument(
+        "--units-base-only",
+        action="store_true",
+        help="Rebuild only units_atlas and units_tunic_atlas (skips walk/terrain/nature/buildings).",
+    )
+    ap.add_argument(
         "--nature-only",
         action="store_true",
         help="Rebuild only nature_atlas (skips terrain/buildings/units).",
@@ -1644,6 +1656,12 @@ def main() -> None:
     elif args.buildings_only:
         atlases = [
             ("buildings_atlas", build_buildings_atlas()),
+        ]
+    elif args.units_base_only:
+        unit_frames, unit_tunic_frames = build_units_atlases()
+        atlases = [
+            ("units_atlas", unit_frames),
+            ("units_tunic_atlas", unit_tunic_frames),
         ]
     elif args.units_only:
         unit_frames, unit_tunic_frames = build_units_atlases()

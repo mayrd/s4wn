@@ -1793,6 +1793,10 @@ export class IsoWorldRenderer {
           this.drawBillowingSmoke(b.x, b.y, pos.x + 8, pos.y - 62, 0.62, 0.45, b.index);
           break;
         }
+        case 'ranch': {
+          this.drawWorkshopFleck(pos.x + 14, pos.y + 2, 0xf4d862, b.index);
+          break;
+        }
         case 'residence': {
           this.drawBillowingSmoke(b.x, b.y, pos.x - 7, pos.y - 46, 0.55, 0.42, b.index, 2);
           break;

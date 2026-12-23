@@ -1,5 +1,6 @@
 import { GameStore, GameStoreState } from '../app/GameStore';
 import { BuildingType, ResourceType } from '../economy/types';
+import { getLivestockRanchForNation } from '../economy/buildCategories';
 import { ResourceIcon } from './ResourceIcon';
 import { Minimap } from './Minimap';
 import { useTranslation } from '../i18n/i18n';
@@ -54,11 +55,14 @@ export function SettlersDrawer({ state, store }: { state: GameStoreState; store:
 
 export function EconomyDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
+  const ranchKind = getLivestockRanchForNation(state.nation).kind;
   const pairs: Array<{ resource: ResourceType; building: BuildingType }> = [
     { resource: ResourceType.Coal, building: BuildingType.IronSmelter },
     { resource: ResourceType.Coal, building: BuildingType.GoldSmelter },
     { resource: ResourceType.IronIngots, building: BuildingType.Toolsmith },
     { resource: ResourceType.IronIngots, building: BuildingType.Weaponsmith },
+    { resource: ResourceType.Grain, building: BuildingType.Mill },
+    { resource: ResourceType.Grain, building: ranchKind },
   ];
   const current = store.commands.getDistributionSnapshot();
   const getWeight = (r: ResourceType, b: BuildingType) =>
@@ -99,7 +103,8 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
       <div class="m-muted" style={{ marginTop: '6px' }}>
         {tResourceName(ResourceType.Weapons, locale)}: <b>{state.resources[ResourceType.Weapons] ?? 0}</b>{' '}
         · {tResourceName(ResourceType.Tools, locale)}: <b>{state.resources[ResourceType.Tools] ?? 0}</b>{' '}
-        · {tResourceName(ResourceType.Bread, locale)}: <b>{state.resources[ResourceType.Bread] ?? 0}</b>
+        · {tResourceName(ResourceType.Bread, locale)}: <b>{state.resources[ResourceType.Bread] ?? 0}</b>{' '}
+        · {tResourceName(ResourceType.Meat, locale)}: <b>{state.resources[ResourceType.Meat] ?? 0}</b>
       </div>
     </section>
   );

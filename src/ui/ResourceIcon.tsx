@@ -1,5 +1,5 @@
 /**
- * S4WN v2 — Crisp inline SVG icons for all 19 ResourceType goods + Settler icon.
+ * S4WN v2 — Crisp inline SVG icons for all 20 ResourceType goods + Settler icon.
  * Zero external network fetches; renders identically across all browsers and OSes.
  */
 
@@ -153,6 +153,21 @@ function renderResourceGlyph(resource: ResourceType) {
           <path d="M2.2 8 C4.5 4.6 9.5 4.6 12 8 C9.5 11.4 4.5 11.4 2.2 8 Z" fill="#6fb1d6" stroke="#28536e" stroke-width="1" />
           <polygon points="11.6,8 14.5,5.2 14.5,10.8" fill="#5295bd" stroke="#28536e" stroke-width="0.9" />
           <circle cx="5.2" cy="7.4" r="0.9" fill="#182a36" />
+        </>
+      );
+    case ResourceType.Livestock:
+      return (
+        <>
+          {/* Wooden animal crate */}
+          <rect x="2" y="6.8" width="12" height="7" rx="1" fill="#a8703b" stroke="#4e3015" stroke-width="0.9" />
+          <line x1="2" y1="10.2" x2="14" y2="10.2" stroke="#5e3a18" stroke-width="0.9" />
+          {/* Pink piglet peeking over the crate */}
+          <ellipse cx="8" cy="6.2" rx="3.3" ry="2.7" fill="#f2b2b0" stroke="#7d3f3c" stroke-width="0.8" />
+          <polygon points="5.2,4.4 6.2,2.6 7.4,4.2" fill="#f2b2b0" stroke="#7d3f3c" stroke-width="0.7" />
+          <polygon points="10.8,4.4 9.8,2.6 8.6,4.2" fill="#f2b2b0" stroke="#7d3f3c" stroke-width="0.7" />
+          <ellipse cx="8" cy="6.8" rx="1.4" ry="0.9" fill="#df8888" />
+          <circle cx="6.7" cy="5.5" r="0.55" fill="#2d1d1c" />
+          <circle cx="9.3" cy="5.5" r="0.55" fill="#2d1d1c" />
         </>
       );
     case ResourceType.Meat:

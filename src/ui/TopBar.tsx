@@ -16,6 +16,7 @@ const EXPANDED_RESOURCES: ResourceType[] = [
   ResourceType.Flour,
   ResourceType.Bread,
   ResourceType.Fish,
+  ResourceType.Livestock,
   ResourceType.Meat,
   ResourceType.Water,
   ResourceType.Tools,

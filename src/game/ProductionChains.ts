@@ -62,6 +62,58 @@ export const PRODUCTION_CHAINS: readonly ProductionChainDef[] = [
     ],
   },
   {
+    id: 'meat_romans',
+    title: 'Sheep & Meat Chain',
+    icon: '🥩',
+    accent: '#e57373',
+    nation: 'romans',
+    steps: [
+      { building: BuildingType.Farm, inputs: [], outputs: [ResourceType.Grain] },
+      { building: BuildingType.Waterworks, inputs: [], outputs: [ResourceType.Water] },
+      { building: BuildingType.SheepRanch, inputs: [ResourceType.Grain, ResourceType.Water], outputs: [ResourceType.Livestock] },
+      { building: BuildingType.Butcher, inputs: [ResourceType.Livestock], outputs: [ResourceType.Meat] },
+    ],
+  },
+  {
+    id: 'meat_vikings',
+    title: 'Pig & Meat Chain',
+    icon: '🥩',
+    accent: '#e57373',
+    nation: 'vikings',
+    steps: [
+      { building: BuildingType.Farm, inputs: [], outputs: [ResourceType.Grain] },
+      { building: BuildingType.Waterworks, inputs: [], outputs: [ResourceType.Water] },
+      { building: BuildingType.PigRanch, inputs: [ResourceType.Grain, ResourceType.Water], outputs: [ResourceType.Livestock] },
+      { building: BuildingType.Butcher, inputs: [ResourceType.Livestock], outputs: [ResourceType.Meat] },
+    ],
+  },
+  {
+    id: 'meat_mayans',
+    title: 'Goat & Meat Chain',
+    icon: '🥩',
+    accent: '#e57373',
+    nation: 'mayans',
+    steps: [
+      { building: BuildingType.Farm, inputs: [], outputs: [ResourceType.Grain] },
+      { building: BuildingType.Waterworks, inputs: [], outputs: [ResourceType.Water] },
+      { building: BuildingType.GoatRanch, inputs: [ResourceType.Grain, ResourceType.Water], outputs: [ResourceType.Livestock] },
+      { building: BuildingType.Butcher, inputs: [ResourceType.Livestock], outputs: [ResourceType.Meat] },
+    ],
+  },
+  {
+    id: 'meat_trojans',
+    title: 'Goose & Meat Chain',
+    icon: '🥩',
+    accent: '#e57373',
+    nation: 'trojans',
+    steps: [
+      { building: BuildingType.Farm, inputs: [], outputs: [ResourceType.Grain] },
+      { building: BuildingType.Waterworks, inputs: [], outputs: [ResourceType.Water] },
+      { building: BuildingType.GooseRanch, inputs: [ResourceType.Grain, ResourceType.Water], outputs: [ResourceType.Livestock] },
+      { building: BuildingType.Butcher, inputs: [ResourceType.Livestock], outputs: [ResourceType.Meat] },
+    ],
+  },
+  {
     id: 'iron_arms',
     title: 'Iron, Tools & Weapons',
     icon: '⚔️',
@@ -148,6 +200,10 @@ function resourceColorHex(r: ResourceType): string {
     case ResourceType.Flour:
     case ResourceType.Bread:
       return '#f6c85f';
+    case ResourceType.Livestock:
+      return '#e8a87c';
+    case ResourceType.Meat:
+      return '#e57373';
     case ResourceType.IronOre:
     case ResourceType.IronIngots:
     case ResourceType.Weapons:
