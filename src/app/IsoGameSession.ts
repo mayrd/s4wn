@@ -41,6 +41,7 @@ import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { computeBuildingProductionInfo, resolveDoorwayDropTile } from '../game/WorkerActivity';
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
+import { BackgroundSimClock, formatCatchUpDuration } from '../core/BackgroundSimClock';
 import { SaveManager } from '../core/SaveManager';
 import { i18n } from '../i18n/store';
 import { tBuildingName, tBuildingStatus, tDecorationError, tDemolishError } from '../i18n/gameNames';
@@ -96,11 +97,18 @@ export class IsoGameSession {
   public readonly camera = new IsoCamera();
   public readonly renderer = new IsoWorldRenderer();
   public readonly sound = new SoundManager();
+  public readonly bgClock = new BackgroundSimClock({
+    maxCatchUpSec: 1800,
+    catchUpThresholdSec: 0.25,
+    subStepSec: 0.4,
+  });
 
   private input: IsoInputController | null = null;
   private rafId: number | null = null;
+  private resizeRafId: number | null = null;
   private lastFrameMs = 0;
   private uiSyncTimer = 0;
+  private bgSyncTimer = 0;
   private ecologyTimer = 0;
   private worldFoleyTimer = 0;
   private knownCompletedBuildings = new Set<number>();
@@ -170,6 +178,7 @@ export class IsoGameSession {
         this.knownCompletedBuildings.add(b.index);
       }
     }
+    this.bgClock.reset(Date.now());
   }
 
   async start(): Promise<void> {
@@ -190,32 +199,179 @@ export class IsoGameSession {
 
     this.syncStore();
     this.lastFrameMs = performance.now();
+    this.bgClock.reset(Date.now());
     this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  private drainSilentEvents(): void {
+    this.loop.workerAI.drainVisualEvents();
+    this.loop.drainCombatVisualEvents();
+    this.loop.drainSiegeHitEvents();
+    const ais = this.loop.disableEnemyAI
+      ? []
+      : this.loop.aiControllers.length > 0
+        ? this.loop.aiControllers
+        : [this.loop.enemyAI];
+    for (const ai of ais) {
+      ai.recentProjectiles.length = 0;
+    }
+    for (const b of this.loop.economy.buildings) {
+      if (b.hp > 0 && b.constructionProgress >= 1.0) {
+        this.prevBuildingProdCounter.set(b.index, b.productionCounter);
+      }
+    }
+  }
+
+  private advanceMultiplayerStep(stepDt: number): boolean {
+    if (!this.lockstep || !this.mp) return false;
+    const curTick = this.loop.state.ticks;
+    if (curTick > this.lastFlushedTick) {
+      this.lastFlushedTick = curTick;
+      const hash = curTick % 20 === 0 ? this.computeChecksum() : undefined;
+      const out = this.lockstep.flushLocalTurn(curTick, hash);
+      this.mp.client.send(out);
+    }
+    if (this.lockstep.canAdvanceTick(curTick)) {
+      const scheduled = this.lockstep.drainCommandsForTick(curTick);
+      for (const cmd of scheduled) {
+        this.applyCommand(cmd.playerId, cmd);
+      }
+      this.loop.update(stepDt);
+      return true;
+    }
+    return false;
+  }
+
+  private drainCatchUpSlice(cpuBudgetMs: number): number {
+    const startMs = performance.now();
+    const localId = this.loop.localPlayerId;
+    let simulated = 0;
+    let sinceOutcomeCheck = 0;
+
+    while (this.bgClock.getPendingCatchUpSec() > 0 && performance.now() - startMs < cpuBudgetMs) {
+      const step = this.bgClock.drainCatchUpStep();
+      if (step <= 0) break;
+      this.loop.update(step);
+      this.wildlife.update(step * 0.15);
+      simulated += step;
+      sinceOutcomeCheck += step;
+
+      if (sinceOutcomeCheck >= 4.0) {
+        sinceOutcomeCheck = 0;
+        const outcome = this.loop.campaignState
+          ? evaluateCampaignOutcome(this.loop, localId)
+          : evaluateCouchMatchOutcome(this.loop, localId);
+        if (outcome !== 'playing') {
+          this.bgClock.syncWallTime(Date.now());
+          break;
+        }
+      }
+    }
+
+    if (simulated > 0) {
+      const outcome = this.loop.campaignState
+        ? evaluateCampaignOutcome(this.loop, localId)
+        : evaluateCouchMatchOutcome(this.loop, localId);
+      if (outcome !== 'playing') {
+        this.bgClock.syncWallTime(Date.now());
+      }
+      this.drainSilentEvents();
+    }
+    return simulated;
+  }
+
+  /** Advance simulation while Chrome is backgrounded or screen-off heartbeat fires. */
+  public stepBackgroundSimulation(wallNowMs = Date.now()): number {
+    if (this.disposed) return 0;
+    if (this.loop.state.isPaused || this.lastOutcome !== 'playing') {
+      this.bgClock.syncWallTime(wallNowMs);
+      return 0;
+    }
+
+    if (this.lockstep && this.mp) {
+      this.advanceMultiplayerStep(0.25);
+      this.drainSilentEvents();
+      this.bgClock.syncWallTime(wallNowMs);
+      return 0.25;
+    }
+
+    this.bgClock.planBackgroundPulse(wallNowMs, true);
+    const simulated = this.drainCatchUpSlice(24);
+    this.bgSyncTimer += simulated;
+    if (this.bgSyncTimer >= 2.0) {
+      this.bgSyncTimer = 0;
+      this.syncStore();
+    }
+    return simulated;
+  }
+
+  /** Handle tab visibility transitions (audio suspend/resume + wall-clock catch-up). */
+  public handleVisibilityChange(hidden: boolean, wallNowMs = Date.now()): void {
+    if (this.disposed) return;
+    this.sound.setBackgrounded(hidden);
+    if (!hidden) {
+      this.lastFrameMs = performance.now();
+      if (!this.lockstep && !this.loop.state.isPaused && this.lastOutcome === 'playing') {
+        this.bgClock.planBackgroundPulse(wallNowMs, true);
+        this.drainCatchUpSlice(28);
+        const reportSec = this.bgClock.consumeCompletedCatchUpReport(5);
+        if (reportSec !== null) {
+          this.store.showToast(
+            i18n.t('m.toast.bgSimulated', { duration: formatCatchUpDuration(reportSec) }),
+            3400,
+          );
+        }
+      } else {
+        this.bgClock.syncWallTime(wallNowMs);
+      }
+      this.syncStore();
+    }
+  }
+
+  /** Sync PixiJS canvas and camera immediately after fullscreen or orientation changes. */
+  public handleViewportResize(): void {
+    if (this.disposed) return;
+    this.renderer.resizeNow();
+    this.camera.setViewport(this.renderer.app.screen.width, this.renderer.app.screen.height);
+    if (this.resizeRafId !== null) cancelAnimationFrame(this.resizeRafId);
+    this.resizeRafId = requestAnimationFrame(() => {
+      this.resizeRafId = null;
+      if (this.disposed) return;
+      this.renderer.resizeNow();
+      this.camera.setViewport(this.renderer.app.screen.width, this.renderer.app.screen.height);
+    });
   }
 
   private frame = (nowMs: number): void => {
     if (this.disposed) return;
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    const prevFrameMs = this.lastFrameMs;
     this.lastFrameMs = nowMs;
 
-    // Advance simulation (lockstep-gated in multiplayer, direct in solo)
+    const wallNowMs = Date.now();
+    const isRunning = !this.loop.state.isPaused && this.lastOutcome === 'playing';
+    let dt: number;
+
+    // Advance simulation (lockstep-gated in multiplayer, wall-clock catch-up in solo/campaign)
     if (this.lockstep && this.mp) {
-      const curTick = this.loop.state.ticks;
-      if (curTick > this.lastFlushedTick) {
-        this.lastFlushedTick = curTick;
-        const hash = curTick % 20 === 0 ? this.computeChecksum() : undefined;
-        const out = this.lockstep.flushLocalTurn(curTick, hash);
-        this.mp.client.send(out);
-      }
-      if (this.lockstep.canAdvanceTick(curTick)) {
-        const scheduled = this.lockstep.drainCommandsForTick(curTick);
-        for (const cmd of scheduled) {
-          this.applyCommand(cmd.playerId, cmd);
-        }
-        this.loop.update(dt);
-      }
+      dt = Math.min(0.05, Math.max(0.001, (nowMs - prevFrameMs) / 1000));
+      this.advanceMultiplayerStep(dt);
+      this.bgClock.syncWallTime(wallNowMs);
     } else {
-      this.loop.update(dt);
+      const plan = this.bgClock.planForegroundFrame(wallNowMs, isRunning);
+      dt = plan.renderDt;
+      if (plan.immediateSimDt > 0) {
+        this.loop.update(plan.immediateSimDt);
+      } else if (plan.hasCatchUpPending) {
+        this.drainCatchUpSlice(18);
+        const reportSec = this.bgClock.consumeCompletedCatchUpReport(5);
+        if (reportSec !== null) {
+          this.store.showToast(
+            i18n.t('m.toast.bgSimulated', { duration: formatCatchUpDuration(reportSec) }),
+            3400,
+          );
+          this.syncStore();
+        }
+      }
     }
 
     const centerTile = this.camera.screenToTile(this.camera.viewportW * 0.5, this.camera.viewportH * 0.5);
@@ -1793,6 +1949,7 @@ export class IsoGameSession {
   dispose(): void {
     this.disposed = true;
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    if (this.resizeRafId !== null) cancelAnimationFrame(this.resizeRafId);
     this.input?.dispose();
     this.renderer.dispose();
     this.sound.dispose();

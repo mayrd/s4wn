@@ -141,6 +141,14 @@ export interface GameStoreState {
   // Campaign state (Settlers II-inspired chapters)
   campaign: CampaignHudSnapshot | null;
   completedCampaigns: CampaignMissionId[];
+
+  // Mobile device controls (Fullscreen & Screen Wake Lock)
+  fullscreenSupported: boolean;
+  isFullscreen: boolean;
+  isStandalonePwa: boolean;
+  wakeLockSupported: boolean;
+  wakeLockEnabled: boolean;
+  wakeLockActive: boolean;
 }
 
 export interface GameCommands {
@@ -157,6 +165,10 @@ export interface GameCommands {
   focusTile: (x: number, y: number) => void;
   togglePause: () => void;
   cycleGameSpeed: () => void;
+
+  // Mobile device controls
+  toggleFullscreen: () => Promise<void>;
+  toggleWakeLock: () => Promise<void>;
 
   // Build & Decor
   startPlaceBuilding: (kind: BuildingType) => void;
@@ -266,6 +278,12 @@ export class GameStore {
       matchStats: null,
       campaign: null,
       completedCampaigns: loadCompletedCampaignIds(),
+      fullscreenSupported: false,
+      isFullscreen: false,
+      isStandalonePwa: false,
+      wakeLockSupported: false,
+      wakeLockEnabled: false,
+      wakeLockActive: false,
     };
   }
 

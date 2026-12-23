@@ -122,6 +122,30 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
           </button>
         </div>
 
+        <div class="m-device-row">
+          <button
+            type="button"
+            class={`m-secondary-btn ${state.isFullscreen ? 'active' : ''}`}
+            data-testid="pause-btn-fullscreen"
+            aria-pressed={state.isFullscreen}
+            onClick={() => void store.commands.toggleFullscreen()}
+          >
+            {state.isFullscreen ? `⤫ ${t('m.pause.exitFullscreen')}` : `⛶ ${t('m.pause.fullscreen')}`}
+          </button>
+          <button
+            type="button"
+            class={`m-secondary-btn ${state.wakeLockEnabled ? 'active' : ''}`}
+            data-testid="pause-btn-wakelock"
+            aria-pressed={state.wakeLockEnabled}
+            onClick={() => void store.commands.toggleWakeLock()}
+          >
+            {state.wakeLockEnabled ? `☀ ${t('m.pause.wakeLockOn')}` : `🌙 ${t('m.pause.wakeLockOff')}`}
+          </button>
+        </div>
+        <div class="m-bg-note" data-testid="bg-sim-note">
+          ⏱ {t('m.pause.bgSimNote')}
+        </div>
+
         <div class="m-modal-actions">
           <button
             type="button"

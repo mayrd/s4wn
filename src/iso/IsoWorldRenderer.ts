@@ -296,6 +296,13 @@ export class IsoWorldRenderer {
     return tr ? { x: tr.renderX, y: tr.renderY } : null;
   }
 
+  /** Force an immediate PixiJS renderer resize after fullscreen/orientation transitions. */
+  resizeNow(): void {
+    if (this.appInitialized && !this.disposed) {
+      this.app.resize();
+    }
+  }
+
   async init(canvas: HTMLCanvasElement): Promise<void> {
     if (this.initialized || this.disposed) return;
     this.boundCanvas = canvas;

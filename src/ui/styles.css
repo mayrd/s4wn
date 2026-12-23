@@ -1390,3 +1390,77 @@ button:disabled {
   font-size: 13px;
 }
 
+/* ── Mobile Device Controls (Fullscreen, Wake Lock & Background Sim) ── */
+
+:fullscreen,
+:fullscreen body,
+:fullscreen #game-container {
+  width: 100%;
+  height: 100%;
+}
+
+.m-icon-btn,
+.m-rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.m-icon-btn.active,
+.m-rail-btn.active,
+.m-secondary-btn.active {
+  border-color: var(--gold);
+  background: linear-gradient(rgba(240, 194, 89, 0.2), rgba(240, 194, 89, 0.2)), var(--panel-bg);
+  color: var(--gold-strong);
+}
+
+.m-device-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.m-device-row .m-secondary-btn {
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.m-bg-note {
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+@media (max-width: 420px) {
+  .m-topbar {
+    padding: calc(6px + var(--safe-top)) 8px 6px;
+    gap: 6px;
+  }
+
+  .m-res-strip {
+    gap: 7px;
+    padding: 5px 9px;
+    min-height: 38px;
+  }
+
+  .m-res-chip {
+    font-size: 12px;
+    gap: 3px;
+  }
+
+  .m-top-actions {
+    gap: 4px;
+  }
+
+  .m-icon-btn {
+    min-width: 36px;
+    height: 38px;
+    font-size: 12px;
+  }
+}
+
+
