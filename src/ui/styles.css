@@ -670,6 +670,15 @@ button:disabled {
   color: #f5b963;
 }
 
+.m-cost-chip.m-housing-chip,
+.m-prod-chip.m-housing-chip {
+  color: #9be8a8;
+  border: 1px solid rgba(120, 215, 140, 0.45);
+  background: rgba(45, 120, 65, 0.28);
+  padding: 0 5px;
+  border-radius: 6px;
+}
+
 .m-sheet-header,
 .m-drawer-row {
   display: flex;
