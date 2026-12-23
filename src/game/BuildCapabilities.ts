@@ -45,11 +45,14 @@ export interface BuildingClearance {
 
 export const CORRIDOR_SCREEN_PAD_X = 28;
 export const CORRIDOR_SCREEN_PAD_Y = 24;
+export const MINE_CORRIDOR_SCREEN_PAD_X = 0;
+export const MINE_CORRIDOR_SCREEN_PAD_Y = 0;
 export const DECORATION_CLEARANCE_RADIUS = 1.0;
 
 const LARGE_CLEARANCE: BuildingClearance = { tileRadius: 2.6, screenHalfW: 70, screenHalfH: 54 };
 const MEDIUM_CLEARANCE: BuildingClearance = { tileRadius: 2.0, screenHalfW: 55, screenHalfH: 44 };
 const SMALL_CLEARANCE: BuildingClearance = { tileRadius: 1.9, screenHalfW: 48, screenHalfH: 38 };
+const MINE_CLEARANCE: BuildingClearance = { tileRadius: 1.0, screenHalfW: 36, screenHalfH: 24 };
 
 const LARGE_CLEARANCE_TYPES = new Set<BuildingType>([
   BuildingType.Castle,
@@ -63,6 +66,14 @@ const LARGE_CLEARANCE_TYPES = new Set<BuildingType>([
   BuildingType.Marketplace,
 ]);
 
+const MINE_TYPES = new Set<BuildingType>([
+  BuildingType.Mine,
+  BuildingType.CoalMine,
+  BuildingType.IronOreMine,
+  BuildingType.GoldMine,
+  BuildingType.SulfurMine,
+]);
+
 const SMALL_CLEARANCE_TYPES = new Set<BuildingType>([
   BuildingType.Woodcutter,
   BuildingType.Forester,
@@ -71,11 +82,6 @@ const SMALL_CLEARANCE_TYPES = new Set<BuildingType>([
   BuildingType.Waterworks,
   BuildingType.SmallResidence,
   BuildingType.Healer,
-  BuildingType.Mine,
-  BuildingType.CoalMine,
-  BuildingType.IronOreMine,
-  BuildingType.GoldMine,
-  BuildingType.SulfurMine,
   BuildingType.Apiary,
   BuildingType.DarkGarden,
 ]);
@@ -83,6 +89,7 @@ const SMALL_CLEARANCE_TYPES = new Set<BuildingType>([
 export function getBuildingClearance(kind?: BuildingType): BuildingClearance {
   if (kind !== undefined) {
     if (LARGE_CLEARANCE_TYPES.has(kind)) return LARGE_CLEARANCE;
+    if (MINE_TYPES.has(kind)) return MINE_CLEARANCE;
     if (SMALL_CLEARANCE_TYPES.has(kind)) return SMALL_CLEARANCE;
   }
   return MEDIUM_CLEARANCE;
@@ -124,10 +131,18 @@ export function hasBuildingCorridorClearance(
     const cB = getBuildingClearance(b.kind);
     if (Math.hypot(dx, dy) < cA.tileRadius + cB.tileRadius) return false;
 
+    const bothMines =
+      candidateKind !== undefined &&
+      b.kind !== undefined &&
+      isMineBuilding(candidateKind) &&
+      isMineBuilding(b.kind);
+    const padX = bothMines ? MINE_CORRIDOR_SCREEN_PAD_X : CORRIDOR_SCREEN_PAD_X;
+    const padY = bothMines ? MINE_CORRIDOR_SCREEN_PAD_Y : CORRIDOR_SCREEN_PAD_Y;
+
     const sx = (dx - dy) * 32;
     const sy = (dx + dy) * 16;
-    const reqX = cA.screenHalfW + cB.screenHalfW + CORRIDOR_SCREEN_PAD_X;
-    const reqY = cA.screenHalfH + cB.screenHalfH + CORRIDOR_SCREEN_PAD_Y;
+    const reqX = cA.screenHalfW + cB.screenHalfW + padX;
+    const reqY = cA.screenHalfH + cB.screenHalfH + padY;
     if ((sx / reqX) * (sx / reqX) + (sy / reqY) * (sy / reqY) < 1.0) return false;
   }
   return true;
@@ -150,14 +165,6 @@ export function hasDecorationBuildingClearance(
   }
   return true;
 }
-
-const MINE_TYPES = new Set<BuildingType>([
-  BuildingType.Mine,
-  BuildingType.CoalMine,
-  BuildingType.IronOreMine,
-  BuildingType.GoldMine,
-  BuildingType.SulfurMine,
-]);
 
 const COASTAL_TYPES = new Set<BuildingType>([
   BuildingType.Fisherman,

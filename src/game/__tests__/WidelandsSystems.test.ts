@@ -352,6 +352,69 @@ describe('Widelands-inspired gameplay systems', () => {
       expect(hasBuildingCorridorClearance(spot!.x, spot!.y, buildings, BuildingType.Sawmill)).toBe(true);
     });
 
+    it('allows mountain mines to be built tightly (2.0 tiles apart) while blocking overlaps and keeping non-mine corridors', async () => {
+      const {
+        hasBuildingCorridorClearance,
+        getMinBuildingCenterSpacing,
+        scanBuildSpotsInBounds,
+      } = await import('../BuildCapabilities');
+
+      expect(getMinBuildingCenterSpacing(BuildingType.CoalMine, BuildingType.IronOreMine)).toBeCloseTo(2.0, 5);
+      expect(getMinBuildingCenterSpacing(BuildingType.Woodcutter, BuildingType.Woodcutter)).toBeCloseTo(3.8, 5);
+
+      const map = makeFlatMap(28, 28, 1);
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          if (dx * dx + dy * dy <= 9) {
+            map.get(12 + dx, 12 + dy)!.terrain = Terrain.Mountain;
+          }
+        }
+      }
+
+      const eco = new Economy();
+      const coalMine = eco.tryPlaceBuilding(BuildingType.CoalMine, 11, 11, map, 1);
+      expect(coalMine).not.toBeNull();
+
+      // Overlapping 1-tile / diagonal neighbors remain blocked
+      expect(isBuildingCompatibleWithTile(BuildingType.IronOreMine, map, eco.buildings, 12, 11, 1)).toBe(false);
+      expect(eco.tryPlaceBuilding(BuildingType.IronOreMine, 12, 11, map, 1)).toBeNull();
+      expect(isBuildingCompatibleWithTile(BuildingType.IronOreMine, map, eco.buildings, 12, 12, 1)).toBe(false);
+      expect(eco.tryPlaceBuilding(BuildingType.IronOreMine, 12, 12, map, 1)).toBeNull();
+      expect(isBuildingCompatibleWithTile(BuildingType.IronOreMine, map, eco.buildings, 12, 10, 1)).toBe(false);
+      expect(eco.tryPlaceBuilding(BuildingType.IronOreMine, 12, 10, map, 1)).toBeNull();
+
+      // Close 2.0-tile and (1,2) offsets allow 3 mines tightly on one small mountain
+      expect(isBuildingCompatibleWithTile(BuildingType.IronOreMine, map, eco.buildings, 13, 11, 1)).toBe(true);
+      const ironMine = eco.tryPlaceBuilding(BuildingType.IronOreMine, 13, 11, map, 1);
+      expect(ironMine).not.toBeNull();
+
+      expect(isBuildingCompatibleWithTile(BuildingType.GoldMine, map, eco.buildings, 12, 13, 1)).toBe(true);
+      const goldMine = eco.tryPlaceBuilding(BuildingType.GoldMine, 12, 13, map, 1);
+      expect(goldMine).not.toBeNull();
+
+      // Diagonal (2,2) and (2,-2) clearances pass for mines against coalMine
+      expect(hasBuildingCorridorClearance(13, 13, [coalMine!], BuildingType.GoldMine)).toBe(true);
+      expect(hasBuildingCorridorClearance(13, 9, [coalMine!], BuildingType.GoldMine)).toBe(true);
+
+      // Build-help still shows multiple valid IronOreMine spots on the radius-3 mountain after placing coalMine
+      const remainingSpots = scanBuildSpotsInBounds(
+        map,
+        [coalMine!],
+        BuildingType.IronOreMine,
+        9,
+        15,
+        9,
+        15,
+        1,
+        2,
+      );
+      expect(remainingSpots.length).toBeGreaterThanOrEqual(2);
+
+      // Non-mine buildings still need wider corridor clearance next to a mine
+      expect(hasBuildingCorridorClearance(13, 11, [coalMine!], BuildingType.Woodcutter)).toBe(false);
+      expect(hasBuildingCorridorClearance(14, 11, [coalMine!], BuildingType.Woodcutter)).toBe(true);
+    });
+
     it('ties Castle/Tower/Fortress faction banners and Castle status to garrison count', async () => {
       const { shouldDisplayGarrisonBanner } = await import('../BuildCapabilities');
       const castleEmpty = {

@@ -422,6 +422,69 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('btn-close-selection').click();
     await expect(page.getByTestId('selection-sheet')).toBeHidden();
 
+    // 5f. Verify mountain mines can be placed tightly (2 tiles apart) while 1-tile overlap is rejected
+    const mineSpacing = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          store: { state: { placingBuilding: number | null }; update: (p: { placingBuilding: number | null }) => void };
+          isPlacementTileValid: (x: number, y: number) => boolean;
+          loop: {
+            map: { get: (x: number, y: number) => { terrain: string; territory: number } | undefined };
+            economy: {
+              tryPlaceBuilding: (kind: number, x: number, y: number, map: unknown, ownerId: number) => { index: number } | null;
+              removeBuilding: (idx: number) => boolean;
+            };
+          };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      const map = s.loop.map;
+      const savedTiles: Array<{ x: number; y: number; terrain: string; territory: number }> = [];
+      const cx = 42;
+      const cy = 18;
+      for (let dx = 0; dx <= 2; dx++) {
+        const t = map.get(cx + dx, cy);
+        if (t) {
+          savedTiles.push({ x: cx + dx, y: cy, terrain: t.terrain, territory: t.territory });
+          t.terrain = 'Mountain';
+          t.territory = 1;
+        }
+      }
+      const prevPlacing = s.store.state.placingBuilding;
+      const coal = s.loop.economy.tryPlaceBuilding(62, cx, cy, map, 1); // BuildingType.CoalMine
+      s.store.update({ placingBuilding: 63 }); // BuildingType.IronOreMine
+      const adjValid = s.isPlacementTileValid(cx + 1, cy);
+      const twoTilesValid = s.isPlacementTileValid(cx + 2, cy);
+      const adjPlaced = s.loop.economy.tryPlaceBuilding(63, cx + 1, cy, map, 1);
+      const closePlaced = s.loop.economy.tryPlaceBuilding(63, cx + 2, cy, map, 1);
+
+      if (coal) s.loop.economy.removeBuilding(coal.index);
+      if (adjPlaced) s.loop.economy.removeBuilding(adjPlaced.index);
+      if (closePlaced) s.loop.economy.removeBuilding(closePlaced.index);
+      s.store.update({ placingBuilding: prevPlacing });
+      for (const st of savedTiles) {
+        const t = map.get(st.x, st.y);
+        if (t) {
+          t.terrain = st.terrain;
+          t.territory = st.territory;
+        }
+      }
+      return {
+        coalOk: coal !== null,
+        adjValid,
+        twoTilesValid,
+        adjRejected: adjPlaced === null,
+        closeOk: closePlaced !== null,
+      };
+    });
+    expect(mineSpacing).toEqual({
+      coalOk: true,
+      adjValid: false,
+      twoTilesValid: true,
+      adjRejected: true,
+      closeOk: true,
+    });
+
     // 6. Exercise Settlers, Goods, Army, and Map drawers
     await page.getByTestId('dock-settlers').click();
     await expect(page.getByTestId('settlers-drawer')).toBeVisible();
