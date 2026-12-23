@@ -21,6 +21,11 @@ import {
   CampaignMissionId,
   loadCompletedCampaignIds,
 } from './game/CampaignMissions';
+import {
+  clearReconnectSession,
+  loadReconnectSession,
+  saveReconnectSession,
+} from './game/CouchCoopActions';
 import { GameStore, MapSizeOption } from './app/GameStore';
 import { ActiveMpContext, IsoGameSession } from './app/IsoGameSession';
 import { MobileDeviceControls } from './app/MobileDeviceControls';
@@ -33,6 +38,7 @@ errorHandler.init();
 
 const uiRoot = document.getElementById('ui-root');
 const store = new GameStore(SaveManager.hasSave());
+store.update({ reconnectOffer: loadReconnectSession() });
 
 let session: IsoGameSession | null = null;
 let mpClient: MultiplayerClient | null = null;
@@ -189,10 +195,29 @@ function ensureMpClient(): MultiplayerClient {
   if (mpClient) return mpClient;
   mpClient = new MultiplayerClient({
     onRoomState: (room, playerId) => {
-      store.update({ mpConnected: true, mpRoom: room, localPlayerId: playerId });
+      store.update({
+        mpConnected: true,
+        mpRoom: room,
+        localPlayerId: playerId,
+        mpError: null,
+        reconnectOffer: null,
+      });
+      const me = room.peers.find((p) => p.playerId === playerId);
+      saveReconnectSession({
+        roomCode: room.roomCode,
+        playerId,
+        nation: ((me?.nation as CouchNation) || store.state.nation) ?? 'romans',
+      });
     },
     onMatchStart: (room, playerId) => {
-      store.update({ mpConnected: true, mpRoom: room, localPlayerId: playerId });
+      store.update({
+        mpConnected: true,
+        mpRoom: room,
+        localPlayerId: playerId,
+        matchStandings: null,
+        latestPing: null,
+        mpError: null,
+      });
       const seats = buildSeatsFromRoom(room);
       void bootSession(
         {
@@ -209,11 +234,32 @@ function ensureMpClient(): MultiplayerClient {
     onRemoteTurn: (tick, playerId, commands, checksum) => {
       session?.receiveRemoteTurn(tick, playerId, commands, checksum);
     },
-    onMapPing: (from, x, y, label) => {
-      session?.receiveMapPing(from, x, y, label);
+    onMapPing: (from, x, y, intent, label) => {
+      session?.receiveMapPing(from, x, y, label, intent);
+    },
+    onPeerDisconnected: (playerId) => {
+      session?.handlePeerDisconnected(playerId);
+    },
+    onReturnToLobby: (room) => {
+      bootNonce++;
+      disposeSession();
+      mobileControls.setMatchActive(false);
+      store.update({
+        screen: 'menu',
+        mpRoom: room,
+        pauseMenuOpen: false,
+        outcome: 'playing',
+        activeTab: 'none',
+        selectedBuilding: null,
+        selectedUnits: null,
+        matchStandings: null,
+        latestPing: null,
+      });
+      store.showToast(i18n.t('m.couch.backInLobby'));
     },
     onSyncRequest: (from) => {
-      if (session && mpClient?.playerId === 1) {
+      if (session && mpClient) {
+        session.handlePeerReconnected(from);
         mpClient.sendSyncSnapshot(from, session.exportSnapshotJson());
       }
     },
@@ -221,13 +267,17 @@ function ensureMpClient(): MultiplayerClient {
       session?.applySnapshotJson(snapshotJson);
     },
     onChat: (from, text) => {
+      const reading = store.state.activeTab === 'map';
       store.update({
         mpChatLog: [...store.state.mpChatLog.slice(-15), { from, text }],
+        mpUnreadChat: reading ? 0 : store.state.mpUnreadChat + 1,
       });
       store.showToast(i18n.t('m.toast.playerChat', { player: from, text }));
     },
     onError: (msg) => {
-      store.showToast(tMultiplayerError(msg), 3200);
+      const translated = tMultiplayerError(msg);
+      store.update({ mpError: translated });
+      store.showToast(translated, 3200);
     },
     onClose: () => {
       store.update({ mpConnected: false });
@@ -304,6 +354,8 @@ store.commands = {
       activeTab: 'none',
       selectedBuilding: null,
       selectedUnits: null,
+      matchStandings: null,
+      latestPing: null,
       hasSave: SaveManager.hasSave(),
       campaign: null,
       completedCampaigns: loadCompletedCampaignIds(),
@@ -375,36 +427,102 @@ store.commands = {
       weight: r.priority,
     }));
   },
+  giftResourceToAlly: (toPlayerId, resource, amount) => {
+    session?.giftResourceToAlly(toPlayerId, resource, amount);
+  },
 
   togglePingMode: () => {
     store.update({ pingMode: !store.state.pingMode, activeTab: 'none' });
   },
+  setPingIntent: (intent) => {
+    store.update({ pingIntent: intent, pingMode: true, activeTab: 'none' });
+  },
   sendCouchChat: (text) => {
-    mpClient?.sendChat(text);
-    store.showToast(i18n.t('m.toast.youChat', { text }));
+    const clean = text.trim().slice(0, 80);
+    if (!clean) return;
+    mpClient?.sendChat(clean);
+    const localId = store.state.localPlayerId as PlayerSlotId;
+    store.update({ mpChatLog: [...store.state.mpChatLog.slice(-15), { from: localId, text: clean }] });
+    store.showToast(i18n.t('m.toast.youChat', { text: clean }));
+  },
+  clearUnreadChat: () => {
+    if (store.state.mpUnreadChat !== 0) store.update({ mpUnreadChat: 0 });
   },
   hostCouchRoom: async (nation, mode, mapSize, seats) => {
-    const client = ensureMpClient();
-    const url = resolveDefaultRelayUrl();
-    await client.connect(url);
-    client.createRoom(nation, mode, mapSize, 'spring', seats);
+    store.update({ mpError: null });
+    try {
+      const client = ensureMpClient();
+      await client.connect(resolveDefaultRelayUrl());
+      client.createRoom(nation, mode, mapSize, 'spring', seats);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cannot reach couch relay';
+      store.update({ mpError: tMultiplayerError(msg) });
+    }
   },
   joinCouchRoom: async (roomCode, nation) => {
-    const client = ensureMpClient();
-    const url = resolveDefaultRelayUrl();
-    await client.connect(url);
-    client.joinRoom(roomCode, nation);
+    store.update({ mpError: null });
+    try {
+      const client = ensureMpClient();
+      await client.connect(resolveDefaultRelayUrl());
+      client.joinRoom(roomCode, nation);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cannot reach couch relay';
+      store.update({ mpError: tMultiplayerError(msg) });
+    }
+  },
+  reconnectCouchRoom: async (info) => {
+    store.update({ mpError: null });
+    try {
+      const client = ensureMpClient();
+      await client.connect(resolveDefaultRelayUrl());
+      client.joinRoom(info.roomCode, info.nation, info.playerId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cannot reach couch relay';
+      store.update({ mpError: tMultiplayerError(msg) });
+    }
+  },
+  dismissReconnectOffer: () => {
+    clearReconnectSession();
+    store.update({ reconnectOffer: null });
   },
   updateCouchSeats: (seats: RoomSeatInfo[]) => {
     mpClient?.updateSeats(seats);
   },
+  updateMyCouchSeat: (patch) => {
+    mpClient?.updateMySeat(patch);
+  },
   launchCouchRoomMatch: () => {
     mpClient?.startMatch();
+  },
+  requestCouchRematch: () => {
+    if (!mpClient) return;
+    if (mpClient.playerId !== 1) {
+      store.showToast(i18n.t('m.couch.waitingRematchHost'));
+      return;
+    }
+    mpClient.requestRematch();
+  },
+  returnToCouchLobby: () => {
+    if (!mpClient) return;
+    if (mpClient.playerId !== 1) {
+      store.showToast(i18n.t('m.couch.onlyHostLobby'));
+      return;
+    }
+    mpClient.returnToLobby();
   },
   leaveCouchRoom: () => {
     mpClient?.disconnect();
     mpClient = null;
-    store.update({ mpConnected: false, mpRoom: null, localPlayerId: 1 as PlayerSlotId });
+    clearReconnectSession();
+    store.update({
+      mpConnected: false,
+      mpRoom: null,
+      localPlayerId: 1 as PlayerSlotId,
+      mpChatLog: [],
+      mpUnreadChat: 0,
+      mpError: null,
+      reconnectOffer: null,
+    });
   },
 
   saveGame: (slot = 0) => session?.saveGame(slot),

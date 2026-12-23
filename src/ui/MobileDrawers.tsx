@@ -1,6 +1,10 @@
+import { useState } from 'preact/hooks';
 import { GameStore, GameStoreState } from '../app/GameStore';
+import { getPlayerColor } from '../app/AssetManifest';
 import { BuildingType, ResourceType } from '../economy/types';
 import { getLivestockRanchForNation } from '../economy/buildCategories';
+import { GIFT_BUNDLES, PING_INTENT_META } from '../game/CouchCoopActions';
+import type { PingIntent } from '../core/MultiplayerNetcode';
 import { ResourceIcon } from './ResourceIcon';
 import { Minimap } from './Minimap';
 import { useTranslation } from '../i18n/i18n';
@@ -12,6 +16,13 @@ const QUICK_CHAT_KEYS: TranslationKey[] = [
   'm.drawer.chatAttacking',
   'm.drawer.chatDefendHere',
   'm.drawer.chatOnMyWay',
+];
+
+const PING_INTENTS: Array<{ id: PingIntent; shortKey: TranslationKey }> = [
+  { id: 'look', shortKey: 'm.ping.lookShort' },
+  { id: 'attack', shortKey: 'm.ping.attackShort' },
+  { id: 'defend', shortKey: 'm.ping.defendShort' },
+  { id: 'goods', shortKey: 'm.ping.goodsShort' },
 ];
 
 export function SettlersDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
@@ -55,6 +66,8 @@ export function SettlersDrawer({ state, store }: { state: GameStoreState; store:
 
 export function EconomyDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
+  const [targetAlly, setTargetAlly] = useState<number>(state.allyIds[0] ?? 0);
+  const effectiveAlly = state.allyIds.includes(targetAlly) ? targetAlly : (state.allyIds[0] ?? 0);
   const ranchKind = getLivestockRanchForNation(state.nation).kind;
   const pairs: Array<{ resource: ResourceType; building: BuildingType }> = [
     { resource: ResourceType.Coal, building: BuildingType.IronSmelter },
@@ -70,6 +83,46 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
 
   return (
     <section class="m-drawer" data-testid="economy-drawer">
+      {state.allyIds.length > 0 && effectiveAlly > 0 && (
+        <div class="m-gift-section" data-testid="ally-gift-section">
+          <div class="m-gift-head">
+            <span>{t('m.couch.giftTitle')}</span>
+            <div class="m-gift-allies">
+              {state.allyIds.map((aid) => (
+                <button
+                  type="button"
+                  key={aid}
+                  class={`m-chip-btn ${effectiveAlly === aid ? 'active' : ''}`}
+                  data-testid={`gift-ally-${aid}`}
+                  onClick={() => setTargetAlly(aid)}
+                >
+                  <span class="m-dot" style={{ background: getPlayerColor(aid).hex }} />
+                  {t('m.couch.giftTo', { player: aid })}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="m-gift-grid">
+            {GIFT_BUNDLES.map((b) => {
+              const stock = state.resources[b.resource] ?? 0;
+              return (
+                <button
+                  type="button"
+                  key={b.resource}
+                  class="m-gift-btn"
+                  disabled={stock < b.amount}
+                  data-testid={`btn-gift-${b.resource}`}
+                  onClick={() => store.commands.giftResourceToAlly(effectiveAlly, b.resource, b.amount)}
+                >
+                  <ResourceIcon resource={b.resource} size={15} />
+                  <span>{b.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div class="m-drawer-title">{t('m.drawer.goodsPriority')}</div>
       <div class="m-dist-list">
         {pairs.map((p) => {
@@ -100,6 +153,7 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
           );
         })}
       </div>
+
       <div class="m-muted" style={{ marginTop: '6px' }}>
         {tResourceName(ResourceType.Weapons, locale)}: <b>{state.resources[ResourceType.Weapons] ?? 0}</b>{' '}
         · {tResourceName(ResourceType.Tools, locale)}: <b>{state.resources[ResourceType.Tools] ?? 0}</b>{' '}
@@ -172,30 +226,55 @@ export function MapDrawer({ state, store }: { state: GameStoreState; store: Game
       <div class="m-map-layout">
         <Minimap store={store} />
         <div class="m-map-side">
-          <button
-            type="button"
-            class={`m-action-btn ${state.pingMode ? 'primary' : ''}`}
-            onClick={() => store.commands.togglePingMode()}
-          >
-            📍 {state.pingMode ? t('m.drawer.pingActive') : t('m.drawer.pingMap')}
-          </button>
+          <div class="m-ping-grid">
+            {PING_INTENTS.map(({ id, shortKey }) => {
+              const meta = PING_INTENT_META[id];
+              const active = state.pingMode && state.pingIntent === id;
+              return (
+                <button
+                  type="button"
+                  key={id}
+                  class={`m-ping-btn intent-${id} ${active ? 'active' : ''}`}
+                  data-testid={`ping-intent-${id}`}
+                  onClick={() => store.commands.setPingIntent(id)}
+                >
+                  <span>{meta.icon}</span>
+                  <span>{t(shortKey)}</span>
+                </button>
+              );
+            })}
+          </div>
 
           {state.mpConnected && (
-            <div class="m-quick-chat">
-              {QUICK_CHAT_KEYS.map((key) => {
-                const msg = t(key);
-                return (
-                  <button
-                    type="button"
-                    key={key}
-                    class="m-chip-btn"
-                    onClick={() => store.commands.sendCouchChat(msg)}
-                  >
-                    {msg}
-                  </button>
-                );
-              })}
-            </div>
+            <>
+              <div class="m-quick-chat">
+                {QUICK_CHAT_KEYS.map((key) => {
+                  const msg = t(key);
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      class="m-chip-btn"
+                      onClick={() => store.commands.sendCouchChat(msg)}
+                    >
+                      {msg}
+                    </button>
+                  );
+                })}
+              </div>
+              <div class="m-chat-log" data-testid="couch-chat-log">
+                {state.mpChatLog.length === 0 ? (
+                  <small class="m-muted">{t('m.couch.chatLogEmpty')}</small>
+                ) : (
+                  state.mpChatLog.slice(-4).map((m, i) => (
+                    <div class="m-chat-line" key={`${m.from}-${i}`}>
+                      <span class="m-dot" style={{ background: getPlayerColor(m.from).hex }} />
+                      <b>P{m.from}:</b> <span>{m.text}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
           )}
 
           <div class="m-alert-list">

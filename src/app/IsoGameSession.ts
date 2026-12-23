@@ -44,15 +44,21 @@ import { SoundManager } from '../audio/SoundManager';
 import { BackgroundSimClock, formatCatchUpDuration } from '../core/BackgroundSimClock';
 import { SaveManager } from '../core/SaveManager';
 import { i18n } from '../i18n/store';
-import { tBuildingName, tBuildingStatus, tDecorationError, tDemolishError } from '../i18n/gameNames';
+import { tBuildingName, tBuildingStatus, tDecorationError, tDemolishError, tResourceName } from '../i18n/gameNames';
 import {
   LockstepCoordinator,
   MultiplayerClient,
+  PingIntent,
   PlayerSlotId,
   ReplayCommand,
   RoomStatePayload,
   computeStateChecksum,
 } from '../core/MultiplayerNetcode';
+import {
+  PING_INTENT_META,
+  buildMatchStandings,
+  executeAllyResourceGift,
+} from '../game/CouchCoopActions';
 import { spriteNationKey } from './AssetManifest';
 import { inspectUnit } from '../game/UnitInspector';
 import { buildingSpriteKey, getBuildingSilhouette } from '../iso/BuildingSilhouettes';
@@ -136,6 +142,11 @@ export class IsoGameSession {
   private lockstep: LockstepCoordinator | null = null;
   private lastFlushedTick = -1;
 
+  // Seat roster (for team standings, ally gifting & couch HUD)
+  private seatIds: number[] = [];
+  private humanIds: number[] = [];
+  private latestPingKey = 0;
+
   constructor(
     private canvas: HTMLCanvasElement,
     private store: GameStore,
@@ -148,6 +159,8 @@ export class IsoGameSession {
       campaignMissionId && !loadSaved
         ? createCampaignMatch(campaignMissionId)
         : createCouchMatch(config);
+    this.seatIds = config.seats.map((s) => s.playerId);
+    this.humanIds = config.seats.filter((s) => s.kind === 'human').map((s) => s.playerId);
     if (loadSaved) {
       if (!this.loop.load(0)) {
         throw new Error('Saved game could not be loaded');
@@ -159,6 +172,7 @@ export class IsoGameSession {
     if (mpContext) {
       this.mp = mpContext;
       const humanIds = mpContext.room.peers.map((p) => p.playerId);
+      this.humanIds = humanIds;
       this.lockstep = new LockstepCoordinator(mpContext.playerId, 2, humanIds);
       this.loop.localPlayerId = mpContext.playerId;
       this.loop.territoryManager.currentNationId = mpContext.playerId;
@@ -579,14 +593,42 @@ export class IsoGameSession {
     this.lockstep?.receiveRemoteTurn(tick, commands, checksum, playerId);
   }
 
-  receiveMapPing(from: PlayerSlotId, x: number, y: number, label?: string): void {
-    this.pings.push({ x, y, ownerId: from, label, age: 0 });
-    this.sound.play('ping', 0.6);
-    this.store.showToast(
-      label
-        ? i18n.t('m.toast.playerChat', { player: from, text: label })
-        : i18n.t('m.toast.playerPinged', { player: from, x, y }),
-    );
+  receiveMapPing(
+    from: PlayerSlotId,
+    x: number,
+    y: number,
+    label?: string,
+    intent: PingIntent = 'look',
+  ): void {
+    const meta = PING_INTENT_META[intent] ?? PING_INTENT_META.look;
+    const text = label || i18n.t(`m.ping.${intent}` as const);
+    this.pings.push({ x, y, ownerId: from, label: text, intent, age: 0 });
+    this.sound.play(intent === 'attack' ? 'alert' : 'ping', 0.6);
+    this.latestPingKey++;
+    this.store.update({
+      latestPing: {
+        id: this.latestPingKey,
+        from,
+        x,
+        y,
+        intent,
+        label: text,
+        expiresAt: Date.now() + 8000,
+      },
+    });
+    this.store.showToast(`${meta.icon} ${i18n.t('m.toast.playerChat', { player: from, text })}`);
+  }
+
+  /** A remote couch player dropped mid-match: unblock lockstep so the table keeps playing. */
+  handlePeerDisconnected(playerId: PlayerSlotId): void {
+    this.lockstep?.removeRemotePeer(playerId);
+    this.store.showToast(i18n.t('m.couch.peerDisconnected', { player: playerId }), 3600);
+  }
+
+  /** A reconnecting couch player is back: wait for their turns again. */
+  handlePeerReconnected(playerId: PlayerSlotId): void {
+    if (playerId === this.mp?.playerId) return;
+    this.lockstep?.addRemotePeer(playerId);
   }
 
   exportSnapshotJson(): string {
@@ -618,6 +660,8 @@ export class IsoGameSession {
       const data = JSON.parse(raw);
       this.loop.applySaveData(data);
       this.loop.state.isPaused = false;
+      this.lastFlushedTick = this.loop.state.ticks - 1;
+      this.lockstep?.resyncFromTick(this.loop.state.ticks);
       this.store.showToast(i18n.t('m.toast.reconnected'));
       this.syncStore();
     } catch {
@@ -626,9 +670,12 @@ export class IsoGameSession {
   }
 
   private computeChecksum(): string {
+    const resources: number[] = [];
+    const pids = this.seatIds.length > 0 ? this.seatIds : [1, 2, 3, 4];
+    for (const pid of pids) resources.push(...this.loop.economy.getResourceCounts(pid));
     return computeStateChecksum({
       ticks: this.loop.state.ticks,
-      resources: this.loop.economy.resources,
+      resources,
       buildings: this.loop.economy.buildings,
       units: this.loop.unitManager.units,
     });
@@ -872,6 +919,40 @@ export class IsoGameSession {
         }
         break;
       }
+      case 'gift_resource': {
+        const to = Number(p.to);
+        const resource = Number(p.resource) as ResourceType;
+        const amount = Number(p.amount);
+        const res = executeAllyResourceGift(
+          this.loop.economy,
+          this.loop.diplomacy,
+          ownerId,
+          to,
+          resource,
+          amount,
+        );
+        const localId = this.loop.localPlayerId;
+        if (res.ok) {
+          const castle = this.loop.economy.buildings.find(
+            (b) => b.ownerId === to && b.kind === BuildingType.Castle && b.hp > 0,
+          );
+          if (castle) {
+            this.groundMarkers.push({ x: castle.x, y: castle.y, color: 0xf4c44e, age: 0, kind: 'heal' });
+          }
+          const name = tResourceName(resource);
+          if (ownerId === localId) {
+            this.sound.play('build', 0.5);
+            this.store.showToast(i18n.t('m.couch.giftSent', { amount: res.transferred, resource: name, player: to }));
+          } else if (to === localId) {
+            this.sound.play('ping', 0.7);
+            this.store.showToast(i18n.t('m.couch.giftReceived', { player: ownerId, amount: res.transferred, resource: name }));
+          }
+        } else if (ownerId === localId && res.failCode) {
+          this.sound.play('error', 0.5);
+          this.store.showToast(this.formatGiftFailToast(res.failCode, amount));
+        }
+        break;
+      }
       case 'garrison_tower': {
         const b = this.loop.economy.getBuilding(Number(p.buildingIndex));
         if (!b || b.ownerId !== ownerId) break;
@@ -1062,10 +1143,12 @@ export class IsoGameSession {
 
     // 1. Map Ping mode
     if (st.pingMode) {
-      this.pings.push({ x: tx, y: ty, ownerId: localId, label: 'Look here!', age: 0 });
-      this.mp?.client.sendMapPing(tx, ty, 'Look here!');
+      const intent: PingIntent = st.pingIntent ?? 'look';
+      const label = i18n.t(`m.ping.${intent}` as const);
+      this.pings.push({ x: tx, y: ty, ownerId: localId, label, intent, age: 0 });
+      this.mp?.client.sendMapPing(tx, ty, label, intent);
       this.store.update({ pingMode: false });
-      this.sound.play('ping', 0.6);
+      this.sound.play(intent === 'attack' ? 'alert' : 'ping', 0.6);
       return;
     }
 
@@ -1511,6 +1594,35 @@ export class IsoGameSession {
     this.dispatchCommand({ type: 'demolish_building', payload: { buildingIndex: this.selectedBuildingIndex } });
   }
 
+  private formatGiftFailToast(failCode: string, amount: number): string {
+    switch (failCode) {
+      case 'not_ally':
+        return i18n.t('m.couch.giftFailNotAlly');
+      case 'no_stock':
+        return i18n.t('m.couch.giftFailNoStock', { amount });
+      case 'storage_full':
+        return i18n.t('m.couch.giftFailFull');
+      default:
+        return i18n.t('m.couch.giftFailInvalid');
+    }
+  }
+
+  /** Send a tax-free resource bundle to an allied couch teammate (lockstep-deterministic). */
+  giftResourceToAlly(toPlayerId: number, resource: ResourceType, amount: number): void {
+    const localId = this.loop.localPlayerId;
+    if (!this.loop.diplomacy.areAllies(localId, toPlayerId) || toPlayerId === localId) {
+      this.sound.play('error', 0.5);
+      this.store.showToast(i18n.t('m.couch.giftFailNotAlly'));
+      return;
+    }
+    if (this.loop.economy.getResource(resource, localId) < amount) {
+      this.sound.play('error', 0.5);
+      this.store.showToast(i18n.t('m.couch.giftFailNoStock', { amount }));
+      return;
+    }
+    this.dispatchCommand({ type: 'gift_resource', payload: { to: toPlayerId, resource, amount } });
+  }
+
   selectUnitGroup(group: 'all_army' | 'swordsmen' | 'archers' | 'geologists'): void {
     const localId = this.loop.localPlayerId;
     const alive = this.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === localId && !u.isGarrisoned());
@@ -1643,12 +1755,19 @@ export class IsoGameSession {
       .map((u) => ({ x: u.x, y: u.y, ownerId: u.ownerId }));
     const centerTile = this.camera.screenToTile(this.camera.viewportW * 0.5, this.camera.viewportH * 0.5);
     const portalGate = this.loop.portalGate ? { ...this.loop.portalGate } : null;
+    const pings = this.pings.map((p) => ({
+      x: p.x,
+      y: p.y,
+      color: PING_INTENT_META[p.intent ?? 'look'].colorHex,
+      age: p.age,
+    }));
     return {
       width: map.width,
       height: map.height,
       tiles,
       buildings,
       units,
+      pings,
       portalGate,
       cameraTile: centerTile,
     };
@@ -1833,6 +1952,11 @@ export class IsoGameSession {
       }
     }
     const nation: CouchNation = this.loop.seatNations[localId] ?? 'romans';
+    const curLatestPing = this.store.state.latestPing;
+    const latestPing =
+      curLatestPing && Date.now() <= curLatestPing.expiresAt ? curLatestPing : null;
+    const seatRoster =
+      this.seatIds.length > 0 ? this.seatIds : [localId];
 
     this.store.update({
       localPlayerId: localId,
@@ -1842,6 +1966,7 @@ export class IsoGameSession {
       gameTime: this.loop.state.gameTime,
       zoom: this.camera.zoom,
       outcome,
+      latestPing,
       musicTrackLabel: this.sound.getCurrentTrackLabel(),
       resources: this.loop.economy.getResourceCounts(localId),
       selectedBuilding,
@@ -1866,6 +1991,11 @@ export class IsoGameSession {
       },
       alerts: this.loop.alertInbox.getAlerts().slice(0, 6),
       matchStats: outcome !== 'playing' ? this.loop.matchStats.serialize() : null,
+      allyIds: seatRoster.filter((pid) => pid !== localId && this.loop.diplomacy.areAllies(localId, pid)),
+      matchStandings:
+        outcome !== 'playing'
+          ? buildMatchStandings(this.loop, seatRoster, this.humanIds, outcome)
+          : null,
       campaign: campaignProg?.snapshot ?? null,
       completedCampaigns,
     });
