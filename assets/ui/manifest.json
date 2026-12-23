@@ -1,6 +1,6 @@
 {
-  "name": "S4WN — Mobile Isometric Settlers IV",
-  "short_name": "S4WN",
+  "name": "Settlers Couch Edition (SCE)",
+  "short_name": "SCE",
   "icons": [
     {
       "src": "favicon-16x16.png",
@@ -31,7 +31,7 @@
   "start_url": ".",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#15222e",
-  "theme_color": "#1e2d3b",
-  "description": "Mobile Isometric Settlers IV (Couch Edition) — cozy one-handed 2D isometric RTS with 2–4 player couch co-op & AI"
+  "background_color": "#15100b",
+  "theme_color": "#1e150e",
+  "description": "Settlers Couch Edition (SCE) — cozy one-handed 2D isometric RTS with 2–4 player couch co-op, campaign & AI"
 }

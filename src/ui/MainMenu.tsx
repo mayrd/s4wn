@@ -3,9 +3,17 @@ import { GameStore, GameStoreState, MapSizeOption } from '../app/GameStore';
 import { CouchNation } from '../game/CouchMatchSetup';
 import { CAMPAIGN_MISSION_LIST } from '../game/CampaignMissions';
 import { DifficultyLevel } from '../game/EnemyAI';
-import { getPlayerColor, NATION_META } from '../app/AssetManifest';
+import { getPlayerColor, NATION_META, UI_ASSETS, versionedAssetUrl } from '../app/AssetManifest';
 import { RoomSeatInfo } from '../core/MultiplayerNetcode';
 import { QrCodeSvg } from './QrCodeSvg';
+import {
+  CastleIcon,
+  CouchShieldsIcon,
+  FactionEmblem,
+  PlayIcon,
+  SaveIcon,
+  ScrollMapIcon,
+} from './MenuIcons';
 import { useTranslation } from '../i18n/i18n';
 import type { TranslationKey } from '../i18n/translations';
 import { Locale } from '../i18n/types';
@@ -104,9 +112,18 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
     <div class="m-menu-overlay" data-testid="main-menu">
       <div class="m-menu-card">
         <div class="m-menu-top">
-          <div>
-            <h1 class="m-brand">S4WN</h1>
-            <p class="m-subtitle">{t('m.menu.subtitle')}</p>
+          <div class="m-brand-lockup">
+            <img
+              class="m-brand-logo"
+              src={versionedAssetUrl(UI_ASSETS.logo)}
+              alt="Settlers Couch Edition (SCE)"
+              width={54}
+              height={54}
+            />
+            <div class="m-brand-text">
+              <h1 class="m-brand">Settlers Couch Edition</h1>
+              <p class="m-subtitle">{t('m.menu.subtitle')}</p>
+            </div>
           </div>
           <div class="m-lang-row">
             {LOCALES.map((l) => (
@@ -123,6 +140,8 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
           </div>
         </div>
 
+        <div class="m-ornament-rule" aria-hidden="true" />
+
         <div class="m-mode-tabs">
           <button
             type="button"
@@ -130,7 +149,10 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
             data-testid="tab-solo"
             onClick={() => setModeTab('solo')}
           >
-            🏰 {t('m.menu.soloTab')}
+            <span class="m-tab-inner">
+              <CastleIcon size={16} />
+              <span>{t('m.menu.soloTab')}</span>
+            </span>
           </button>
           <button
             type="button"
@@ -138,7 +160,10 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
             data-testid="tab-campaign"
             onClick={() => setModeTab('campaign')}
           >
-            🗺️ {t('m.menu.campaignTab')}
+            <span class="m-tab-inner">
+              <ScrollMapIcon size={16} />
+              <span>{t('m.menu.campaignTab')}</span>
+            </span>
           </button>
           <button
             type="button"
@@ -146,7 +171,10 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
             data-testid="tab-couch"
             onClick={() => setModeTab('couch')}
           >
-            🛋️ {t('m.menu.couchTab')}
+            <span class="m-tab-inner">
+              <CouchShieldsIcon size={16} />
+              <span>{t('m.menu.couchTab')}</span>
+            </span>
           </button>
         </div>
 
@@ -169,19 +197,24 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                     <div class="m-campaign-card-head">
                       <div>
                         <div class="m-campaign-title-row">
+                          <span class="m-chapter-seal" aria-hidden="true">
+                            {m.order === 1 ? 'I' : 'II'}
+                          </span>
                           <b>{t(m.titleKey as TranslationKey)}</b>
-                          {done && <span class="m-done-pill">✅ {t('m.campaign.completed')}</span>}
+                          {done && <span class="m-done-pill">{t('m.campaign.completed')}</span>}
                           {!done && !m.hasEnemy && (
                             <span class="m-tut-pill">{t('m.campaign.tutorialBadge')}</span>
                           )}
                         </div>
                         <small class="m-campaign-sub">{t(m.subtitleKey as TranslationKey)}</small>
                       </div>
-                      <span class="m-size-chip">{m.mapSize}×{m.mapSize}</span>
+                      <span class="m-size-chip">
+                        {m.mapSize}×{m.mapSize}
+                      </span>
                     </div>
                     <p class="m-campaign-desc">{t(m.descKey as TranslationKey)}</p>
                     {m.order === 2 && !c1Done && (
-                      <div class="m-campaign-note">💡 {t('m.campaign.recommendedOrder')}</div>
+                      <div class="m-campaign-note">{t('m.campaign.recommendedOrder')}</div>
                     )}
                     <button
                       type="button"
@@ -189,7 +222,8 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                       data-testid={`btn-start-campaign-${m.id}`}
                       onClick={() => store.commands.startCampaignMission(m.id)}
                     >
-                      ▶ {t('m.campaign.startMission')}
+                      <PlayIcon size={15} />
+                      <span>{t('m.campaign.startMission')}</span>
                     </button>
                   </div>
                 );
@@ -202,7 +236,8 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                 data-testid="btn-continue-save"
                 onClick={() => store.commands.continueSavedGame()}
               >
-                💾 {t('m.menu.continue')}
+                <SaveIcon size={15} />
+                <span>{t('m.menu.continue')}</span>
               </button>
             )}
           </div>
@@ -210,24 +245,27 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
 
         {modeTab === 'solo' && (
           <div class="m-menu-body">
-            <label class="m-field-label">{t('m.menu.faction')}</label>
-            <div class="m-nation-grid">
-              {NATIONS.map((n) => (
-                <button
-                  type="button"
-                  key={n}
-                  class={`m-nation-btn ${nation === n ? 'active' : ''}`}
-                  data-testid={`nation-${n}`}
-                  onClick={() => setNation(n)}
-                >
-                  <span class="m-dot" style={{ background: NATION_META[n].color }} />
-                  <b>{t(NATION_NAME_KEYS[n])}</b>
-                  <small>{t(NATION_TAG_KEYS[n])}</small>
-                </button>
-              ))}
+            <div>
+              <label class="m-field-label">{t('m.menu.faction')}</label>
+              <div class="m-nation-grid">
+                {NATIONS.map((n) => (
+                  <button
+                    type="button"
+                    key={n}
+                    class={`m-nation-btn ${nation === n ? 'active' : ''}`}
+                    style={{ '--nation-accent': NATION_META[n].color } as Record<string, string>}
+                    data-testid={`nation-${n}`}
+                    onClick={() => setNation(n)}
+                  >
+                    <FactionEmblem nation={n} size={30} />
+                    <b>{t(NATION_NAME_KEYS[n])}</b>
+                    <small>{t(NATION_TAG_KEYS[n])}</small>
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div class="m-row-2">
+            <div class="m-row-2 m-stack-mobile">
               <div>
                 <label class="m-field-label">{t('m.menu.aiOpponents')}</label>
                 <div class="m-seg-group full">
@@ -261,22 +299,24 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
               </div>
             </div>
 
-            <label class="m-field-label">{t('m.menu.mapSize')}</label>
-            <div class="m-seg-group full">
-              {([
-                [56, 'm.menu.sizeCozy'],
-                [72, 'm.menu.sizeStandard'],
-                [88, 'm.menu.sizeBig'],
-              ] as Array<[MapSizeOption, TranslationKey]>).map(([sz, lblKey]) => (
-                <button
-                  type="button"
-                  key={sz}
-                  class={`m-seg-btn ${mapSize === sz ? 'active' : ''}`}
-                  onClick={() => setMapSize(sz)}
-                >
-                  {t(lblKey)} ({sz})
-                </button>
-              ))}
+            <div>
+              <label class="m-field-label">{t('m.menu.mapSize')}</label>
+              <div class="m-seg-group full">
+                {([
+                  [56, 'm.menu.sizeCozy'],
+                  [72, 'm.menu.sizeStandard'],
+                  [88, 'm.menu.sizeBig'],
+                ] as Array<[MapSizeOption, TranslationKey]>).map(([sz, lblKey]) => (
+                  <button
+                    type="button"
+                    key={sz}
+                    class={`m-seg-btn ${mapSize === sz ? 'active' : ''}`}
+                    onClick={() => setMapSize(sz)}
+                  >
+                    {t(lblKey)} ({sz})
+                  </button>
+                ))}
+              </div>
             </div>
 
             <button
@@ -285,7 +325,8 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
               data-testid="btn-start-solo"
               onClick={() => store.commands.startSoloMatch(nation, mapSize, aiCount, difficulty)}
             >
-              ▶ {t('m.menu.startSolo')}
+              <PlayIcon size={15} />
+              <span>{t('m.menu.startSolo')}</span>
             </button>
 
             {state.hasSave && (
@@ -295,7 +336,8 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                 data-testid="btn-continue-save"
                 onClick={() => store.commands.continueSavedGame()}
               >
-                💾 {t('m.menu.continue')}
+                <SaveIcon size={15} />
+                <span>{t('m.menu.continue')}</span>
               </button>
             )}
           </div>
@@ -305,37 +347,42 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
           <div class="m-menu-body">
             {!state.mpRoom ? (
               <>
-                <label class="m-field-label">{t('m.menu.yourFaction')}</label>
-                <div class="m-nation-grid">
-                  {NATIONS.map((n) => (
-                    <button
-                      type="button"
-                      key={n}
-                      class={`m-nation-btn ${nation === n ? 'active' : ''}`}
-                      onClick={() => setNation(n)}
-                    >
-                      <span class="m-dot" style={{ background: NATION_META[n].color }} />
-                      <b>{t(NATION_NAME_KEYS[n])}</b>
-                    </button>
-                  ))}
+                <div>
+                  <label class="m-field-label">{t('m.menu.yourFaction')}</label>
+                  <div class="m-nation-grid">
+                    {NATIONS.map((n) => (
+                      <button
+                        type="button"
+                        key={n}
+                        class={`m-nation-btn ${nation === n ? 'active' : ''}`}
+                        style={{ '--nation-accent': NATION_META[n].color } as Record<string, string>}
+                        onClick={() => setNation(n)}
+                      >
+                        <FactionEmblem nation={n} size={30} />
+                        <b>{t(NATION_NAME_KEYS[n])}</b>
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <label class="m-field-label">{t('m.menu.couchMode')}</label>
-                <div class="m-seg-group full">
-                  <button
-                    type="button"
-                    class={`m-seg-btn ${couchMode === 'coop' ? 'active' : ''}`}
-                    onClick={() => setCouchMode('coop')}
-                  >
-                    🤝 {t('m.menu.coopVsAi')}
-                  </button>
-                  <button
-                    type="button"
-                    class={`m-seg-btn ${couchMode === 'pvp' ? 'active' : ''}`}
-                    onClick={() => setCouchMode('pvp')}
-                  >
-                    ⚔️ {t('m.menu.pvpFfa')}
-                  </button>
+                <div>
+                  <label class="m-field-label">{t('m.menu.couchMode')}</label>
+                  <div class="m-seg-group full">
+                    <button
+                      type="button"
+                      class={`m-seg-btn ${couchMode === 'coop' ? 'active' : ''}`}
+                      onClick={() => setCouchMode('coop')}
+                    >
+                      {t('m.menu.coopVsAi')}
+                    </button>
+                    <button
+                      type="button"
+                      class={`m-seg-btn ${couchMode === 'pvp' ? 'active' : ''}`}
+                      onClick={() => setCouchMode('pvp')}
+                    >
+                      {t('m.menu.pvpFfa')}
+                    </button>
+                  </div>
                 </div>
 
                 <button
@@ -352,10 +399,13 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                     }
                   }}
                 >
-                  🛋️ {t('m.menu.hostRoomQr')}
+                  <CouchShieldsIcon size={16} />
+                  <span>{t('m.menu.hostRoomQr')}</span>
                 </button>
 
-                <div class="m-divider">{t('m.menu.orJoin')}</div>
+                <div class="m-divider">
+                  <span>{t('m.menu.orJoin')}</span>
+                </div>
 
                 <div class="m-join-row">
                   <input
@@ -411,10 +461,10 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                       >
                         {s.kind === 'human'
                           ? s.connected
-                            ? `📱 ${t('m.menu.seatJoined')}`
-                            : `📱 ${t('m.menu.seatEmpty')}`
+                            ? t('m.menu.seatJoined')
+                            : t('m.menu.seatEmpty')
                           : s.kind === 'ai'
-                            ? `🤖 ${t('m.menu.seatAi')}`
+                            ? t('m.menu.seatAi')
                             : `— ${t('m.menu.seatOff')}`}
                       </button>
                       {s.kind !== 'empty' && (
@@ -456,7 +506,8 @@ export function MainMenu({ state, store }: { state: GameStoreState; store: GameS
                       data-testid="btn-launch-couch"
                       onClick={() => store.commands.launchCouchRoomMatch()}
                     >
-                      ▶ {t('m.menu.startMatch')}
+                      <PlayIcon size={15} />
+                      <span>{t('m.menu.startMatch')}</span>
                     </button>
                   ) : (
                     <div class="m-waiting-pill">{t('m.menu.waitingHost')}</div>

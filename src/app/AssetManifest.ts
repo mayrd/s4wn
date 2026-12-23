@@ -1,5 +1,5 @@
 /**
- * S4WN v3 — Mobile Isometric Asset Manifest
+ * SCE — Settlers Couch Edition (Mobile Isometric Asset Manifest)
  *
  * Pure, zero-dependency manifest of every runtime sprite atlas, nation pack,
  * and PWA UI asset. Validated at build time by `scripts/validate_assets.mjs`.
@@ -122,9 +122,15 @@ export const SPRITE_ATLASES = {
 
 export const UI_ASSETS = {
   favicon: '/ui/favicon.ico',
+  favicon16: '/ui/favicon-16x16.png',
+  favicon32: '/ui/favicon-32x32.png',
   favicon256: '/ui/favicon-256.png',
   appleTouchIcon: '/ui/apple-touch-icon.png',
+  icon192: '/ui/icon-192x192.png',
+  icon512: '/ui/icon-512x512.png',
+  logo: '/ui/logo-256.png',
   manifest: '/ui/manifest.json',
+  splash: '/ui/splash.png',
 } as const;
 
 export const NATION_PACKS = {

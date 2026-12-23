@@ -10,6 +10,7 @@ import { ArmyDrawer, EconomyDrawer, MapDrawer, SettlersDrawer } from './MobileDr
 import { PauseModal } from './PauseModal';
 import { OutcomeModal } from './OutcomeModal';
 import { CampaignHud } from './CampaignHud';
+import { CastleIcon } from './MenuIcons';
 import { i18n, useTranslation } from '../i18n/i18n';
 import { tGameAlert } from '../i18n/gameNames';
 
@@ -24,7 +25,7 @@ export class AppErrorBoundary extends Component<
   }
 
   componentDidCatch(err: unknown): void {
-    console.error('S4WN UI render error:', err);
+    console.error('SCE UI render error:', err);
   }
 
   render() {
@@ -32,7 +33,7 @@ export class AppErrorBoundary extends Component<
       return (
         <div class="m-modal-backdrop" style={{ pointerEvents: 'auto' }}>
           <div class="m-modal-card">
-            <h2>S4WN</h2>
+            <h2>Settlers Couch Edition (SCE)</h2>
             <p class="m-muted">{i18n.t('m.toast.loadFailed')}</p>
             <button
               type="button"
@@ -105,7 +106,7 @@ export function App({ store }: { store: GameStore }) {
           aria-label={t('m.zoom.centerCastle')}
           onClick={() => store.commands.focusCastle()}
         >
-          🏰
+          <CastleIcon size={19} />
         </button>
         <button
           type="button"

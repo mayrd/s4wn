@@ -60,7 +60,7 @@ export class ErrorHandler {
                    (document.documentElement?.dataset?.dev === 'true' || 
                     typeof process !== 'undefined' && process.env.NODE_ENV !== 'production');
      if (isDev) {
-       console.group('%c 🚨 S4WN CRITICAL ERROR ', 'background: #ff0000; color: #ffffff; font-weight: bold; font-size: 14px;');
+       console.group('%c 🚨 SCE CRITICAL ERROR ', 'background: #ff0000; color: #ffffff; font-weight: bold; font-size: 14px;');
        console.error(`Type: ${type}`);
        console.error(`Message: ${message}`);
        console.error(`Stack: ${stack}`);

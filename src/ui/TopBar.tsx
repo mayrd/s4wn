@@ -1,6 +1,7 @@
 import { GameStore, GameStoreState } from '../app/GameStore';
 import { ResourceType } from '../economy/types';
 import { ResourceIcon, SettlerIcon } from './ResourceIcon';
+import { GearIcon } from './MenuIcons';
 import { useTranslation } from '../i18n/i18n';
 import { tResourceName } from '../i18n/gameNames';
 
@@ -101,7 +102,7 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
           aria-label={t('top.menu')}
           data-testid="btn-menu"
         >
-          ⚙
+          <GearIcon size={18} />
         </button>
       </div>
 
