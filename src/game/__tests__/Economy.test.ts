@@ -151,24 +151,25 @@ describe('Economy — building placement', () => {
     expect(b2!.index).toBeGreaterThan(b1!.index);
   });
 
-  test('tryPlaceBuilding enforces walkable corridors horizontally and south diagonally', () => {
+  test('tryPlaceBuilding enforces tighter isotropic walkable corridors', () => {
     const economy = new Economy();
     const map = makeBuildableMap(14, 14, 1);
     const first = economy.tryPlaceBuilding(BuildingType.Woodcutter, 5, 5, map, 1);
     expect(first).not.toBeNull();
 
-    // Too close: adjacent, 2 tiles away, or directly south (3, 3) blocking front doorway
+    // Too close: adjacent, diagonal (1,1), or 2 tiles away (< 2.3)
     expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 6, 5, map, 1)).toBeNull();
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 6, 6, map, 1)).toBeNull();
     expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 7, 5, map, 1)).toBeNull();
-    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 8, map, 1)).toBeNull();
 
-    // Clean walkable corridor (Small+Small at dx=4, Castle at (5,5) + Small at (10,5)) succeeds
-    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 9, 5, map, 1)).not.toBeNull();
+    // Clean walkable corridor (Small+Small at dx=3 or diagonal (2,2)) succeeds
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 5, map, 1)).not.toBeNull();
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 8, map, 1)).not.toBeNull();
 
     const castleEco = new Economy();
     expect(castleEco.tryPlaceBuilding(BuildingType.Castle, 5, 5, map, 1)).not.toBeNull();
     expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 8, 5, map, 1)).toBeNull();
-    expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 10, 5, map, 1)).not.toBeNull();
+    expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 9, 5, map, 1)).not.toBeNull();
   });
 
   test('getBuilding / getBuildingAt / getBuildingsByKind', () => {

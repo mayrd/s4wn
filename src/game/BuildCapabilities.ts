@@ -43,16 +43,18 @@ export interface BuildingClearance {
   screenHalfH: number;
 }
 
-export const CORRIDOR_SCREEN_PAD_X = 28;
-export const CORRIDOR_SCREEN_PAD_Y = 24;
+export const CORRIDOR_SCREEN_PAD_X = 0;
+export const CORRIDOR_SCREEN_PAD_Y = 0;
 export const MINE_CORRIDOR_SCREEN_PAD_X = 0;
 export const MINE_CORRIDOR_SCREEN_PAD_Y = 0;
-export const DECORATION_CLEARANCE_RADIUS = 1.0;
+export const DECORATION_CLEARANCE_RADIUS = 0.85;
 
-const LARGE_CLEARANCE: BuildingClearance = { tileRadius: 2.6, screenHalfW: 70, screenHalfH: 54 };
-const MEDIUM_CLEARANCE: BuildingClearance = { tileRadius: 2.0, screenHalfW: 55, screenHalfH: 44 };
-const SMALL_CLEARANCE: BuildingClearance = { tileRadius: 1.9, screenHalfW: 48, screenHalfH: 38 };
-const MINE_CLEARANCE: BuildingClearance = { tileRadius: 1.0, screenHalfW: 36, screenHalfH: 24 };
+// Strictly 2:1 isotropic clearances so buildings sit tightly together while keeping
+// at least 1–2 walkable tiles between every pair in all 8 directions (no stretched vertical egg).
+const LARGE_CLEARANCE: BuildingClearance = { tileRadius: 1.9, screenHalfW: 56, screenHalfH: 28 };
+const MEDIUM_CLEARANCE: BuildingClearance = { tileRadius: 1.35, screenHalfW: 40, screenHalfH: 20 };
+const SMALL_CLEARANCE: BuildingClearance = { tileRadius: 1.15, screenHalfW: 34, screenHalfH: 17 };
+const MINE_CLEARANCE: BuildingClearance = { tileRadius: 1.0, screenHalfW: 30, screenHalfH: 15 };
 
 const LARGE_CLEARANCE_TYPES = new Set<BuildingType>([
   BuildingType.Castle,
@@ -95,6 +97,13 @@ export function getBuildingClearance(kind?: BuildingType): BuildingClearance {
   return MEDIUM_CLEARANCE;
 }
 
+export function getBuildingHelpSpriteKind(kind: BuildingType): 'small' | 'medium' | 'large' | 'mine' {
+  if (MINE_TYPES.has(kind)) return 'mine';
+  if (LARGE_CLEARANCE_TYPES.has(kind)) return 'large';
+  if (SMALL_CLEARANCE_TYPES.has(kind)) return 'small';
+  return 'medium';
+}
+
 export function getBuildingFootprintRadius(kind: BuildingType): number {
   return kind === BuildingType.Castle ||
     kind === BuildingType.Fortress ||
@@ -129,8 +138,11 @@ export function hasBuildingCorridorClearance(
     const dx = x - b.x;
     const dy = y - b.y;
     const cB = getBuildingClearance(b.kind);
-    if (Math.hypot(dx, dy) < cA.tileRadius + cB.tileRadius) return false;
+    const minTileDist = cA.tileRadius + cB.tileRadius;
+    if (Math.hypot(dx, dy) < minTileDist) return false;
 
+    // Strictly 2:1-proportional isometric screen check (reqX = minTileDist * 30, reqY = reqX / 2)
+    // so clearance stays 100% isotropic across all 8 directions with zero padding distortion.
     const bothMines =
       candidateKind !== undefined &&
       b.kind !== undefined &&
@@ -141,8 +153,8 @@ export function hasBuildingCorridorClearance(
 
     const sx = (dx - dy) * 32;
     const sy = (dx + dy) * 16;
-    const reqX = cA.screenHalfW + cB.screenHalfW + padX;
-    const reqY = cA.screenHalfH + cB.screenHalfH + padY;
+    const reqX = minTileDist * 30 + padX;
+    const reqY = reqX * 0.5 + padY;
     if ((sx / reqX) * (sx / reqX) + (sy / reqY) * (sy / reqY) < 1.0) return false;
   }
   return true;
@@ -258,17 +270,10 @@ export function isBuildingCompatibleWithTile(
   return cap === 'flat' || cap === 'harbor';
 }
 
-const WORLD_CELL_OFFSETS: ReadonlyArray<readonly [number, number]> = [
-  [0, 0],
-  [1, 0],
-  [0, 1],
-  [1, 1],
-];
-
 /**
  * Scan valid placement spots across world bounds `[minX..maxX] × [minY..maxY]` on a
- * strictly world-fixed lattice (`cellStep = 2` -> even-aligned 2×2 cells) so build-help
- * icons remain 100% anchored to world tiles and NEVER jump or flip parity when scrolling.
+ * strictly world-aligned uniform lattice (`cellStep = 1` -> every valid tile;
+ * `cellStep > 1` -> exact multiples of `step` with zero off-lattice zigzag fallback).
  */
 export function scanBuildSpotsInBounds(
   map: GameMap,
@@ -293,27 +298,12 @@ export function scanBuildSpotsInBounds(
   const spots: Array<{ x: number; y: number; cap: TileBuildCapability }> = [];
 
   for (let gy = startY; gy <= clampedMaxY; gy += step) {
+    if (gy < clampedMinY) continue;
     for (let gx = startX; gx <= clampedMaxX; gx += step) {
-      if (step === 1) {
-        if (gx < clampedMinX || gy < clampedMinY) continue;
-        if (!isBuildingCompatibleWithTile(kind, map, buildings, gx, gy, ownerId, blockedLandmark)) continue;
-        const cap = evaluateTileCapability(map, buildings, gx, gy, ownerId, kind, blockedLandmark);
-        spots.push({ x: gx, y: gy, cap });
-        continue;
-      }
-
-      // World-fixed 2×2 cell: pick the first deterministic valid tile so open meadows sit on
-      // a steady even lattice while narrow odd-tile coasts/mountain ridges still get stable icons.
-      for (const [ox, oy] of WORLD_CELL_OFFSETS) {
-        if (ox >= step || oy >= step) continue;
-        const tx = gx + ox;
-        const ty = gy + oy;
-        if (tx < clampedMinX || tx > clampedMaxX || ty < clampedMinY || ty > clampedMaxY) continue;
-        if (!isBuildingCompatibleWithTile(kind, map, buildings, tx, ty, ownerId, blockedLandmark)) continue;
-        const cap = evaluateTileCapability(map, buildings, tx, ty, ownerId, kind, blockedLandmark);
-        spots.push({ x: tx, y: ty, cap });
-        break;
-      }
+      if (gx < clampedMinX) continue;
+      if (!isBuildingCompatibleWithTile(kind, map, buildings, gx, gy, ownerId, blockedLandmark)) continue;
+      const cap = evaluateTileCapability(map, buildings, gx, gy, ownerId, kind, blockedLandmark);
+      spots.push({ x: gx, y: gy, cap });
     }
   }
 

@@ -81,6 +81,7 @@ import {
 } from './BuildingSilhouettes';
 import {
   scanBuildSpotsInBounds,
+  getBuildingHelpSpriteKind,
   getBuildingInfluenceRadius,
   hasOutdoorWorkArea,
   isMineBuilding,
@@ -1752,44 +1753,56 @@ export class IsoWorldRenderer {
     const localPlayerId = loop.localPlayerId;
 
     if (overlay.placingBuilding !== null) {
-      const isMine = isMineBuilding(overlay.placingBuilding);
-      // Quantize viewport bounds outward to world-fixed 4-tile chunks so build-help icons
-      // stay pinned to exact world coordinates and never jump or pop when scrolling.
+      const placingKind = overlay.placingBuilding;
+      const isMine = isMineBuilding(placingKind);
+      const helpKind = getBuildingHelpSpriteKind(placingKind);
+      // Quantize viewport bounds outward to world-fixed 4-tile chunks so the uniform 1×1
+      // isometric build grid stays pinned to exact tile coordinates while scrolling.
       const cMinX = Math.max(0, Math.floor((bounds.minX - 2) / 4) * 4);
       const cMaxX = Math.min(map.width - 1, Math.ceil((bounds.maxX + 2) / 4) * 4);
       const cMinY = Math.max(0, Math.floor((bounds.minY - 2) / 4) * 4);
       const cMaxY = Math.min(map.height - 1, Math.ceil((bounds.maxY + 2) / 4) * 4);
-      const cacheKey = `${overlay.placingBuilding}:${localPlayerId}:${loop.economy.buildings.length}:${cMinX},${cMaxX},${cMinY},${cMaxY}:${Math.floor(loop.state.ticks / 4)}`;
+      let activeBuildingHash = 0;
+      for (const b of loop.economy.buildings) {
+        if (b.hp > 0) {
+          activeBuildingHash = (activeBuildingHash * 31 + b.index * 7 + b.x * 13 + b.y * 17) | 0;
+        }
+      }
+      const cacheKey = `${placingKind}:${localPlayerId}:${loop.economy.buildings.length}:${activeBuildingHash}:${cMinX},${cMaxX},${cMinY},${cMaxY}:${Math.floor(loop.state.ticks / 4)}`;
       if (cacheKey !== this.cachedBuildKey) {
         this.cachedBuildKey = cacheKey;
         const spots = scanBuildSpotsInBounds(
           map,
           loop.economy.buildings,
-          overlay.placingBuilding,
+          placingKind,
           cMinX,
           cMaxX,
           cMinY,
           cMaxY,
           localPlayerId,
-          2,
+          1,
           loop.economy.blockedLandmark,
         );
         this.cachedBuildSpots = spots.map((s) => ({
           x: s.x,
           y: s.y,
-          kind: isMine || s.cap === 'mine' ? 'mine' : 'medium',
+          kind: s.cap === 'mine' ? 'mine' : helpKind,
         }));
       }
 
-      const pulse = 0.85 + Math.sin(this.elapsed * 5) * 0.1;
+      const pulse = 0.88 + Math.sin(this.elapsed * 4.5) * 0.08;
+      const cellFill = isMine ? 0x62b4ff : 0x5be88a;
+      const cellStroke = isMine ? 0x8ccaff : 0x88f5ad;
       for (const s of this.cachedBuildSpots) {
         if (s.x < bounds.minX - 1 || s.x > bounds.maxX + 1 || s.y < bounds.minY - 1 || s.y > bounds.maxY + 1) continue;
         const elev = hf.getTileElevation(s.x, s.y);
         const pos = tileToIso(s.x, s.y, elev);
+        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, cellFill, 0.08, cellStroke, 1.0, 0.28);
         const hSp = this.helpPool.acquire(this.sprites.get(`help_${s.kind}`));
         hSp.anchor.set(0.5, 0.5);
         hSp.position.set(pos.x, pos.y);
-        hSp.scale.set(0.68 * pulse);
+        hSp.scale.set(0.48 * pulse);
+        hSp.alpha = 0.88;
       }
     }
 
@@ -2953,6 +2966,7 @@ export class IsoWorldRenderer {
     fillAlpha: number,
     strokeColor?: number,
     strokeWidth = 1,
+    strokeAlpha = 0.9,
   ): void {
     g.poly([
       cx, cy - ISO_HALF_H,
@@ -2961,7 +2975,7 @@ export class IsoWorldRenderer {
       cx - ISO_HALF_W, cy,
     ]).fill({ color: fillColor, alpha: fillAlpha });
     if (strokeColor !== undefined) {
-      g.stroke({ color: strokeColor, width: strokeWidth, alpha: 0.9 });
+      g.stroke({ color: strokeColor, width: strokeWidth, alpha: strokeAlpha });
     }
   }
 
