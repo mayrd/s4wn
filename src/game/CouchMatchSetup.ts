@@ -9,7 +9,7 @@
 
 import { Map as GameMap } from './Map';
 import { GameLoop } from './GameLoop';
-import { BuildingData, Economy } from './Economy';
+import { BuildingData, Economy, STARTING_TOOLS } from './Economy';
 import { BuildingType, RESOURCE_COUNT, ResourceType, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { DifficultyLevel, EnemyAI } from './EnemyAI';
@@ -224,7 +224,7 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     stock[ResourceType.Planks] = seat.nation === 'vikings' ? 22 : 18;
     stock[ResourceType.Stone] = seat.nation === 'mayans' ? 26 : 18;
     stock[ResourceType.Bread] = 10;
-    stock[ResourceType.Tools] = 8;
+    stock[ResourceType.Tools] = STARTING_TOOLS;
     stock[ResourceType.IronIngots] = 4;
     stock[ResourceType.Coal] = 4;
     stock[ResourceType.Weapons] = 4;

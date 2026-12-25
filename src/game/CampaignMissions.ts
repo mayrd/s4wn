@@ -11,7 +11,7 @@
 
 import { Map as GameMap } from './Map';
 import { GameLoop } from './GameLoop';
-import { BuildingData, Economy } from './Economy';
+import { BuildingData, Economy, STARTING_TOOLS } from './Economy';
 import { BuildingType, RESOURCE_COUNT, ResourceType, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { EnemyAI, EnemyAIBehaviorOptions } from './EnemyAI';
@@ -478,7 +478,7 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
   stock1[ResourceType.Planks] = isCh1 ? 26 : 24;
   stock1[ResourceType.Stone] = 20;
   stock1[ResourceType.Bread] = 12;
-  stock1[ResourceType.Tools] = 10;
+  stock1[ResourceType.Tools] = STARTING_TOOLS;
   stock1[ResourceType.IronIngots] = 4;
   stock1[ResourceType.Coal] = 4;
   stock1[ResourceType.Weapons] = 4;

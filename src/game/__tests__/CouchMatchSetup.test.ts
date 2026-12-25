@@ -128,4 +128,34 @@ describe('CouchMatchSetup (2–4 Players + AI + Teams)', () => {
     loop.update(GameLoop.BASE_TICK_INTERVAL + 0.01);
     assertP1BorderVisible();
   });
+
+  test('all game modes start with STARTING_TOOLS (14) to staff the full bootstrap chain', async () => {
+    const { Economy, STARTING_TOOLS } = await import('../Economy');
+    const { createRomanSkirmish } = await import('../SkirmishSetup');
+    const { createCampaignMatch } = await import('../CampaignMissions');
+
+    expect(STARTING_TOOLS).toBe(14);
+    expect(new Economy().getResource(ResourceType.Tools)).toBe(STARTING_TOOLS);
+    expect(new Economy().getResource(ResourceType.Tools, 2)).toBe(STARTING_TOOLS);
+
+    const couch = createCouchMatch({
+      width: 64,
+      height: 64,
+      localPlayerId: 1,
+      seats: [
+        { playerId: 1, kind: 'human', nation: 'romans', team: 1 },
+        { playerId: 2, kind: 'human', nation: 'vikings', team: 1 },
+      ],
+    });
+    expect(couch.economy.getResource(ResourceType.Tools, 1)).toBe(STARTING_TOOLS);
+    expect(couch.economy.getResource(ResourceType.Tools, 2)).toBe(STARTING_TOOLS);
+
+    const skirmish = createRomanSkirmish();
+    expect(skirmish.economy.getResource(ResourceType.Tools, 1)).toBe(STARTING_TOOLS);
+
+    const c1 = createCampaignMatch('c1_beginning');
+    const c2 = createCampaignMatch('c2_neighbor_gate');
+    expect(c1.economy.getResource(ResourceType.Tools, 1)).toBe(STARTING_TOOLS);
+    expect(c2.economy.getResource(ResourceType.Tools, 1)).toBe(STARTING_TOOLS);
+  });
 });
