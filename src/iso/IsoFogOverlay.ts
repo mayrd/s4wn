@@ -59,7 +59,7 @@ export class IsoFogOverlay {
       resource: this.fogCanvas,
       scaleMode: 'linear',
     });
-    this.fogTexture = new Texture({ source: this.fogSource });
+    this.fogTexture = new Texture({ source: this.fogSource, dynamic: true });
 
     this.sprite = new Sprite(this.fogTexture);
     this.sprite.eventMode = 'none';
@@ -77,6 +77,7 @@ export class IsoFogOverlay {
     this.shroudCanvas.width = cw;
     this.shroudCanvas.height = ch;
     this.fogSource.resize(cw, ch);
+    this.fogTexture.update();
   }
 
   private computeExploredHash(map: GameLoop['map']): number {
