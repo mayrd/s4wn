@@ -170,4 +170,64 @@ describe('IsoTerrainHeight', () => {
       }
     }
   });
+
+  test('renders Terrain.Forest on identical meadow grass & foothill sprites as Terrain.Grass', () => {
+    const flatInfo = {
+      baseElev: 0,
+      centerElev: 0,
+      slopeMask: 0,
+      rockCorners: 0,
+      snowCorners: 0,
+      isSloped: false,
+    };
+    for (let ty = 0; ty < 4; ty++) {
+      for (let tx = 0; tx < 4; tx++) {
+        const grassKey = resolveTerrainSpriteKey(Terrain.Grass, tx, ty, 0, flatInfo);
+        const forestKey = resolveTerrainSpriteKey(Terrain.Forest, tx, ty, 0, flatInfo);
+        expect(forestKey).toBe(grassKey);
+        expect(forestKey.startsWith('grass_')).toBe(true);
+      }
+    }
+
+    for (let mask = 1; mask <= 14; mask++) {
+      const slopeInfo = {
+        baseElev: 0,
+        centerElev: 0.5,
+        slopeMask: mask,
+        rockCorners: 0,
+        snowCorners: 0,
+        isSloped: true,
+      };
+      const foothillInfo = {
+        baseElev: 0,
+        centerElev: 0.5,
+        slopeMask: mask,
+        rockCorners: 2,
+        snowCorners: 0,
+        isSloped: true,
+      };
+      const sGrass = resolveTerrainSpriteKey(Terrain.Grass, 1, 2, 0, slopeInfo);
+      const sForest = resolveTerrainSpriteKey(Terrain.Forest, 1, 2, 0, slopeInfo);
+      expect(sForest).toBe(sGrass);
+      expect(sForest).not.toMatch(/forest_/);
+
+      const fGrass = resolveTerrainSpriteKey(Terrain.Grass, 1, 2, 0, foothillInfo);
+      const fForest = resolveTerrainSpriteKey(Terrain.Forest, 1, 2, 0, foothillInfo);
+      expect(fForest).toBe(fGrass);
+      expect(fForest).not.toMatch(/forest_/);
+    }
+
+    const map = makeDiscMap(12, 3, Terrain.Mountain, 2);
+    const hf0 = getTerrainHeightfield(map);
+    const beforeElev = hf0.getTileElevation(2, 2);
+    const beforeMask = hf0.getTileInfo(2, 2).slopeMask;
+    map.setTerrain(2, 2, Terrain.Forest);
+    const hf1 = getTerrainHeightfield(map);
+    expect(hf1).toBe(hf0);
+    expect(hf1.getTileElevation(2, 2)).toBe(beforeElev);
+    expect(hf1.getTileInfo(2, 2).slopeMask).toBe(beforeMask);
+    map.setTerrain(2, 2, Terrain.Grass);
+    const hf2 = getTerrainHeightfield(map);
+    expect(hf2).toBe(hf0);
+  });
 });

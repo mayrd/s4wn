@@ -1728,15 +1728,17 @@ export class IsoGameSession {
 
   getMinimapData() {
     const map = this.loop.map;
-    const tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean }> = [];
+    const tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean; hasTree: boolean }> = [];
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const t = map.get(x, y);
+        const tree = map.worldResources.getTreeAt(map, x, y);
         tiles.push({
           terrain: t?.terrain ?? Terrain.Grass,
           territory: t?.territory ?? 0,
           explored: this.loop.state.showFullMap || map.isExplored(x, y),
           visible: this.loop.state.showFullMap || (t?.visibility ?? 0) > 0,
+          hasTree: tree !== null && tree.stage !== 'stump',
         });
       }
     }

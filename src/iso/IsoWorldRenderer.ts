@@ -251,6 +251,10 @@ function isWater(t: Terrain | undefined): boolean {
   return t === Terrain.Water || t === Terrain.DeepWater;
 }
 
+function isMeadow(t: Terrain): boolean {
+  return t === Terrain.Grass || t === Terrain.Forest;
+}
+
 export class IsoWorldRenderer {
   public readonly app: Application;
   public readonly sprites = new IsoSpriteBank();
@@ -440,7 +444,7 @@ export class IsoWorldRenderer {
           bSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
           bSp.position.set(tilePos.x, tilePos.y);
           bSp.zIndex = tx + ty;
-          if (tile.terrain === Terrain.Grass && !tileInfo.isSloped) {
+          if (isMeadow(tile.terrain) && !tileInfo.isSloped) {
             bSp.tint = macroMeadowTint(tx, ty);
           }
           continue;
@@ -452,7 +456,7 @@ export class IsoWorldRenderer {
         tSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
         tSp.position.set(tilePos.x, tilePos.y);
         tSp.zIndex = tx + ty;
-        if (tile.terrain === Terrain.Grass && !tileInfo.isSloped) {
+        if (isMeadow(tile.terrain) && !tileInfo.isSloped) {
           tSp.tint = macroMeadowTint(tx, ty);
         }
         if (curIsWater && waterBlend > 0.03) {
@@ -464,7 +468,7 @@ export class IsoWorldRenderer {
           wNextSp.zIndex = -1000 + tx + ty;
         }
 
-        // Cardinal biome transitions (Shoreline sand, crossfaded surf foam, deep-water, flat forest & scree blends)
+        // Cardinal biome transitions (Shoreline sand, crossfaded surf foam, deep-water & scree blends)
         const nT = map.get(tx, ty - 1)?.terrain;
         const eT = map.get(tx + 1, ty)?.terrain;
         const sT = map.get(tx, ty + 1)?.terrain;
@@ -507,17 +511,8 @@ export class IsoWorldRenderer {
             sSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
             sSp.position.set(pos.x, pos.y);
             sSp.zIndex = 12;
-          } else if (tile.terrain === Terrain.Grass && nt === Terrain.Forest && !tileInfo.isSloped) {
-            const nInfo = hf.getTileInfo(nx, ny);
-            if (!nInfo.isSloped) {
-              const fSp = this.blendPool.acquire(this.sprites.get(`forest_edge_${side}`));
-              fSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-              fSp.position.set(pos.x, pos.y);
-              fSp.alpha = 0.72;
-              fSp.zIndex = 10;
-            }
           } else if (
-            tile.terrain === Terrain.Grass &&
+            isMeadow(tile.terrain) &&
             nt === Terrain.Mountain &&
             !tileInfo.isSloped &&
             tileInfo.baseElev === 0
@@ -633,53 +628,53 @@ export class IsoWorldRenderer {
             }
           }
 
-          if (!tree && !stone) {
-            if (tile.terrain === Terrain.Forest && hash < 24) {
-              const isFern = hash < 21;
-              const pSp = this.worldPool.acquire(this.sprites.get(isFern ? 'tuft_fern_0' : 'fallen_log'));
+          if (!tree && !stone && isMeadow(tile.terrain) && roadWear < FOOTPATH_VISIBLE_WEAR) {
+            const flip = ((tx * 3 + ty * 7) & 1) === 1 ? -1 : 1;
+            if (touchesWater && hash < 14) {
+              // Smoothly swaying cattail reeds along lakeshores & streams
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'reeds');
+              const rdSp = this.worldPool.acquire(this.sprites.get('shore_reeds_0'));
+              rdSp.anchor.set(0.5, 0.74);
+              rdSp.position.set(pos.x, pos.y);
+              rdSp.skew.set(w.skewX, 0);
+              rdSp.scale.set(flip, w.scaleYMul);
+              rdSp.zIndex = isoDepth(tx, ty, 4);
+            } else if (tile.terrain === Terrain.Forest && (hash === 19 || hash === 20)) {
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'fern');
+              const pSp = this.worldPool.acquire(this.sprites.get('tuft_fern_0'));
               pSp.anchor.set(0.5, 0.72);
               pSp.position.set(pos.x, pos.y);
-              if (isFern) {
-                const flip = ((tx * 3 + ty * 7) & 1) === 1 ? -1 : 1;
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'fern');
-                pSp.skew.set(w.skewX, 0);
-                pSp.scale.set(flip, w.scaleYMul);
-              }
+              pSp.skew.set(w.skewX, 0);
+              pSp.scale.set(flip, w.scaleYMul);
               pSp.zIndex = isoDepth(tx, ty, 3);
-            } else if (tile.terrain === Terrain.Grass && roadWear < FOOTPATH_VISIBLE_WEAR) {
-              const flip = ((tx * 3 + ty * 7) & 1) === 1 ? -1 : 1;
-              if (touchesWater && hash < 14) {
-                // Smoothly swaying cattail reeds along lakeshores & streams
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'reeds');
-                const rdSp = this.worldPool.acquire(this.sprites.get('shore_reeds_0'));
-                rdSp.anchor.set(0.5, 0.74);
-                rdSp.position.set(pos.x, pos.y);
-                rdSp.skew.set(w.skewX, 0);
-                rdSp.scale.set(flip, w.scaleYMul);
-                rdSp.zIndex = isoDepth(tx, ty, 4);
-              } else if (hash === 2 || hash === 15) {
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'flowers');
-                const flSp = this.worldPool.acquire(this.sprites.get('tuft_flowers_0'));
-                flSp.anchor.set(0.5, 0.72);
-                flSp.position.set(pos.x, pos.y);
-                flSp.skew.set(w.skewX, 0);
-                flSp.scale.set(flip, w.scaleYMul);
-                flSp.zIndex = isoDepth(tx, ty, 2);
-              } else if (hash === 7) {
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'bush');
-                const bSp = this.worldPool.acquire(this.sprites.get('meadow_bush'));
-                bSp.anchor.set(0.5, 0.74);
-                bSp.position.set(pos.x, pos.y);
-                bSp.skew.set(w.skewX, 0);
-                bSp.scale.set(flip, w.scaleYMul);
-                bSp.zIndex = isoDepth(tx, ty, 4);
-              } else if (hash === 23) {
-                const stSp = this.worldPool.acquire(this.sprites.get('mossy_stones'));
-                stSp.anchor.set(0.5, 0.74);
-                stSp.position.set(pos.x, pos.y);
-                if (flip < 0) stSp.scale.x = -1;
-                stSp.zIndex = isoDepth(tx, ty, 3);
-              }
+            } else if (tile.terrain === Terrain.Forest && hash === 22) {
+              const pSp = this.worldPool.acquire(this.sprites.get('fallen_log'));
+              pSp.anchor.set(0.5, 0.72);
+              pSp.position.set(pos.x, pos.y);
+              if (flip < 0) pSp.scale.x = -1;
+              pSp.zIndex = isoDepth(tx, ty, 3);
+            } else if (hash === 2 || hash === 15) {
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'flowers');
+              const flSp = this.worldPool.acquire(this.sprites.get('tuft_flowers_0'));
+              flSp.anchor.set(0.5, 0.72);
+              flSp.position.set(pos.x, pos.y);
+              flSp.skew.set(w.skewX, 0);
+              flSp.scale.set(flip, w.scaleYMul);
+              flSp.zIndex = isoDepth(tx, ty, 2);
+            } else if (hash === 7) {
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'bush');
+              const bSp = this.worldPool.acquire(this.sprites.get('meadow_bush'));
+              bSp.anchor.set(0.5, 0.74);
+              bSp.position.set(pos.x, pos.y);
+              bSp.skew.set(w.skewX, 0);
+              bSp.scale.set(flip, w.scaleYMul);
+              bSp.zIndex = isoDepth(tx, ty, 4);
+            } else if (hash === 23) {
+              const stSp = this.worldPool.acquire(this.sprites.get('mossy_stones'));
+              stSp.anchor.set(0.5, 0.74);
+              stSp.position.set(pos.x, pos.y);
+              if (flip < 0) stSp.scale.x = -1;
+              stSp.zIndex = isoDepth(tx, ty, 3);
             }
           }
         }
