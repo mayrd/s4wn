@@ -385,6 +385,10 @@ export class ConstructionManager {
     if (building.constructionProgress >= 1.0) {
       building.constructionProgress = 1.0;
       building.isActive = true;
+      for (const cost of site.requiredMaterials) {
+        const disc = cost.resource as number;
+        building.inputBuffer[disc] = Math.max(0, (building.inputBuffer[disc] || 0) - cost.amount);
+      }
 
       // Free builder
       builder.state = UnitState.Idle;

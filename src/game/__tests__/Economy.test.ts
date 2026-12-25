@@ -656,5 +656,51 @@ describe('Economy — deferred-material construction (Settlers IV)', () => {
     const restoredSite = restored.getBuilding(site.index);
     expect(restoredSite?.constructionDeferredPayment).toBe(true);
   });
+
+  test('completed StorageYard consumes construction materials so inventory starts at 0 and tracks real stored stock', () => {
+    const map = makeBuildableMap(20, 20, 1);
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) {
+        map.get(x, y)!.elevation = 0;
+      }
+    }
+    const economy = new Economy();
+    economy.resources.fill(0);
+    economy.addResource(ResourceType.Planks, 10);
+    economy.addResource(ResourceType.Stone, 10);
+
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 6, 6, map, 1)!;
+    const cm = new ConstructionManager();
+    const um = new UnitManager();
+    cm.registerSite(yard.index, yard.kind, yard.x, yard.y, 1, map);
+
+    // Spawn builder and deliver exact required construction materials (4 Planks, 1 Stone)
+    const builder = um.spawnUnit(UnitKind.Settler, 6, 7);
+    builder.ownerId = 1;
+    yard.inputBuffer[ResourceType.Planks] = 4;
+    yard.inputBuffer[ResourceType.Stone] = 1;
+
+    for (let i = 0; i < 60; i++) {
+      cm.tick(um, economy, map);
+      if (yard.constructionProgress >= 1.0) break;
+    }
+    expect(yard.constructionProgress).toBe(1.0);
+    expect(yard.isActive).toBe(true);
+
+    // Build materials were consumed — freshly built StorageYard must show 0 stored for all 20 goods
+    const freshInv = economy.getStorageInventory(yard.index);
+    expect(freshInv).toHaveLength(20);
+    expect(freshInv.every(e => e.stored === 0 && e.allowed)).toBe(true);
+
+    // Subsequent deliveries appear accurately and decrement when dispatched
+    yard.inputBuffer[ResourceType.Wood] = 6;
+    yard.inputBuffer[ResourceType.Coal] = 4;
+    const stockedInv = economy.getStorageInventory(yard.index);
+    expect(stockedInv.find(e => e.resource === ResourceType.Wood)?.stored).toBe(6);
+    expect(stockedInv.find(e => e.resource === ResourceType.Coal)?.stored).toBe(4);
+
+    expect(economy.dispatchStockpileForDemand(ResourceType.Coal, 1, 10, 10)).toBe(true);
+    expect(economy.getStorageInventory(yard.index).find(e => e.resource === ResourceType.Coal)?.stored).toBe(3);
+  });
 });
 

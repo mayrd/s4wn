@@ -25,6 +25,7 @@ export interface ReplayCommand {
     | 'recruit_unit'
     | 'set_work_area'
     | 'toggle_pause_building'
+    | 'set_storage_filter'
     | 'demolish_building'
     | 'garrison_tower'
     | 'ungarrison_tower'

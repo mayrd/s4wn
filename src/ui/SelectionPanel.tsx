@@ -35,6 +35,9 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
     const canDemolish = isOwn && b.kind !== BuildingType.Castle;
     const housingBonus = isOwn ? buildingHousingCapacity(b.kind) : 0;
     const hpPct = Math.round((b.hp / Math.max(1, b.maxHp)) * 100);
+    const storageInv = isOwn && isComplete ? b.storageInventory : null;
+    const totalStored = storageInv ? storageInv.reduce((sum, e) => sum + e.stored, 0) : 0;
+    const stockedEntries = storageInv ? storageInv.filter((e) => e.stored > 0) : [];
     const prod = isOwn ? b.production : null;
     const prodStateLabel = prod
       ? prod.activityState === 'producing'
@@ -45,7 +48,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
       : null;
 
     return (
-      <section class="m-context-sheet" data-testid="selection-sheet">
+      <section class={`m-context-sheet ${storageInv ? 'is-storage' : ''}`} data-testid="selection-sheet">
         <div class="m-sheet-header">
           <div>
             <strong class="m-sheet-title">{tBuildingName(b.kind, locale)}</strong>
@@ -186,6 +189,74 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                     max: state.army.housingCap,
                   })
                 : `${t('sel.castleNote')} (${state.army.housingUsed}/${state.army.housingCap})`}
+            </div>
+          </div>
+        )}
+
+        {storageInv && (
+          <div class="m-prod-card m-storage-card" data-testid="storage-inventory-card">
+            <div class="m-storage-head">
+              <div class="m-storage-head-info">
+                <span class="m-prod-lbl">{t('sel.storageTitle')}</span>
+                <small class="m-storage-summary" data-testid="storage-summary">
+                  {t('sel.storageSummary', { stored: totalStored, cap: b.storageCapacityBonus })}
+                </small>
+              </div>
+              <div class="m-storage-bulk">
+                <button
+                  type="button"
+                  class="m-storage-bulk-btn"
+                  data-testid="btn-storage-allow-all"
+                  onClick={() => store.commands.setSelectedStorageAllAllowed(true)}
+                >
+                  {t('sel.storageAllowAll')}
+                </button>
+                <button
+                  type="button"
+                  class="m-storage-bulk-btn"
+                  data-testid="btn-storage-block-all"
+                  onClick={() => store.commands.setSelectedStorageAllAllowed(false)}
+                >
+                  {t('sel.storageBlockAll')}
+                </button>
+              </div>
+            </div>
+            {stockedEntries.length > 0 && (
+              <div class="m-storage-stocked" data-testid="storage-stocked-chips">
+                {stockedEntries.map((entry) => (
+                  <span
+                    key={entry.resource}
+                    class="m-prod-chip m-storage-stocked-chip"
+                    title={tResourceName(entry.resource, locale)}
+                  >
+                    <ResourceIcon resource={entry.resource} size={13} />
+                    <span>{tResourceName(entry.resource, locale)}</span>
+                    <b>{entry.stored}</b>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div class="m-vein-hint">{t('sel.storageHint')}</div>
+            <div class="m-storage-grid" data-testid="storage-inventory-grid">
+              {storageInv.map((entry) => (
+                <button
+                  key={entry.resource}
+                  type="button"
+                  class={`m-storage-item ${entry.stored > 0 ? 'has-stock' : ''} ${entry.allowed ? 'is-allowed' : 'is-blocked'}`}
+                  data-testid={`storage-row-${entry.resource}`}
+                  data-stored={entry.stored}
+                  data-allowed={entry.allowed ? 'true' : 'false'}
+                  title={`${tResourceName(entry.resource, locale)} · ${entry.allowed ? t('sel.storageAllowed') : t('sel.storageBlocked')}`}
+                  onClick={() => store.commands.toggleSelectedStorageResource(entry.resource)}
+                >
+                  <ResourceIcon resource={entry.resource} size={14} />
+                  <span class="m-storage-name">{tResourceName(entry.resource, locale)}</span>
+                  <b class="m-storage-count">{entry.stored}</b>
+                  <span class="m-storage-flag" aria-hidden="true">
+                    {entry.allowed ? '✓' : '✕'}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         )}
