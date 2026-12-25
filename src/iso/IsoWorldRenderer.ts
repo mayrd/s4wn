@@ -307,11 +307,23 @@ export class IsoWorldRenderer {
     return tr ? { x: tr.renderX, y: tr.renderY } : null;
   }
 
+  /** Force an immediate PixiJS renderer resize to match the game container bounds. */
+  syncViewportSize(): boolean {
+    if (!this.appInitialized || this.disposed) return false;
+    const target = this.boundCanvas?.parentElement ?? this.boundCanvas;
+    const rect = target?.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect && rect.width > 0 ? rect.width : window.innerWidth));
+    const h = Math.max(1, Math.round(rect && rect.height > 0 ? rect.height : window.innerHeight));
+    if (Math.round(this.app.screen.width) !== w || Math.round(this.app.screen.height) !== h) {
+      this.app.renderer.resize(w, h);
+      return true;
+    }
+    return false;
+  }
+
   /** Force an immediate PixiJS renderer resize after fullscreen/orientation transitions. */
   resizeNow(): void {
-    if (this.appInitialized && !this.disposed) {
-      this.app.resize();
-    }
+    this.syncViewportSize();
   }
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
@@ -319,7 +331,7 @@ export class IsoWorldRenderer {
     this.boundCanvas = canvas;
     const baseOpts = {
       canvas,
-      resizeTo: window,
+      resizeTo: canvas.parentElement ?? window,
       background: '#111e2a',
       antialias: true,
       autoDensity: true,
@@ -364,6 +376,7 @@ export class IsoWorldRenderer {
     overlay: RenderOverlayState,
   ): void {
     if (!this.initialized) return;
+    this.syncViewportSize();
     const paused = loop.state.isPaused;
     const speedMult = Math.min(3.0, Math.max(0.5, loop.state.gameSpeed));
     if (!paused) {

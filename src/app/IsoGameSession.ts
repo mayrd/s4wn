@@ -112,6 +112,11 @@ export class IsoGameSession {
   private input: IsoInputController | null = null;
   private rafId: number | null = null;
   private resizeRafId: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private readonly onViewportChange = (): void => {
+    this.handleViewportResize();
+  };
   private lastFrameMs = 0;
   private uiSyncTimer = 0;
   private bgSyncTimer = 0;
@@ -210,6 +215,14 @@ export class IsoGameSession {
         this.sound.unlock();
       },
     });
+
+    window.addEventListener('resize', this.onViewportChange);
+    window.addEventListener('orientationchange', this.onViewportChange);
+    window.visualViewport?.addEventListener('resize', this.onViewportChange);
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(this.onViewportChange);
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
 
     this.syncStore();
     this.lastFrameMs = performance.now();
@@ -345,15 +358,27 @@ export class IsoGameSession {
   /** Sync PixiJS canvas and camera immediately after fullscreen or orientation changes. */
   public handleViewportResize(): void {
     if (this.disposed) return;
-    this.renderer.resizeNow();
-    this.camera.setViewport(this.renderer.app.screen.width, this.renderer.app.screen.height);
-    if (this.resizeRafId !== null) cancelAnimationFrame(this.resizeRafId);
-    this.resizeRafId = requestAnimationFrame(() => {
-      this.resizeRafId = null;
+    const syncOnce = () => {
       if (this.disposed) return;
       this.renderer.resizeNow();
       this.camera.setViewport(this.renderer.app.screen.width, this.renderer.app.screen.height);
+    };
+    syncOnce();
+    if (this.resizeRafId !== null) cancelAnimationFrame(this.resizeRafId);
+    for (const timer of this.resizeTimers) clearTimeout(timer);
+    this.resizeTimers = [];
+
+    this.resizeRafId = requestAnimationFrame(() => {
+      this.resizeRafId = null;
+      syncOnce();
     });
+    for (const delayMs of [120, 320, 600]) {
+      const id = setTimeout(() => {
+        this.resizeTimers = this.resizeTimers.filter((t) => t !== id);
+        syncOnce();
+      }, delayMs);
+      this.resizeTimers.push(id);
+    }
   }
 
   private frame = (nowMs: number): void => {
@@ -2080,6 +2105,13 @@ export class IsoGameSession {
     this.disposed = true;
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     if (this.resizeRafId !== null) cancelAnimationFrame(this.resizeRafId);
+    for (const timer of this.resizeTimers) clearTimeout(timer);
+    this.resizeTimers = [];
+    window.removeEventListener('resize', this.onViewportChange);
+    window.removeEventListener('orientationchange', this.onViewportChange);
+    window.visualViewport?.removeEventListener('resize', this.onViewportChange);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.input?.dispose();
     this.renderer.dispose();
     this.sound.dispose();

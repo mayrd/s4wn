@@ -138,7 +138,7 @@ export class MobileDeviceControls {
         ? (q) => this.win!.matchMedia(q)
         : null);
 
-    const el = this.doc?.documentElement as FullscreenCapableElement | undefined;
+    const el = this.getFullscreenTarget();
     this.fullscreenSupported = Boolean(
       this.doc &&
         el &&
@@ -210,11 +210,22 @@ export class MobileDeviceControls {
     }
   }
 
+  private getFullscreenTarget(): FullscreenCapableElement | null {
+    return (
+      (this.doc?.getElementById?.('game-container') as FullscreenCapableElement | null) ??
+      (this.doc?.documentElement as FullscreenCapableElement | null) ??
+      null
+    );
+  }
+
   async toggleFullscreen(): Promise<{ supported: boolean; active: boolean }> {
     if (!this.fullscreenSupported || !this.doc || this.disposed) {
       return { supported: false, active: this.isFullscreen };
     }
-    const el = this.doc.documentElement as FullscreenCapableElement;
+    const el = this.getFullscreenTarget();
+    if (!el) {
+      return { supported: false, active: this.isFullscreen };
+    }
     try {
       if (this.readFullscreenState()) {
         if (typeof this.doc.exitFullscreen === 'function') {
