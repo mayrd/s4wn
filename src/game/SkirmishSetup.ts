@@ -7,7 +7,7 @@
 
 import { Map as GameMap } from './Map';
 import { GameLoop } from './GameLoop';
-import { Economy, BuildingData } from './Economy';
+import { Economy, BuildingData, STARTING_TOOLS } from './Economy';
 import { BuildingType, ResourceType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { DifficultyLevel } from './EnemyAI';
@@ -94,7 +94,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   eco.resources[ResourceType.Planks] = 16;
   eco.resources[ResourceType.Stone] = 20;
   eco.resources[ResourceType.Bread] = 10;
-  eco.resources[ResourceType.Tools] = 8;
+  eco.resources[ResourceType.Tools] = STARTING_TOOLS;
   eco.resources[ResourceType.IronIngots] = 4;
   eco.resources[ResourceType.Coal] = 4;
   eco.resources[ResourceType.Weapons] = 4;
