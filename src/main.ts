@@ -365,6 +365,7 @@ store.commands = {
   setZoom: (z) => session?.setZoom(z),
   focusCastle: () => session?.focusCastle(),
   focusBarracks: () => session?.focusBarracks(),
+  focusTower: () => session?.focusTower(),
   focusTile: (x, y) => session?.focusTile(x, y),
   togglePause: () => {
     if (!session) return;
@@ -409,8 +410,10 @@ store.commands = {
   recruitFromSelected: (role) => session?.recruitUnit(role),
   garrisonSelectedTower: () => session?.garrisonSelectedTower(),
   ungarrisonSelectedTower: () => session?.ungarrisonSelectedTower(),
+  setTowerGarrisonTarget: (sw, bw) => session?.setTowerGarrisonTarget(sw, bw),
+  promoteCastleSoldier: (kind, fromRank) => session?.promoteCastleSoldier(kind, fromRank),
   demolishSelectedBuilding: () => session?.demolishSelectedBuilding(),
-  attackSelectedBuilding: () => session?.attackSelectedBuilding(),
+  attackSelectedBuilding: (count) => session?.attackSelectedBuilding(count),
   clearSelection: () => session?.clearSelection(),
 
   selectUnitGroup: (group) => session?.selectUnitGroup(group),

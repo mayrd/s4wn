@@ -114,6 +114,7 @@ const FOOD_BUILDINGS: ReadonlySet<BuildingType> = new Set([
   BuildingType.Waterworks,
   BuildingType.Mill,
   BuildingType.Bakery,
+  BuildingType.Brewery,
   BuildingType.SheepRanch,
   BuildingType.PigRanch,
   BuildingType.GoatRanch,
@@ -165,6 +166,7 @@ const C1_STAGES: CampaignStageDefinition[] = [
       BuildingType.Farm,
       BuildingType.Mill,
       BuildingType.Bakery,
+      BuildingType.Brewery,
       BuildingType.SheepRanch,
       BuildingType.PigRanch,
       BuildingType.GoatRanch,
@@ -481,11 +483,16 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
   stock1[ResourceType.Coal] = 4;
   stock1[ResourceType.Weapons] = 4;
   stock1[ResourceType.Gold] = 4;
+  stock1[ResourceType.Beer] = 2;
 
   const p1X = isCh1 ? 15 : 16;
   const p1Y = isCh1 ? 16 : 16;
   const p1Castle = addBuilding(eco, BuildingType.Castle, p1X, p1Y, 1);
+  // S2×S4 hybrid warfare: all starting soldiers are stationed inside the Castle HQ (0 loose)
   garrisonSoldier(loop, p1Castle, UnitKind.Swordsman, 1, UnitStance.Defensive);
+  garrisonSoldier(loop, p1Castle, UnitKind.Swordsman, 1, UnitStance.Defensive);
+  garrisonSoldier(loop, p1Castle, UnitKind.Swordsman, 1, UnitStance.Defensive);
+  garrisonSoldier(loop, p1Castle, UnitKind.Bowman, 1, UnitStance.Defensive);
   garrisonSoldier(loop, p1Castle, UnitKind.Bowman, 1, UnitStance.Defensive);
 
   for (let i = 0; i < 3; i++) {
@@ -510,7 +517,6 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, 3, -1],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
       [UnitKind.Geologist, 4, -1],
-      [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Swordsman, 3, 4],
     ];
     for (const [kind, dx, dy] of crew) {
       const u = loop.unitManager.spawnUnit(kind, p1X + dx, p1Y + dy);
@@ -536,8 +542,6 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
       [UnitKind.Geologist, 4, -1],
-      [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Swordsman, 3, 3],
-      [UnitKind.Bowman, 3, 4],
     ];
     for (const [kind, dx, dy] of crew) {
       const u = loop.unitManager.spawnUnit(kind, p1X + dx, p1Y + dy);
@@ -549,27 +553,21 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
     loop.diplomacy.setTeam(2, 2);
     const p2Castle = addBuilding(eco, BuildingType.Castle, 58, 58, 2);
     garrisonSoldier(loop, p2Castle, UnitKind.Swordsman, 2, UnitStance.StandGround);
+    garrisonSoldier(loop, p2Castle, UnitKind.Swordsman, 2, UnitStance.StandGround);
     garrisonSoldier(loop, p2Castle, UnitKind.Bowman, 2, UnitStance.StandGround);
 
     const p2Tower = addBuilding(eco, BuildingType.GuardTower, 46, 51, 2);
+    p2Tower.desiredSwordsmen = 2;
+    p2Tower.desiredBowmen = 1;
     garrisonSoldier(loop, p2Tower, UnitKind.Swordsman, 2, UnitStance.StandGround);
+    garrisonSoldier(loop, p2Tower, UnitKind.Swordsman, 2, UnitStance.StandGround);
+    garrisonSoldier(loop, p2Tower, UnitKind.Bowman, 2, UnitStance.StandGround);
 
     // Living scenic Viking village buildings
     addBuilding(eco, BuildingType.Woodcutter, 62, 54, 2);
     addBuilding(eco, BuildingType.Sawmill, 59, 62, 2);
     addBuilding(eco, BuildingType.SmallResidence, 54, 62, 2);
     addBuilding(eco, BuildingType.Farm, 62, 60, 2);
-
-    // Stand-ground border defenders around the Viking Guard Tower
-    const guards: Array<[UnitKind, number, number]> = [
-      [UnitKind.Swordsman, 45, 50],
-      [UnitKind.Bowman, 47, 52],
-    ];
-    for (const [kind, gx, gy] of guards) {
-      const u = loop.unitManager.spawnUnit(kind, gx, gy);
-      u.ownerId = 2;
-      u.stance = UnitStance.StandGround;
-    }
 
     const isHostile = (a: number, b: number) => loop.diplomacy.isHostile(a, b);
     const passiveAi = new EnemyAI(

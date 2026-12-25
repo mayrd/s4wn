@@ -9,6 +9,7 @@ import { Unit } from './Unit';
 import { UnitKind, UnitState, UnitStance } from './types';
 import { Map as GameMap } from './Map';
 import { Pathfinder, Path } from './Pathfinder';
+import { computeSoldierHitDamage } from './SoldierRanks';
 import { findBuildingPerimeterTiles, getBuildingSiegeRange } from './BuildingSiege';
 
 export class UnitManager {
@@ -329,6 +330,10 @@ export class UnitManager {
       if (
         culler &&
         unit.garrisonTargetBuildingIndex === null &&
+        unit.assaultTargetBuildingIndex === null &&
+        unit.duelPartnerId === null &&
+        unit.duelBuildingIndex === null &&
+        unit.attackTargetId === null &&
         unit.attackBuildingIndex === null &&
         unit.attackMoveTarget === null &&
         !(unit.kind === UnitKind.Geologist && (unit.path !== null || unit.state === UnitState.Working)) &&
@@ -417,11 +422,23 @@ export class UnitManager {
           unit.path = null;
           unit.state = UnitState.Fighting;
           if (unit.attackCooldown <= 0) {
-            const died = target.takeDamage(unit.getAttackDamage());
+            const hit = computeSoldierHitDamage(
+              unit,
+              target,
+              this.combatCount * 37 + unit.id * 19 + target.id * 11,
+            );
+            const died = target.takeDamage(hit.damage);
             unit.attackCooldown = unit.getAttackInterval();
             this.combatCount++;
             if (died) {
               unit.addExperience(25);
+              if (unit.duelPartnerId === target.id) {
+                const heal = unit.getDuelVictoryHeal();
+                if (heal > 0) {
+                  unit.hp = Math.min(unit.getMaxHp(), unit.hp + heal);
+                }
+                unit.duelPartnerId = null;
+              }
             }
           }
         } else if (!unit.isGarrisoned()) {
@@ -495,7 +512,7 @@ export class UnitManager {
     }
   }
 
-  /** Tick garrisoned units: they hold their post, prune dead/stale refs, and only target hostile non-garrisoned enemies */
+  /** Tick garrisoned units: prune dead/stale refs and let non-hybrid defenders target hostile intruders. */
   tickGarrisons(
     economy: import('./Economy').Economy,
     isHostile: (ownerA: number, ownerB: number) => boolean = (a, b) => a === 0 || b === 0 || a !== b,
@@ -520,6 +537,11 @@ export class UnitManager {
       if (building.destructionTimer !== null || building.hp <= 0) {
         economy.ungarrisonUnit(buildingIndex, unitId);
         this.ungarrisonUnit(unitId);
+        continue;
+      }
+
+      // Swordsmen & Bowmen inside towers/castles are governed by TowerWarfare (1:1 duels + archer volleys)
+      if (unit.kind === UnitKind.Swordsman || unit.kind === UnitKind.Bowman) {
         continue;
       }
 
@@ -555,13 +577,7 @@ export class UnitManager {
         );
 
         if (dist <= searchRadius) {
-          // Garrisoned unit attacks from within the building
           this.attackUnit(unit.id, other.id);
-          // Set projectile target for Bowman
-          if (unit.kind === UnitKind.Bowman) {
-            unit.projectileTargetX = other.x;
-            unit.projectileTargetY = other.y;
-          }
           break;
         }
       }

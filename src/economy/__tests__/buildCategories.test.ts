@@ -26,8 +26,8 @@ describe('Building menu categories catalog', () => {
         allKinds.push(item.kind);
       }
     }
-    expect(allKinds.length).toBe(25);
-    expect(new Set(allKinds).size).toBe(25);
+    expect(allKinds.length).toBe(26);
+    expect(new Set(allKinds).size).toBe(26);
   });
 
   test('separates food buildings from smelters and smiths', () => {
@@ -40,6 +40,7 @@ describe('Building menu categories catalog', () => {
       BuildingType.Farm,
       BuildingType.Mill,
       BuildingType.Bakery,
+      BuildingType.Brewery,
       BuildingType.SheepRanch,
       BuildingType.Butcher,
     ]);
@@ -66,6 +67,7 @@ describe('Building menu categories catalog', () => {
       BuildingType.Farm,
       BuildingType.Mill,
       BuildingType.Bakery,
+      BuildingType.Brewery,
       BuildingType.PigRanch,
       BuildingType.Butcher,
     ]);

@@ -62,7 +62,7 @@ describe('BuildingSilhouettes & Shape-Matched Progressive Construction', () => {
       }
     }
     expect(allKeys).toHaveLength(69);
-    expect(Object.keys(BUILDING_SILHOUETTES)).toHaveLength(69);
+    expect(Object.keys(BUILDING_SILHOUETTES)).toHaveLength(72);
 
     for (const key of allKeys) {
       const sil = BUILDING_SILHOUETTES[key];

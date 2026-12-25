@@ -280,7 +280,7 @@ describe('HousingSystem — Exact 1:1 Wohnraum = Siedler rule', () => {
     const loop = createRomanSkirmish();
     const soldier = loop.unitManager
       .getAliveUnits()
-      .find((u) => u.ownerId === PLAYER_ID && u.canFight() && !u.isGarrisoned())!;
+      .find((u) => u.ownerId === PLAYER_ID && u.canFight())!;
     expect(countAliveByOwner(loop, PLAYER_ID)).toBe(28);
 
     soldier.takeDamage(9999);

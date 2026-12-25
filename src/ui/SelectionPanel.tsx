@@ -4,26 +4,46 @@ import { BuildingType, ResourceType } from '../economy/types';
 import { hasOutdoorWorkArea } from '../game/BuildCapabilities';
 import { mineKindForMineral } from '../game/GeologistSystem';
 import { buildingHousingCapacity, isResidenceBuilding } from '../game/HousingSystem';
+import { isMilitaryGarrisonBuilding, isTowerBuilding } from '../game/TowerWarfare';
+import { UnitKind } from '../game/types';
 import { useTranslation } from '../i18n/i18n';
 import {
   tBuildingName,
   tBuildingStatus,
   tResourceName,
   tSettlerProfession,
+  tSoldierRank,
+  tSoldierRankAbility,
   tUnitActivity,
 } from '../i18n/gameNames';
 import { ResourceIcon, SettlerIcon } from './ResourceIcon';
+import { RankBadge } from './MenuIcons';
 
 export function SelectionPanel({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
   const [confirmDemolish, setConfirmDemolish] = useState(false);
+  const [attackCount, setAttackCount] = useState(1);
 
   const b = state.selectedBuilding;
   const u = state.selectedUnits;
   const v = state.selectedVein;
   useEffect(() => {
     setConfirmDemolish(false);
+    if (b?.assaultPlan && b.assaultPlan.maxAttackers > 0) {
+      setAttackCount(b.assaultPlan.maxAttackers);
+    } else {
+      setAttackCount(1);
+    }
   }, [b?.index]);
+  useEffect(() => {
+    if (b?.assaultPlan && b.assaultPlan.maxAttackers > 0) {
+      setAttackCount((prev) =>
+        prev > b.assaultPlan!.maxAttackers ? b.assaultPlan!.maxAttackers : Math.max(1, prev),
+      );
+    } else {
+      setAttackCount(1);
+    }
+  }, [b?.assaultPlan?.maxAttackers]);
   if (!b && !u && !v) return null;
 
   if (b) {
@@ -31,7 +51,10 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
     const isComplete = b.constructionProgress >= 1.0;
     const hasWorkArea = isOwn && isComplete && hasOutdoorWorkArea(b.kind);
     const isBarracks = isOwn && isComplete && b.kind === BuildingType.Barracks;
-    const canGarrison = isOwn && isComplete && b.garrisonCap > 0;
+    const isCastle = isOwn && isComplete && b.kind === BuildingType.Castle;
+    const isTower = isOwn && isComplete && isTowerBuilding(b.kind);
+    const isMilitaryHeader = isMilitaryGarrisonBuilding(b.kind);
+    const canGarrison = isOwn && isComplete && b.garrisonCap > 0 && !isTower && !isCastle;
     const canDemolish = isOwn && b.kind !== BuildingType.Castle;
     const housingBonus = isOwn ? buildingHousingCapacity(b.kind) : 0;
     const hpPct = Math.round((b.hp / Math.max(1, b.maxHp)) * 100);
@@ -54,7 +77,9 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             <strong class="m-sheet-title">{tBuildingName(b.kind, locale)}</strong>
             <span class="m-status-pill">
               {isComplete
-                ? prodStateLabel ?? tBuildingStatus(b.status, locale)
+                ? isMilitaryHeader
+                  ? `🛡 ${b.garrisonCount}/${b.garrisonCap}`
+                  : prodStateLabel ?? tBuildingStatus(b.status, locale)
                 : t('m.sel.buildingPct', { pct: Math.round(b.constructionProgress * 100) })}
             </span>
           </div>
@@ -261,6 +286,172 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           </div>
         )}
 
+        {isCastle && (
+          <div class="m-prod-card m-war-card" data-testid="castle-promotion-card">
+            <div class="m-prod-top">
+              <span class="m-prod-lbl">{t('m.castle.promoTitle')}</span>
+              <span class="m-war-stock">
+                <span class="m-prod-chip">
+                  <ResourceIcon resource={ResourceType.Gold} size={13} />
+                  <b>{state.resources[ResourceType.Gold] ?? 0}</b>
+                </span>
+                <span class="m-prod-chip">
+                  <ResourceIcon resource={ResourceType.Beer} size={13} />
+                  <b>{state.resources[ResourceType.Beer] ?? 0}</b>
+                </span>
+              </span>
+            </div>
+            {b.castlePromotionGroups.length === 0 ? (
+              <div class="m-vein-hint">{t('m.castle.noSoldiers')}</div>
+            ) : (
+              <div class="m-promo-list">
+                {b.castlePromotionGroups.map((g) => {
+                  const isMax = g.nextRank === null;
+                  const roleLabel = g.kind === 'swordsman' ? '⚔️' : '🏹';
+                  const unitKind = g.kind === 'swordsman' ? UnitKind.Swordsman : UnitKind.Bowman;
+                  return (
+                    <div class="m-promo-row" key={`${g.kind}-${g.rank}`}>
+                      <div class="m-promo-info">
+                        <RankBadge rank={g.rank} size={22} />
+                        <div>
+                          <div class="m-promo-title">
+                            {roleLabel} {tSoldierRank(g.rank, locale)}{' '}
+                            <small class="m-muted">×{g.count}</small>
+                          </div>
+                          <div class="m-promo-sub">
+                            {tSoldierRankAbility(g.rank, unitKind, locale)}
+                          </div>
+                        </div>
+                      </div>
+                      {isMax ? (
+                        <span class="m-promo-max">{t('m.castle.maxRank')}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          class="m-action-btn primary m-promo-btn"
+                          data-testid={`btn-promote-${g.kind}-${g.rank}`}
+                          disabled={!g.canAfford}
+                          onClick={() => store.commands.promoteCastleSoldier(g.kind, g.rank)}
+                        >
+                          ↑{' '}
+                          <ResourceIcon resource={ResourceType.Gold} size={12} />
+                          {g.goldCost}{' '}
+                          <ResourceIcon resource={ResourceType.Beer} size={12} />
+                          {g.beerCost}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {isTower && (
+          <div class="m-prod-card m-war-card" data-testid="tower-garrison-card">
+            <div class="m-prod-top">
+              <span class="m-prod-lbl">{t('m.tower.garrisonTitle')}</span>
+              <span class="m-status-pill">
+                {b.garrisonSwordsmen + b.garrisonBowmen}/{b.maxSwordsmen + b.maxBowmen}
+              </span>
+            </div>
+            <div class="m-tower-stepper-row">
+              <span class="m-tower-role">
+                ⚔️ {t('m.tower.swordsmen')} <b>{b.garrisonSwordsmen}/{b.maxSwordsmen}</b>
+                {b.enRouteSwordsmen > 0 && (
+                  <small class="m-enroute-pill">+{b.enRouteSwordsmen}</small>
+                )}
+              </span>
+              <div class="m-stepper">
+                <button
+                  type="button"
+                  class="m-step-btn"
+                  data-testid="btn-tower-sword-minus"
+                  disabled={b.desiredSwordsmen <= 0}
+                  onClick={() =>
+                    store.commands.setTowerGarrisonTarget(
+                      Math.max(0, b.desiredSwordsmen - 1),
+                      b.desiredBowmen,
+                    )
+                  }
+                >
+                  −
+                </button>
+                <span class="m-step-val" data-testid="tower-sword-target">
+                  {b.desiredSwordsmen}
+                </span>
+                <button
+                  type="button"
+                  class="m-step-btn"
+                  data-testid="btn-tower-sword-plus"
+                  disabled={b.desiredSwordsmen >= b.maxSwordsmen}
+                  onClick={() =>
+                    store.commands.setTowerGarrisonTarget(
+                      Math.min(b.maxSwordsmen, b.desiredSwordsmen + 1),
+                      b.desiredBowmen,
+                    )
+                  }
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div class="m-tower-stepper-row">
+              <span class="m-tower-role">
+                🏹 {t('m.tower.bowmen')} <b>{b.garrisonBowmen}/{b.maxBowmen}</b>
+                {b.enRouteBowmen > 0 && (
+                  <small class="m-enroute-pill">+{b.enRouteBowmen}</small>
+                )}
+              </span>
+              <div class="m-stepper">
+                <button
+                  type="button"
+                  class="m-step-btn"
+                  data-testid="btn-tower-bow-minus"
+                  disabled={b.desiredBowmen <= 0}
+                  onClick={() =>
+                    store.commands.setTowerGarrisonTarget(
+                      b.desiredSwordsmen,
+                      Math.max(0, b.desiredBowmen - 1),
+                    )
+                  }
+                >
+                  −
+                </button>
+                <span class="m-step-val" data-testid="tower-bow-target">
+                  {b.desiredBowmen}
+                </span>
+                <button
+                  type="button"
+                  class="m-step-btn"
+                  data-testid="btn-tower-bow-plus"
+                  disabled={b.desiredBowmen >= b.maxBowmen}
+                  onClick={() =>
+                    store.commands.setTowerGarrisonTarget(
+                      b.desiredSwordsmen,
+                      Math.min(b.maxBowmen, b.desiredBowmen + 1),
+                    )
+                  }
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            {b.garrisonRoster.length > 0 && (
+              <div class="m-roster-pills">
+                {b.garrisonRoster.map((r) => (
+                  <span class="m-roster-pill" key={`${r.kind}-${r.rank}`}>
+                    <RankBadge rank={r.rank} size={14} />
+                    {r.kind === 'swordsman' ? '⚔️' : '🏹'} {tSoldierRank(r.rank, locale)} ×{r.count}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div class="m-vein-hint">{t('m.tower.autoStaffHint')}</div>
+          </div>
+        )}
+
         {isOwn && (
           <div class="m-action-row">
             {isComplete && (
@@ -342,16 +533,70 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
         )}
 
         {!isOwn && b.isHostile && (
-          <div class="m-action-row">
-            <button
-              type="button"
-              class="m-action-btn danger"
-              data-testid="btn-attack-building"
-              onClick={() => store.commands.attackSelectedBuilding()}
-            >
-              ⚔️ {t('m.sel.attackNearest')}
-            </button>
-          </div>
+          isMilitaryGarrisonBuilding(b.kind) && b.assaultPlan ? (
+            <div class="m-prod-card m-war-card m-attack-card" data-testid="tower-attack-card">
+              <div class="m-prod-top">
+                <span class="m-prod-lbl">⚔️ {t('m.attack.title')}</span>
+                <span class="m-status-pill">
+                  {t('m.attack.sources', {
+                    towers: b.assaultPlan.sourceTowerCount,
+                    max: b.assaultPlan.maxAttackers,
+                  })}
+                </span>
+              </div>
+              {b.assaultPlan.maxAttackers > 0 ? (
+                <div class="m-tower-stepper-row">
+                  <div class="m-stepper">
+                    <button
+                      type="button"
+                      class="m-step-btn"
+                      data-testid="btn-attack-minus"
+                      disabled={attackCount <= 1}
+                      onClick={() => setAttackCount((c) => Math.max(1, c - 1))}
+                    >
+                      −
+                    </button>
+                    <span class="m-step-val" data-testid="attack-count-val">
+                      {attackCount}
+                    </span>
+                    <button
+                      type="button"
+                      class="m-step-btn"
+                      data-testid="btn-attack-plus"
+                      disabled={attackCount >= b.assaultPlan.maxAttackers}
+                      onClick={() =>
+                        setAttackCount((c) => Math.min(b.assaultPlan!.maxAttackers, c + 1))
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="m-action-btn danger m-attack-launch-btn"
+                    data-testid="btn-attack-building"
+                    onClick={() => store.commands.attackSelectedBuilding(attackCount)}
+                  >
+                    ⚔️ {t('m.attack.launch', { count: attackCount })}
+                  </button>
+                </div>
+              ) : (
+                <div class="m-vein-hint">{t('m.attack.noSources')}</div>
+              )}
+              <div class="m-vein-hint">{t('m.attack.keepOneHint')}</div>
+            </div>
+          ) : (
+            <div class="m-action-row">
+              <button
+                type="button"
+                class="m-action-btn danger"
+                data-testid="btn-attack-building"
+                onClick={() => store.commands.attackSelectedBuilding()}
+              >
+                ⚔️ {t('m.sel.attackNearest')}
+              </button>
+            </div>
+          )
         )}
       </section>
     );
@@ -407,6 +652,23 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           )}
 
           <div class="m-prod-card" data-testid="unit-inspector-card">
+            {(p.profession === 'swordsman' || p.profession === 'archer') && (
+              <div class="m-unit-row m-rank-row" data-testid="unit-rank-row">
+                <span class="m-unit-rank-head">
+                  <RankBadge rank={p.rank} size={20} />
+                  <b>{tSoldierRank(p.rank, locale)}</b>
+                </span>
+                <span class="m-unit-stats">
+                  {t('m.sel.dmg')} <b>{p.attackDamage}</b> · {t('m.sel.armor')}{' '}
+                  <b>{p.armorPct}%</b>
+                </span>
+              </div>
+            )}
+            {(p.profession === 'swordsman' || p.profession === 'archer') && (
+              <div class="m-vein-hint" data-testid="unit-rank-ability">
+                {tSoldierRankAbility(p.rank, p.profession === 'swordsman' ? UnitKind.Swordsman : UnitKind.Bowman, locale)}
+              </div>
+            )}
             <div class="m-unit-row" data-testid="unit-type">
               <span class="m-prod-lbl">{t('m.sel.unitType')}</span>
               <span class="m-unit-val">

@@ -29,6 +29,8 @@ const DEFAULT_RULES: DistributionRule[] = [
   { resource: ResourceType.Grain, building: BuildingType.GoatRanch, label: 'Grain → Goat Ranch', priority: 3 },
   { resource: ResourceType.Grain, building: BuildingType.GooseRanch, label: 'Grain → Goose Ranch', priority: 3 },
   { resource: ResourceType.Flour, building: BuildingType.Bakery, label: 'Flour → Bakery', priority: 4 },
+  { resource: ResourceType.Grain, building: BuildingType.Brewery, label: 'Grain → Brewery', priority: 3 },
+  { resource: ResourceType.Water, building: BuildingType.Brewery, label: 'Water → Brewery', priority: 3 },
   { resource: ResourceType.Livestock, building: BuildingType.Butcher, label: 'Livestock → Butcher', priority: 4 },
 ];
 
@@ -42,6 +44,7 @@ const DEFAULT_TARGET_RESOURCES: ResourceType[] = [
   ResourceType.Planks,
   ResourceType.Bread,
   ResourceType.Meat,
+  ResourceType.Beer,
   ResourceType.IronIngots,
   ResourceType.Tools,
   ResourceType.Weapons,

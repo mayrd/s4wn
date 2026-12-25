@@ -49,6 +49,10 @@ export interface BuildingData {
   targetPaused?: boolean;
   /** Per-resource storage filter for StorageYard/Storehouse (undefined or true = allowed, false = blocked). */
   storageAllowed?: Partial<Record<ResourceType, boolean>>;
+  /** Desired Swordsman garrison count for GuardTower/Fortress (auto-staffed from Castle). */
+  desiredSwordsmen?: number;
+  /** Desired Bowman garrison count for GuardTower/Fortress (auto-staffed from Castle). */
+  desiredBowmen?: number;
   /**
    * True when construction materials were NOT deducted up front at placement (Settlers IV rules).
    * Materials are instead deducted from the owner's stockpile as carriers physically deliver them.
@@ -280,6 +284,7 @@ export class Economy {
       76: 'donkey_ranch', 77: 'trojan_farm', 78: 'marketplace', 79: 'landing_dock',
       80: 'vineyard', 81: 'storage_yard', 82: 'small_residence', 83: 'medium_residence',
       84: 'large_residence', 85: 'small_temple', 86: 'large_temple', 87: 'sheep_ranch',
+      88: 'brewery',
     };
     return typeMap[kind as number] || `building_${kind}`;
   }
@@ -980,6 +985,8 @@ export class Economy {
         destructionProgress: b.destructionProgress,
         ownerId: b.ownerId,
         garrisonUnitIds: [...(b.garrisonUnitIds ?? [])],
+        desiredSwordsmen: b.desiredSwordsmen,
+        desiredBowmen: b.desiredBowmen,
         storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
         constructionDeferredPayment: b.constructionDeferredPayment,
         workCenterX: b.workCenterX,
@@ -1076,6 +1083,12 @@ export class Economy {
           destructionProgress: typeof b.destructionProgress === 'number' ? b.destructionProgress : 0,
           ownerId: typeof b.ownerId === 'number' && Number.isFinite(b.ownerId) ? b.ownerId : 1,
           garrisonUnitIds: Array.isArray(b.garrisonUnitIds) ? [...b.garrisonUnitIds] : [],
+          desiredSwordsmen: typeof b.desiredSwordsmen === 'number' && Number.isFinite(b.desiredSwordsmen)
+            ? b.desiredSwordsmen
+            : undefined,
+          desiredBowmen: typeof b.desiredBowmen === 'number' && Number.isFinite(b.desiredBowmen)
+            ? b.desiredBowmen
+            : undefined,
           storageAllowed: b.storageAllowed && typeof b.storageAllowed === 'object'
             ? { ...b.storageAllowed }
             : undefined,

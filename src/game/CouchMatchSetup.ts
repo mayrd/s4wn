@@ -229,11 +229,21 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     stock[ResourceType.Coal] = 4;
     stock[ResourceType.Weapons] = 4;
     stock[ResourceType.Gold] = seat.nation === 'mayans' ? 8 : 4;
+    stock[ResourceType.Beer] = 2;
 
     const castle = addBuilding(eco, BuildingType.Castle, a.x, a.y, seat.playerId);
     const castleStance = seat.kind === 'human' ? UnitStance.Defensive : UnitStance.StandGround;
-    garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
-    garrisonStartingSoldier(loop, castle, UnitKind.Bowman, seat.playerId, castleStance);
+    if (seat.kind === 'human') {
+      garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
+      garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
+      garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
+      garrisonStartingSoldier(loop, castle, UnitKind.Bowman, seat.playerId, castleStance);
+      garrisonStartingSoldier(loop, castle, UnitKind.Bowman, seat.playerId, castleStance);
+    } else {
+      garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
+      garrisonStartingSoldier(loop, castle, UnitKind.Swordsman, seat.playerId, castleStance);
+      garrisonStartingSoldier(loop, castle, UnitKind.Bowman, seat.playerId, castleStance);
+    }
 
     // Physical starting crates outside the Castle
     for (let i = 0; i < 3; i++) {
@@ -242,7 +252,7 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     }
 
     if (seat.kind === 'human') {
-      // Exact 1:1 Castle housing starting crew (19 settlers + 3 builders + 1 geologist + 3 guards + 2 garrison = 28)
+      // Exact 1:1 Castle housing starting crew (19 settlers + 3 builders + 1 geologist + 5 Castle garrison = 28; 0 loose soldiers)
       const offsets: Array<[UnitKind, number, number]> = [
         [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
         [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
@@ -253,30 +263,21 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
         [UnitKind.Settler, 3, -1],
         [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
         [UnitKind.Geologist, 4, -1],
-        [UnitKind.Swordsman, 4, 2], [UnitKind.Swordsman, 4, 3], [UnitKind.Bowman, 3, 4],
       ];
       for (const [kind, dx, dy] of offsets) {
         const u = loop.unitManager.spawnUnit(kind, a.x + dx, a.y + dy);
         u.ownerId = seat.playerId;
-        if (u.canFight()) u.stance = UnitStance.Defensive;
       }
     } else {
-      // AI outpost starts with Castle, garrisoned GuardTower, defenders & an independent EnemyAI controller
+      // AI outpost starts with Castle (2/1) and garrisoned GuardTower (2/1) — 0 loose soldiers on meadow
       const tx = a.x + (a.x < cx ? 5 : -5);
       const ty = a.y + (a.y < cy ? 5 : -5);
       const tower = addBuilding(eco, BuildingType.GuardTower, tx, ty, seat.playerId);
+      tower.desiredSwordsmen = 2;
+      tower.desiredBowmen = 1;
       garrisonStartingSoldier(loop, tower, UnitKind.Swordsman, seat.playerId, UnitStance.StandGround);
-      const defenders: Array<[UnitKind, number, number]> = [
-        [UnitKind.Swordsman, tx - 1, ty],
-        [UnitKind.Swordsman, tx + 1, ty],
-        [UnitKind.Bowman, tx, ty - 1],
-        [UnitKind.Swordsman, a.x - 2, a.y + 2],
-      ];
-      for (const [kind, ux, uy] of defenders) {
-        const u = loop.unitManager.spawnUnit(kind, ux, uy);
-        u.ownerId = seat.playerId;
-        u.stance = UnitStance.StandGround;
-      }
+      garrisonStartingSoldier(loop, tower, UnitKind.Swordsman, seat.playerId, UnitStance.StandGround);
+      garrisonStartingSoldier(loop, tower, UnitKind.Bowman, seat.playerId, UnitStance.StandGround);
       const ai = new EnemyAI(
         map,
         eco,

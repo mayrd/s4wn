@@ -31,6 +31,7 @@ const RESOURCE_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<ResourceType,
     [ResourceType.Wine]: 'Wein',
     [ResourceType.Tools]: 'Werkzeuge',
     [ResourceType.Weapons]: 'Waffen',
+    [ResourceType.Beer]: 'Bier',
   },
   fr: {
     [ResourceType.Wood]: 'Bois',
@@ -53,6 +54,7 @@ const RESOURCE_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<ResourceType,
     [ResourceType.Wine]: 'Vin',
     [ResourceType.Tools]: 'Outils',
     [ResourceType.Weapons]: 'Armes',
+    [ResourceType.Beer]: 'Bière',
   },
   es: {
     [ResourceType.Wood]: 'Madera',
@@ -75,6 +77,7 @@ const RESOURCE_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<ResourceType,
     [ResourceType.Wine]: 'Vino',
     [ResourceType.Tools]: 'Herramientas',
     [ResourceType.Weapons]: 'Armas',
+    [ResourceType.Beer]: 'Cerveza',
   },
 };
 
@@ -133,6 +136,7 @@ const BUILDING_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<BuildingType,
     [BuildingType.Storehouse]: 'Lagerhaus',
     [BuildingType.Marketplace]: 'Marktplatz',
     [BuildingType.SulfurMine]: 'Schwefelmine',
+    [BuildingType.Brewery]: 'Brauerei',
   },
   fr: {
     [BuildingType.Castle]: 'Château',
@@ -188,6 +192,7 @@ const BUILDING_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<BuildingType,
     [BuildingType.Storehouse]: 'Entrepôt',
     [BuildingType.Marketplace]: 'Marché',
     [BuildingType.SulfurMine]: 'Mine de soufre',
+    [BuildingType.Brewery]: 'Brasserie',
   },
   es: {
     [BuildingType.Castle]: 'Castillo',
@@ -243,6 +248,7 @@ const BUILDING_NAMES: Record<Exclude<Locale, 'en'>, Partial<Record<BuildingType,
     [BuildingType.Storehouse]: 'Almacén',
     [BuildingType.Marketplace]: 'Mercado',
     [BuildingType.SulfurMine]: 'Mina de azufre',
+    [BuildingType.Brewery]: 'Cervecería',
   },
 };
 
@@ -583,6 +589,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     baker: 'Baker',
     butcher: 'Butcher',
     breeder: 'Animal Breeder',
+    brewer: 'Brewer',
     smelter: 'Smelter',
     toolsmith: 'Toolsmith',
     weaponsmith: 'Weaponsmith',
@@ -615,6 +622,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     baker: 'Bäcker',
     butcher: 'Metzger',
     breeder: 'Tierzüchter',
+    brewer: 'Brauer',
     smelter: 'Schmelzer',
     toolsmith: 'Werkzeugschmied',
     weaponsmith: 'Waffenschmied',
@@ -647,6 +655,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     baker: 'Boulanger',
     butcher: 'Boucher',
     breeder: 'Éleveur',
+    brewer: 'Brasseur',
     smelter: 'Fondeur',
     toolsmith: 'Forgeron d’outils',
     weaponsmith: 'Armurier',
@@ -679,6 +688,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     baker: 'Panadero',
     butcher: 'Carnicero',
     breeder: 'Ganadero',
+    brewer: 'Cervecero',
     smelter: 'Fundidor',
     toolsmith: 'Herrero de herramientas',
     weaponsmith: 'Armero',
@@ -1070,3 +1080,100 @@ export function tUnitActivity(
       return 'Waiting for work';
   }
 }
+
+const SOLDIER_RANK_NAMES: Record<Locale, readonly [string, string, string, string, string]> = {
+  en: ['Recruit', 'Private', 'Sergeant', 'Captain', 'General'],
+  de: ['Rekrut', 'Gefreiter', 'Unteroffizier', 'Hauptmann', 'General'],
+  fr: ['Recrue', 'Soldat', 'Sergent', 'Capitaine', 'Général'],
+  es: ['Recluta', 'Soldado', 'Sargento', 'Capitán', 'General'],
+};
+
+export function tSoldierRank(rank: number, locale: Locale = i18n.getLocale()): string {
+  const idx = Math.max(0, Math.min(4, Math.floor(rank)));
+  return SOLDIER_RANK_NAMES[locale][idx];
+}
+
+const SOLDIER_RANK_ABILITIES: Record<
+  Locale,
+  {
+    sw: readonly [string, string, string, string, string];
+    bw: readonly [string, string, string, string, string];
+  }
+> = {
+  en: {
+    sw: [
+      '140 HP · 22 DMG · Basic shield',
+      '185 HP · 29 DMG · Bronze armor 10%',
+      '240 HP · 38 DMG · Armor 18% · 15% Crit',
+      '310 HP · 48 DMG · Armor 24% · 25% Crit · +12% Aura',
+      '400 HP · 62 DMG · Armor 30% · 35% Crit · +15% Aura · +30 HP Heal',
+    ],
+    bw: [
+      '95 HP · 16 DMG · Tower volley',
+      '125 HP · 21 DMG · Armor 5% · +0.6 Range',
+      '160 HP · 28 DMG · Armor 10% · 15% Crit',
+      '205 HP · 36 DMG · 25% Crit · 15% Double Shot · +12% Aura',
+      '265 HP · 46 DMG · 35% Crit · 35% Double Shot · +15% Aura',
+    ],
+  },
+  de: {
+    sw: [
+      '140 LP · 22 Schaden · Grundschutz',
+      '185 LP · 29 Schaden · Bronze-Rüstung 10%',
+      '240 LP · 38 Schaden · Rüstung 18% · 15% Krit',
+      '310 LP · 48 Schaden · Rüstung 24% · 25% Krit · +12% Aura',
+      '400 LP · 62 Schaden · Rüstung 30% · 35% Krit · +15% Aura · +30 LP Siegheilung',
+    ],
+    bw: [
+      '95 LP · 16 Schaden · Turmschuss',
+      '125 LP · 21 Schaden · Rüstung 5% · +0,6 Reichweite',
+      '160 LP · 28 Schaden · Rüstung 10% · 15% Krit',
+      '205 LP · 36 Schaden · 25% Krit · 15% Doppelschuss · +12% Aura',
+      '265 LP · 46 Schaden · 35% Krit · 35% Doppelschuss · +15% Aura',
+    ],
+  },
+  fr: {
+    sw: [
+      '140 PV · 22 DGT · Bouclier de base',
+      '185 PV · 29 DGT · Armure bronze 10%',
+      '240 PV · 38 DGT · Armure 18% · 15% Crit',
+      '310 PV · 48 DGT · Armure 24% · 25% Crit · +12% Aura',
+      '400 PV · 62 DGT · Armure 30% · 35% Crit · +15% Aura · +30 PV Soin',
+    ],
+    bw: [
+      '95 PV · 16 DGT · Tir de tour',
+      '125 PV · 21 DGT · Armure 5% · +0,6 Portée',
+      '160 PV · 28 DGT · Armure 10% · 15% Crit',
+      '205 PV · 36 DGT · 25% Crit · 15% Double tir · +12% Aura',
+      '265 PV · 46 DGT · 35% Crit · 35% Double tir · +15% Aura',
+    ],
+  },
+  es: {
+    sw: [
+      '140 PV · 22 DAÑO · Escudo básico',
+      '185 PV · 29 DAÑO · Armadura bronce 10%',
+      '240 PV · 38 DAÑO · Armadura 18% · 15% Crít',
+      '310 PV · 48 DAÑO · Armadura 24% · 25% Crít · +12% Aura',
+      '400 PV · 62 DAÑO · Armadura 30% · 35% Crít · +15% Aura · +30 PV Cura',
+    ],
+    bw: [
+      '95 PV · 16 DAÑO · Salva de torre',
+      '125 PV · 21 DAÑO · Armadura 5% · +0,6 Alcance',
+      '160 PV · 28 DAÑO · Armadura 10% · 15% Crít',
+      '205 PV · 36 DAÑO · 25% Crít · 15% Doble tiro · +12% Aura',
+      '265 PV · 46 DAÑO · 35% Crít · 35% Doble tiro · +15% Aura',
+    ],
+  },
+};
+
+export function tSoldierRankAbility(
+  rank: number,
+  kind: UnitKind,
+  locale: Locale = i18n.getLocale(),
+): string {
+  const idx = Math.max(0, Math.min(4, Math.floor(rank)));
+  return kind === UnitKind.Bowman
+    ? SOLDIER_RANK_ABILITIES[locale].bw[idx]
+    : SOLDIER_RANK_ABILITIES[locale].sw[idx];
+}
+
