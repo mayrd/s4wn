@@ -936,6 +936,23 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await expect(page.getByTestId('pause-btn-fullscreen')).toBeVisible();
     await expect(page.getByTestId('pause-btn-wakelock')).toBeVisible();
     await expect(page.getByTestId('bg-sim-note')).toBeVisible();
+    await expect(page.getByTestId('btn-download-debug-dump')).toBeVisible();
+    await expect(page.getByTestId('btn-report-github-issue')).toBeVisible();
+    const [debugDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('btn-download-debug-dump').click(),
+    ]);
+    expect(debugDownload.suggestedFilename()).toMatch(/^sce-debug-dump-\d{8}-\d{6}-t\d+\.json$/);
+    const debugStream = await debugDownload.createReadStream();
+    expect(debugStream).not.toBeNull();
+    const debugChunks: Buffer[] = [];
+    for await (const chunk of debugStream!) debugChunks.push(Buffer.from(chunk));
+    const parsedDump = JSON.parse(Buffer.concat(debugChunks).toString('utf8'));
+    expect(parsedDump.meta?.schemaVersion).toBe(1);
+    expect(parsedDump.actionLog?.entries?.some((e: { type: string }) => e.type === 'session_start')).toBe(true);
+    expect(parsedDump.actionLog?.entries?.some((e: { type: string }) => e.type === 'session_save')).toBe(true);
+    expect(parsedDump.diagnostics).toBeTruthy();
+    expect(parsedDump.snapshot?.buildings?.length).toBeGreaterThan(0);
     await page.getByTestId('pause-modal').getByRole('button', { name: /Menu|Quit/i }).click();
     await expect(page.getByTestId('main-menu')).toBeVisible();
     await expect(page.getByTestId('btn-continue-save')).toBeVisible();

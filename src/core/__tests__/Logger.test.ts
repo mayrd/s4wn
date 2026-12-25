@@ -81,4 +81,42 @@ describe('Logger', () => {
     logger.info('TestCat', 'with context', ctx);
     expect(infoSpy.mock.calls[0][1]).toBe(ctx);
   });
+
+  test('retains recent log history including WARN/ERROR/FATAL even when console level is higher', () => {
+    logger.clearHistory();
+    logger.setLevel(LogLevel.ERROR);
+    logger.debug('TestCat', 'suppressed debug');
+    logger.warn('TestCat', 'kept warning');
+    const err = new Error('boom');
+    logger.error('TestCat', 'kept error', err);
+    logger.fatal('TestCat', 'kept fatal');
+
+    const logs = logger.getRecentLogs();
+    expect(logs.map((l) => l.message)).toEqual(['kept warning', 'kept error', 'kept fatal']);
+    expect(logs[1].context).toEqual(expect.objectContaining({ name: 'Error', message: 'boom' }));
+    expect(logger.getRecentLogs(2)).toHaveLength(2);
+
+    logger.clearHistory();
+    expect(logger.getRecentLogs()).toEqual([]);
+  });
+
+  test('caps history at 200 entries and handles circular context safely', () => {
+    logger.clearHistory();
+    logger.setLevel(LogLevel.INFO);
+    const circular: Record<string, unknown> = { ok: true };
+    circular.self = circular;
+    logger.info('TestCat', 'circular', circular);
+    for (let i = 0; i < 220; i++) {
+      logger.info('TestCat', `msg-${i}`);
+    }
+    const logs = logger.getRecentLogs();
+    expect(logs).toHaveLength(200);
+    expect(logs[0].message).toBe('msg-20');
+    expect(logs[199].message).toBe('msg-219');
+
+    logger.clearHistory();
+    logger.info('TestCat', 'circ-check', circular);
+    const json = JSON.stringify(logger.getRecentLogs());
+    expect(json).toContain('[Circular]');
+  });
 });
