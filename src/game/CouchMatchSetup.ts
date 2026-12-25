@@ -9,11 +9,12 @@
 
 import { Map as GameMap } from './Map';
 import { GameLoop } from './GameLoop';
-import { BuildingData, Economy } from './Economy';
+import { BuildingData, Economy, STARTING_TOOLS } from './Economy';
 import { BuildingType, RESOURCE_COUNT, ResourceType, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { DifficultyLevel, EnemyAI } from './EnemyAI';
 import { applySeededMapVariation } from './VictoryConditions';
+import { spawnHQSpecialists } from './HQSpecialists';
 
 export type SeatPlayerId = 1 | 2 | 3 | 4;
 export type CouchNation = 'romans' | 'vikings' | 'mayans';
@@ -224,7 +225,7 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     stock[ResourceType.Planks] = seat.nation === 'vikings' ? 22 : 18;
     stock[ResourceType.Stone] = seat.nation === 'mayans' ? 26 : 18;
     stock[ResourceType.Bread] = 10;
-    stock[ResourceType.Tools] = 8;
+    stock[ResourceType.Tools] = STARTING_TOOLS;
     stock[ResourceType.IronIngots] = 4;
     stock[ResourceType.Coal] = 4;
     stock[ResourceType.Weapons] = 4;
@@ -252,7 +253,7 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     }
 
     if (seat.kind === 'human') {
-      // Exact 1:1 Castle housing starting crew (19 settlers + 3 builders + 1 geologist + 5 Castle garrison = 28; 0 loose soldiers)
+      // Exact 1:1 Castle housing starting crew (18 settlers + 3 builders + 1 HQ geologist + 1 HQ scout + 5 Castle garrison = 28)
       const offsets: Array<[UnitKind, number, number]> = [
         [UnitKind.Settler, 2, 1], [UnitKind.Settler, 3, 1], [UnitKind.Settler, 2, 2],
         [UnitKind.Settler, 3, 2], [UnitKind.Settler, 1, 2], [UnitKind.Settler, 1, 3],
@@ -260,14 +261,13 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
         [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
         [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
         [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
-        [UnitKind.Settler, 3, -1],
         [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
-        [UnitKind.Geologist, 4, -1],
       ];
       for (const [kind, dx, dy] of offsets) {
         const u = loop.unitManager.spawnUnit(kind, a.x + dx, a.y + dy);
         u.ownerId = seat.playerId;
       }
+      spawnHQSpecialists(loop, castle, seat.playerId);
     } else {
       // AI outpost starts with Castle (2/1) and garrisoned GuardTower (2/1) — 0 loose soldiers on meadow
       const tx = a.x + (a.x < cx ? 5 : -5);

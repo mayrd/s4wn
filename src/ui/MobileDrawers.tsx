@@ -5,11 +5,12 @@ import { BuildingType, ResourceType } from '../economy/types';
 import { getLivestockRanchForNation } from '../economy/buildCategories';
 import { GIFT_BUNDLES, PING_INTENT_META } from '../game/CouchCoopActions';
 import type { PingIntent } from '../core/MultiplayerNetcode';
+import { UnitKind } from '../game/types';
 import { ResourceIcon } from './ResourceIcon';
 import { RankBadge } from './MenuIcons';
 import { Minimap } from './Minimap';
 import { useTranslation } from '../i18n/i18n';
-import { tBuildingName, tGameAlert, tResourceName, tSoldierRank } from '../i18n/gameNames';
+import { tBuildingName, tGameAlert, tResourceName, tSoldierRank, tUnitName } from '../i18n/gameNames';
 import type { TranslationKey } from '../i18n/translations';
 
 const QUICK_CHAT_KEYS: TranslationKey[] = [
@@ -29,6 +30,18 @@ const PING_INTENTS: Array<{ id: PingIntent; shortKey: TranslationKey }> = [
 export function SettlersDrawer({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
   const { army } = state;
+  const statusLabel = (s: 'ready' | 'active' | 'returning' | 'missing') => {
+    switch (s) {
+      case 'ready':
+        return t('m.hq.status.ready');
+      case 'active':
+        return t('m.hq.status.active');
+      case 'returning':
+        return t('m.hq.status.returning');
+      case 'missing':
+        return t('m.hq.status.missing');
+    }
+  };
   return (
     <section class="m-drawer" data-testid="settlers-drawer">
       <div class="m-drawer-row">
@@ -45,21 +58,52 @@ export function SettlersDrawer({ state, store }: { state: GameStoreState; store:
           🏰 {tBuildingName(BuildingType.Castle, locale)}
         </button>
       </div>
-      <div class="m-action-grid-2">
-        <button
-          type="button"
-          class="m-action-btn primary"
-          onClick={() => store.commands.recruitQuickUnit('geologist')}
-        >
-          ⛏️ {t('m.drawer.recruitGeologist')}
-        </button>
-        <button
-          type="button"
-          class="m-action-btn"
-          onClick={() => store.commands.selectUnitGroup('geologists')}
-        >
-          {t('m.drawer.selectGeologists', { count: army.geologists })}
-        </button>
+      <div class="m-prod-card" data-testid="hq-specialists-card">
+        <div class="m-prod-lbl" style={{ marginBottom: '6px' }}>
+          {t('m.hq.specialistsTitle')}
+        </div>
+        <div class="m-unit-row" data-testid="hq-geologist-row">
+          <div>
+            <b>⛏️ {tUnitName(UnitKind.Geologist, locale)}</b>
+            <div class="m-muted">{t('m.hq.geologistHint')}</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span class="m-status-pill" data-testid="hq-geologist-status">
+              {statusLabel(army.geologistStatus)}
+            </span>
+            {army.geologistStatus === 'active' && (
+              <button
+                type="button"
+                class="m-chip-btn"
+                data-testid="btn-drawer-recall-geologist"
+                onClick={() => store.commands.recallHQSpecialist('geologist')}
+              >
+                {t('m.hq.recall')}
+              </button>
+            )}
+          </div>
+        </div>
+        <div class="m-unit-row" data-testid="hq-scout-row" style={{ marginTop: '6px' }}>
+          <div>
+            <b>🧭 {tUnitName(UnitKind.Scout, locale)}</b>
+            <div class="m-muted">{t('m.hq.scoutHint')}</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span class="m-status-pill" data-testid="hq-scout-status">
+              {statusLabel(army.scoutStatus)}
+            </span>
+            {army.scoutStatus === 'active' && (
+              <button
+                type="button"
+                class="m-chip-btn"
+                data-testid="btn-drawer-recall-scout"
+                onClick={() => store.commands.recallHQSpecialist('scout')}
+              >
+                {t('m.hq.recall')}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

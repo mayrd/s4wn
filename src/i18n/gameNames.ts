@@ -296,6 +296,7 @@ const UNIT_NAMES: Record<Locale, Record<UnitKind, string>> = {
     [UnitKind.SquadLeader]: 'Squad Leader',
     [UnitKind.WarMachine]: 'War Machine',
     [UnitKind.DonkeyCart]: 'Donkey Cart',
+    [UnitKind.Scout]: 'Scout',
   },
   de: {
     [UnitKind.Settler]: 'Siedler',
@@ -310,6 +311,7 @@ const UNIT_NAMES: Record<Locale, Record<UnitKind, string>> = {
     [UnitKind.SquadLeader]: 'Hauptmann',
     [UnitKind.WarMachine]: 'Kriegsmaschine',
     [UnitKind.DonkeyCart]: 'Eselskarren',
+    [UnitKind.Scout]: 'Erkunder',
   },
   fr: {
     [UnitKind.Settler]: 'Colon',
@@ -324,6 +326,7 @@ const UNIT_NAMES: Record<Locale, Record<UnitKind, string>> = {
     [UnitKind.SquadLeader]: 'Chef d’escouade',
     [UnitKind.WarMachine]: 'Machine de guerre',
     [UnitKind.DonkeyCart]: 'Charrette à âne',
+    [UnitKind.Scout]: 'Éclaireur',
   },
   es: {
     [UnitKind.Settler]: 'Colono',
@@ -338,6 +341,7 @@ const UNIT_NAMES: Record<Locale, Record<UnitKind, string>> = {
     [UnitKind.SquadLeader]: 'Jefe de escuadra',
     [UnitKind.WarMachine]: 'Máquina de guerra',
     [UnitKind.DonkeyCart]: 'Carro de burro',
+    [UnitKind.Scout]: 'Explorador',
   },
 };
 
@@ -596,6 +600,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     healer: 'Healer',
     worker: 'Worker',
     geologist: 'Geologist',
+    scout: 'Scout',
     thief: 'Thief',
     gardener: 'Gardener',
     swordsman: 'Swordsman',
@@ -629,6 +634,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     healer: 'Heiler',
     worker: 'Arbeiter',
     geologist: 'Geologe',
+    scout: 'Erkunder',
     thief: 'Dieb',
     gardener: 'Gärtner',
     swordsman: 'Schwertkämpfer',
@@ -662,6 +668,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     healer: 'Guérisseur',
     worker: 'Ouvrier',
     geologist: 'Géologue',
+    scout: 'Éclaireur',
     thief: 'Voleur',
     gardener: 'Jardinier',
     swordsman: 'Épéiste',
@@ -695,6 +702,7 @@ const SETTLER_PROFESSION_NAMES: Record<Locale, Record<SettlerProfessionKey, stri
     healer: 'Sanador',
     worker: 'Trabajador',
     geologist: 'Geólogo',
+    scout: 'Explorador',
     thief: 'Ladrón',
     gardener: 'Jardinero',
     swordsman: 'Espadachín',
@@ -828,6 +836,10 @@ export function tUnitActivity(
         return 'Erkundet Gebirge';
       case 'idle_geologist':
         return 'Bereit zur Gebirgssuche';
+      case 'scouting_border':
+        return 'Erkundet Grenzland';
+      case 'returning_to_castle':
+        return 'Kehrt zur Burg zurück';
       case 'fighting':
         return 'Kämpft';
       case 'attacking_building':
@@ -905,6 +917,10 @@ export function tUnitActivity(
         return 'Explore la montagne';
       case 'idle_geologist':
         return 'Prêt à explorer';
+      case 'scouting_border':
+        return 'Explore la frontière';
+      case 'returning_to_castle':
+        return 'Retourne au château';
       case 'fighting':
         return 'Combat';
       case 'attacking_building':
@@ -982,6 +998,10 @@ export function tUnitActivity(
         return 'Explora montaña';
       case 'idle_geologist':
         return 'Listo para explorar';
+      case 'scouting_border':
+        return 'Explora la frontera';
+      case 'returning_to_castle':
+        return 'Regresa al castillo';
       case 'fighting':
         return 'Luchando';
       case 'attacking_building':
@@ -1058,6 +1078,10 @@ export function tUnitActivity(
       return 'Exploring mountain';
     case 'idle_geologist':
       return 'Ready to survey';
+    case 'scouting_border':
+      return 'Scouting borderland';
+    case 'returning_to_castle':
+      return 'Returning to Castle';
     case 'fighting':
       return 'Fighting';
     case 'attacking_building':

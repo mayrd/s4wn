@@ -51,6 +51,7 @@ export enum UnitKind {
   SquadLeader,
   WarMachine,
   DonkeyCart,
+  Scout,
 }
 
 export enum UnitState {

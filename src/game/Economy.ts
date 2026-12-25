@@ -94,6 +94,9 @@ export function getMineFavoriteFood(kind: BuildingType): ResourceType {
   }
 }
 
+/** Default starting Tools stock so players can staff all core bootstrap buildings before the Toolsmith produces. */
+export const STARTING_TOOLS = 14;
+
 export class Economy {
   resources: number[] = new Array(RESOURCE_COUNT).fill(0);
   buildings: BuildingData[] = [];
@@ -120,7 +123,7 @@ export class Economy {
     // Default starting resources (overridden by nation.json via applyStartingResources)
     this.resources[ResourceType.Planks] = 20;
     this.resources[ResourceType.Stone] = 10;
-    this.resources[ResourceType.Tools] = 8;
+    this.resources[ResourceType.Tools] = STARTING_TOOLS;
     this.logistics = logistics || new LogisticsManager();
   }
 
@@ -186,7 +189,7 @@ export class Economy {
       arr = new Array(RESOURCE_COUNT).fill(0);
       arr[ResourceType.Planks] = 20;
       arr[ResourceType.Stone] = 16;
-      arr[ResourceType.Tools] = 8;
+      arr[ResourceType.Tools] = STARTING_TOOLS;
       arr[ResourceType.Wood] = 20;
       arr[ResourceType.Bread] = 10;
       this.playerStockpiles.set(ownerId, arr);

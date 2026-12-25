@@ -32,6 +32,9 @@ export interface ReplayCommand {
     | 'set_tower_garrison_target'
     | 'launch_tower_assault'
     | 'promote_castle_soldier'
+    | 'send_geologist'
+    | 'send_scout'
+    | 'recall_specialist'
     | 'gift_resource'
     | 'ping_map';
   payload: Record<string, unknown>;

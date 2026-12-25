@@ -7,7 +7,7 @@
 
 import { Map as GameMap } from './Map';
 import { GameLoop } from './GameLoop';
-import { Economy, BuildingData } from './Economy';
+import { Economy, BuildingData, STARTING_TOOLS } from './Economy';
 import { BuildingType, ResourceType, RESOURCE_COUNT, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { DifficultyLevel } from './EnemyAI';
@@ -16,6 +16,7 @@ import {
   applySeededMapVariation,
   evaluateVictoryCondition,
 } from './VictoryConditions';
+import { spawnHQSpecialists } from './HQSpecialists';
 
 export const PLAYER_ID = 1;
 export const ENEMY_ID = 2;
@@ -94,7 +95,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   eco.resources[ResourceType.Planks] = 16;
   eco.resources[ResourceType.Stone] = 20;
   eco.resources[ResourceType.Bread] = 10;
-  eco.resources[ResourceType.Tools] = 8;
+  eco.resources[ResourceType.Tools] = STARTING_TOOLS;
   eco.resources[ResourceType.IronIngots] = 4;
   eco.resources[ResourceType.Coal] = 4;
   eco.resources[ResourceType.Weapons] = 4;
@@ -147,7 +148,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.logistics.spawnItem(ResourceType.Stone, px - 1, py - 2);
   }
 
-  // Starting settlers (19 Settlers + 4 Workers = 23 civilians + 5 Castle garrison = 28)
+  // Starting settlers (18 Settlers + 3 Workers + 1 HQ Geologist + 1 HQ Scout + 5 Castle garrison = 28)
   const pUnits: Array<[UnitKind, number, number]> = [
     [UnitKind.Settler, px + 2, py + 1],
     [UnitKind.Settler, px + 3, py + 1],
@@ -167,17 +168,16 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     [UnitKind.Settler, px + 0, py - 2],
     [UnitKind.Settler, px - 1, py - 2],
     [UnitKind.Settler, px - 2, py - 2],
-    [UnitKind.Settler, px + 0, py + 3],
     [UnitKind.Worker, px - 2, py + 1],
     [UnitKind.Worker, px - 2, py + 2],
     [UnitKind.Worker, px - 3, py + 1],
-    [UnitKind.Worker, px - 3, py + 2],
   ];
   for (const [kind, ux, uy] of pUnits) {
     const u = loop.unitManager.spawnUnit(kind, ux, uy);
     u.ownerId = PLAYER_ID;
     u.stance = UnitStance.Passive;
   }
+  spawnHQSpecialists(loop, p1Castle, PLAYER_ID);
 
   // ── Player 2 (Enemy Outpost) — NE quadrant ──────────────────────────
   const ex = Math.floor(map.width * 0.72);

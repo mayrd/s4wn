@@ -4,6 +4,7 @@ import { Map as GameMap } from '../Map';
 import { Unit } from '../Unit';
 import {
   inspectUnit,
+  isPlayerCommandableUnit,
   type SettlerProfessionKey,
   type UnitActivityCode,
 } from '../UnitInspector';
@@ -134,8 +135,14 @@ describe('UnitInspector & EN/DE/FR/ES settler descriptions', () => {
     sword.attackBuildingIndex = enemyTower.index;
     const sInfo = inspectUnit(sword, economy, false);
     expect(sInfo.profession).toBe('swordsman');
-    expect(sInfo.isCommandable).toBe(true);
+    expect(sInfo.isCommandable).toBe(false);
     expect(tUnitActivity(sInfo.activity, 'de')).toBe('Greift Wachturm an');
+
+    expect(isPlayerCommandableUnit(geo)).toBe(true);
+    expect(isPlayerCommandableUnit(sword)).toBe(false);
+    expect(isPlayerCommandableUnit(new Unit(9, UnitKind.Bowman, 15, 15))).toBe(false);
+    expect(isPlayerCommandableUnit(new Unit(10, UnitKind.SquadLeader, 15, 15))).toBe(false);
+    expect(isPlayerCommandableUnit(new Unit(11, UnitKind.Settler, 15, 15))).toBe(false);
 
     sword.attackBuildingIndex = null;
     expect(inspectUnit(sword, economy, false).activity.code).toBe('standing_guard');
@@ -145,6 +152,20 @@ describe('UnitInspector & EN/DE/FR/ES settler descriptions', () => {
     expect(iInfo.profession).toBe('settler');
     expect(iInfo.carrying).toBeNull();
     expect(tUnitActivity(iInfo.activity, 'de')).toBe('Wartet auf Arbeit');
+
+    const scout = new Unit(9, UnitKind.Scout, 12, 12);
+    scout.specialistMission = 'outbound';
+    scout.state = UnitState.Moving;
+    const scOut = inspectUnit(scout, economy, false);
+    expect(scOut.profession).toBe('scout');
+    expect(scOut.activity.code).toBe('scouting_border');
+    expect(tSettlerProfession(scOut.profession, 'de')).toBe('Erkunder');
+    expect(tUnitActivity(scOut.activity, 'de')).toBe('Erkundet Grenzland');
+
+    scout.specialistMission = 'returning';
+    const scRet = inspectUnit(scout, economy, false);
+    expect(scRet.activity.code).toBe('returning_to_castle');
+    expect(tUnitActivity(scRet.activity, 'de')).toBe('Kehrt zur Burg zurück');
   });
 
   test('all professions and activity codes return non-empty text across EN, DE, FR, and ES', () => {
@@ -152,7 +173,7 @@ describe('UnitInspector & EN/DE/FR/ES settler descriptions', () => {
       'settler', 'carrier', 'builder', 'digger', 'woodcutter', 'forester', 'sawmiller',
       'stonecutter', 'miner', 'fisherman', 'waterworker', 'farmer', 'miller', 'baker',
       'butcher', 'breeder', 'smelter', 'toolsmith', 'weaponsmith', 'healer', 'worker', 'geologist',
-      'thief', 'gardener', 'swordsman', 'archer', 'squad_leader', 'shaman', 'war_machine',
+      'scout', 'thief', 'gardener', 'swordsman', 'archer', 'squad_leader', 'shaman', 'war_machine',
       'donkey_cart',
     ];
     const codes: UnitActivityCode[] = [
@@ -163,7 +184,8 @@ describe('UnitInspector & EN/DE/FR/ES settler descriptions', () => {
       'working_in_building', 'going_to_work_site', 'going_to_station',
       'returning_to_building', 'going_to_building', 'resting_in_building',
       'waiting_at_building', 'surveying_mountain', 'exploring_mountain',
-      'idle_geologist', 'fighting', 'attacking_building', 'engaging_enemy',
+      'idle_geologist', 'scouting_border', 'returning_to_castle',
+      'fighting', 'attacking_building', 'engaging_enemy',
       'going_to_garrison', 'patrolling', 'attack_moving', 'marching',
       'standing_guard', 'walking', 'waiting_for_work',
     ];

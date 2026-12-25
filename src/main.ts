@@ -121,6 +121,9 @@ async function bootSession(
       outcome: 'playing',
       selectedBuilding: null,
       selectedUnits: null,
+      selectedVein: null,
+      selectedMountain: null,
+      selectedBorderStone: null,
       localPlayerId: (next.loop.localPlayerId as SeatPlayerId) ?? config.localPlayerId ?? 1,
       mapSize,
       campaign: null,
@@ -252,6 +255,9 @@ function ensureMpClient(): MultiplayerClient {
         activeTab: 'none',
         selectedBuilding: null,
         selectedUnits: null,
+        selectedVein: null,
+        selectedMountain: null,
+        selectedBorderStone: null,
         matchStandings: null,
         latestPing: null,
       });
@@ -419,6 +425,10 @@ store.commands = {
   selectUnitGroup: (group) => session?.selectUnitGroup(group),
   issueUnitStanceOrStop: (action) => session?.issueUnitAction(action),
   recruitQuickUnit: (role) => session?.recruitUnit(role, -1),
+  sendGeologistToSelectedMountain: () => session?.sendGeologistToSelectedMountain(),
+  sendScoutToSelectedBorderStone: () => session?.sendScoutToSelectedBorderStone(),
+  sendGeologistToTile: (x, y) => session?.sendGeologistToTile(x, y),
+  recallHQSpecialist: (kind) => session?.recallHQSpecialist(kind),
 
   setDistributionPriority: (resource, building, weight) => {
     session?.loop.distribution.setPriority(resource, building, weight);

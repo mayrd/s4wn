@@ -205,4 +205,52 @@ describe('IsoHitTest — exact visual isometric picking', () => {
     });
     expect(missOutside).toBeNull();
   });
+
+  test('clicking a player border stone hits border_stone directly and with tight touch slop', () => {
+    const pos = tileToIso(18.2, 22.4, 0);
+    const stone = {
+      x: 18,
+      y: 22,
+      wx: 18.2,
+      wy: 22.4,
+      ownerId: 1,
+      worldX: pos.x,
+      worldY: pos.y,
+      zIndex: isoDepth(18.2, 22.4, 4),
+    };
+
+    const direct = hitTestIsoWorld({ x: pos.x, y: pos.y - 6 }, 1.0, {
+      units: [],
+      buildings: [],
+      veins: [],
+      borderStones: [stone],
+    });
+    expect(direct).toEqual({
+      kind: 'border_stone',
+      x: 18,
+      y: 22,
+      wx: 18.2,
+      wy: 22.4,
+      ownerId: 1,
+      zIndex: stone.zIndex,
+    });
+
+    // Touch-slop fallback just outside direct ellipse
+    const slop = hitTestIsoWorld({ x: pos.x + 15, y: pos.y - 6 }, 1.0, {
+      units: [],
+      buildings: [],
+      veins: [],
+      borderStones: [stone],
+    });
+    expect(slop?.kind).toBe('border_stone');
+
+    // Farther away misses completely
+    const miss = hitTestIsoWorld({ x: pos.x + 32, y: pos.y - 6 }, 1.0, {
+      units: [],
+      buildings: [],
+      veins: [],
+      borderStones: [stone],
+    });
+    expect(miss).toBeNull();
+  });
 });

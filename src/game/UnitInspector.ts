@@ -35,6 +35,7 @@ export type SettlerProfessionKey =
   | 'healer'
   | 'worker'
   | 'geologist'
+  | 'scout'
   | 'thief'
   | 'gardener'
   | 'swordsman'
@@ -71,6 +72,8 @@ export type UnitActivityCode =
   | 'surveying_mountain'
   | 'exploring_mountain'
   | 'idle_geologist'
+  | 'scouting_border'
+  | 'returning_to_castle'
   | 'fighting'
   | 'attacking_building'
   | 'engaging_enemy'
@@ -201,6 +204,8 @@ export function resolveSettlerProfession(unit: Unit, economy: Economy): SettlerP
       return 'squad_leader';
     case UnitKind.Geologist:
       return 'geologist';
+    case UnitKind.Scout:
+      return 'scout';
     case UnitKind.Thief:
       return 'thief';
     case UnitKind.Gardener:
@@ -354,12 +359,29 @@ export function resolveUnitActivity(unit: Unit, economy: Economy): UnitActivityD
     }
   }
 
-  // 4. Geologist
+  // 4. HQ Specialists: Geologist & Scout
+  if (unit.kind === UnitKind.Scout) {
+    if (unit.specialistMission === 'returning') {
+      return { code: 'returning_to_castle' };
+    }
+    if (
+      unit.specialistMission === 'outbound' ||
+      unit.state === UnitState.Moving ||
+      unit.scoutPauseTimer > 0
+    ) {
+      return { code: 'scouting_border' };
+    }
+    return { code: 'waiting_for_work' };
+  }
+
   if (unit.kind === UnitKind.Geologist) {
+    if (unit.specialistMission === 'returning') {
+      return { code: 'returning_to_castle' };
+    }
     if (unit.state === UnitState.Working || unit.geologistSurveyTimer > 0) {
       return { code: 'surveying_mountain' };
     }
-    if (unit.state === UnitState.Moving) {
+    if (unit.specialistMission === 'outbound' || unit.state === UnitState.Moving) {
       return { code: 'exploring_mountain' };
     }
     return { code: 'idle_geologist' };
@@ -397,6 +419,11 @@ export function resolveUnitActivity(unit: Unit, economy: Economy): UnitActivityD
   return { code: unit.state === UnitState.Moving ? 'walking' : 'waiting_for_work' };
 }
 
+/** Only Geologists receive manual map-tile orders; soldiers operate strictly via Castle/Tower garrisoning and S2 tower assaults. */
+export function isPlayerCommandableUnit(unit: Unit): boolean {
+  return unit.kind === UnitKind.Geologist;
+}
+
 export function inspectUnit(
   unit: Unit,
   economy: Economy,
@@ -413,7 +440,7 @@ export function inspectUnit(
     kind: unit.kind,
     ownerId: unit.ownerId,
     isHostile,
-    isCommandable: unit.canFight() || unit.kind === UnitKind.Geologist,
+    isCommandable: isPlayerCommandableUnit(unit),
     hp: Math.round(unit.hp),
     maxHp: Math.round(unit.getMaxHp()),
     rank: unit.rank,

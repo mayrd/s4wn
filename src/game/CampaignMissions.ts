@@ -11,10 +11,11 @@
 
 import { Map as GameMap } from './Map';
 import { GameLoop } from './GameLoop';
-import { BuildingData, Economy } from './Economy';
+import { BuildingData, Economy, STARTING_TOOLS } from './Economy';
 import { BuildingType, RESOURCE_COUNT, ResourceType, maxHp, maxSettlers } from '../economy/types';
 import { Terrain, UnitKind, UnitStance } from './types';
 import { EnemyAI, EnemyAIBehaviorOptions } from './EnemyAI';
+import { spawnHQSpecialists } from './HQSpecialists';
 
 export type CampaignMissionId = 'c1_beginning' | 'c2_neighbor_gate';
 
@@ -478,7 +479,7 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
   stock1[ResourceType.Planks] = isCh1 ? 26 : 24;
   stock1[ResourceType.Stone] = 20;
   stock1[ResourceType.Bread] = 12;
-  stock1[ResourceType.Tools] = 10;
+  stock1[ResourceType.Tools] = STARTING_TOOLS;
   stock1[ResourceType.IronIngots] = 4;
   stock1[ResourceType.Coal] = 4;
   stock1[ResourceType.Weapons] = 4;
@@ -514,15 +515,14 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, -2, 1], [UnitKind.Settler, 0, 3], [UnitKind.Settler, -1, 3],
       [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
       [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
-      [UnitKind.Settler, 3, -1],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
-      [UnitKind.Geologist, 4, -1],
     ];
     for (const [kind, dx, dy] of crew) {
       const u = loop.unitManager.spawnUnit(kind, p1X + dx, p1Y + dy);
       u.ownerId = 1;
       if (u.canFight()) u.stance = UnitStance.Defensive;
     }
+    spawnHQSpecialists(loop, p1Castle, 1);
 
     loop.disableEnemyAI = true;
     loop.aiControllers = [];
@@ -541,13 +541,13 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
       [UnitKind.Settler, 1, -2], [UnitKind.Settler, 2, -2], [UnitKind.Settler, 3, -2],
       [UnitKind.Settler, -1, -2], [UnitKind.Settler, 0, -2], [UnitKind.Settler, -2, -2],
       [UnitKind.Worker, 2, 0], [UnitKind.Worker, 3, 0], [UnitKind.Worker, -2, 0],
-      [UnitKind.Geologist, 4, -1],
     ];
     for (const [kind, dx, dy] of crew) {
       const u = loop.unitManager.spawnUnit(kind, p1X + dx, p1Y + dy);
       u.ownerId = 1;
       if (u.canFight()) u.stance = UnitStance.Defensive;
     }
+    spawnHQSpecialists(loop, p1Castle, 1);
 
     // Simple, non-attacking Viking neighbor (Player 2) holding the Ancient Portal Gate
     loop.diplomacy.setTeam(2, 2);

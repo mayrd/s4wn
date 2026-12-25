@@ -110,6 +110,12 @@ export class SaveManager {
             carrying: u.carrying ? { ...u.carrying } : null,
             patrolRoute: u.patrolRoute ? { ...u.patrolRoute } : null,
             attackMoveTarget: u.attackMoveTarget ? { ...u.attackMoveTarget } : null,
+            isInsideBuilding: Boolean(u.isInsideBuilding),
+            specialistHomeCastleIndex: u.specialistHomeCastleIndex ?? null,
+            specialistMission: u.specialistMission ?? null,
+            specialistAnchorX: u.specialistAnchorX ?? null,
+            specialistAnchorY: u.specialistAnchorY ?? null,
+            scoutPauseTimer: u.scoutPauseTimer ?? 0,
           })),
         },
       };
@@ -197,6 +203,19 @@ export class SaveManager {
         : null;
       unit.patrolRoute = u.patrolRoute && typeof u.patrolRoute === 'object' ? { ...u.patrolRoute } : null;
       unit.attackMoveTarget = u.attackMoveTarget && typeof u.attackMoveTarget === 'object' ? { ...u.attackMoveTarget } : null;
+      unit.isInsideBuilding = Boolean(u.isInsideBuilding);
+      unit.specialistHomeCastleIndex =
+        typeof u.specialistHomeCastleIndex === 'number' ? u.specialistHomeCastleIndex : null;
+      unit.specialistMission =
+        u.specialistMission === 'idle_in_castle' ||
+        u.specialistMission === 'outbound' ||
+        u.specialistMission === 'working' ||
+        u.specialistMission === 'returning'
+          ? u.specialistMission
+          : null;
+      unit.specialistAnchorX = typeof u.specialistAnchorX === 'number' ? u.specialistAnchorX : null;
+      unit.specialistAnchorY = typeof u.specialistAnchorY === 'number' ? u.specialistAnchorY : null;
+      unit.scoutPauseTimer = typeof u.scoutPauseTimer === 'number' ? u.scoutPauseTimer : 0;
       um.units.push(unit);
     }
     um.nextUnitId = Math.max(um.nextUnitId, maxId);

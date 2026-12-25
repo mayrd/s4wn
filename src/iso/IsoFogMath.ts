@@ -6,6 +6,8 @@
  */
 
 import { BuildingType } from '../economy/types';
+import { SCOUT_VISION_RADIUS } from '../game/HQSpecialists';
+import { UnitKind } from '../game/types';
 import { ISO_HALF_H, ISO_HALF_W, tileToIso } from './IsoProjection';
 
 /** Isometric ellipse X-radius per tile for a true Euclidean circle in tile space. */
@@ -38,6 +40,7 @@ export interface FogBuildingLike {
 export interface FogUnitLike {
   id: number;
   ownerId: number;
+  kind?: UnitKind;
   x: number;
   y: number;
   isAlive(): boolean;
@@ -127,7 +130,8 @@ export function collectLiveVisionCircles(
     const tracked = unitRenderPositions?.get(u.id);
     const x = tracked ? tracked.renderX : u.x;
     const y = tracked ? tracked.renderY : u.y;
-    circles.push({ x, y, radius: 7.4 });
+    const radius = u.kind === UnitKind.Scout ? SCOUT_VISION_RADIUS + 0.4 : 7.4;
+    circles.push({ x, y, radius });
   }
 
   // Coarse stride-3 fallback keeps Pioneer-claimed territory edges visible without creating boxy corners.
