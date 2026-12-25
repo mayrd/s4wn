@@ -336,7 +336,17 @@ export class UnitManager {
         unit.attackTargetId === null &&
         unit.attackBuildingIndex === null &&
         unit.attackMoveTarget === null &&
-        !(unit.kind === UnitKind.Geologist && (unit.path !== null || unit.state === UnitState.Working)) &&
+        !(
+          unit.kind === UnitKind.Geologist &&
+          (unit.path !== null ||
+            unit.state === UnitState.Working ||
+            (unit.specialistMission !== null && unit.specialistMission !== 'idle_in_castle'))
+        ) &&
+        !(
+          unit.kind === UnitKind.Scout &&
+          unit.specialistMission !== null &&
+          unit.specialistMission !== 'idle_in_castle'
+        ) &&
         !culler.isWithinView(Math.floor(unit.x), Math.floor(unit.y))
       ) {
         continue;

@@ -23,6 +23,7 @@ import { PlayerStanding, ReconnectSessionInfo } from '../game/CouchCoopActions';
 import type { BuildSubTab } from '../economy/buildCategories';
 import type { MineralType } from '../game/GeologistSystem';
 import type { SelectedUnitDetail } from '../game/UnitInspector';
+import type { HQSpecialistStatus } from '../game/HQSpecialists';
 
 export interface LatestPingInfo {
   id: number;
@@ -130,6 +131,22 @@ export interface SelectedVeinSnapshot {
   ownedByLocal: boolean;
 }
 
+export interface SelectedMountainSnapshot {
+  x: number;
+  y: number;
+  geologistStatus: HQSpecialistStatus;
+}
+
+export interface SelectedBorderStoneSnapshot {
+  x: number;
+  y: number;
+  wx: number;
+  wy: number;
+  radius: number;
+  unexploredCount: number;
+  scoutStatus: HQSpecialistStatus;
+}
+
 export interface ArmySummary {
   totalSoldiers: number;
   swordsmen: number;
@@ -139,6 +156,8 @@ export interface ArmySummary {
   highestRank: number;
   towerCount: number;
   geologists: number;
+  geologistStatus: HQSpecialistStatus;
+  scoutStatus: HQSpecialistStatus;
   freeSettlers: number;
   housingUsed: number;
   housingCap: number;
@@ -177,6 +196,8 @@ export interface GameStoreState {
   selectedBuilding: SelectedBuildingSnapshot | null;
   selectedUnits: SelectedUnitsSnapshot | null;
   selectedVein: SelectedVeinSnapshot | null;
+  selectedMountain: SelectedMountainSnapshot | null;
+  selectedBorderStone: SelectedBorderStoneSnapshot | null;
   army: ArmySummary;
 
   // Alerts, Toasts & Couch Multiplayer
@@ -257,6 +278,10 @@ export interface GameCommands {
   selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'geologists') => void;
   issueUnitStanceOrStop: (action: 'stop' | 'attack_move_nearest') => void;
   recruitQuickUnit: (kind: 'geologist') => void;
+  sendGeologistToSelectedMountain: () => void;
+  sendScoutToSelectedBorderStone: () => void;
+  sendGeologistToTile: (x: number, y: number) => void;
+  recallHQSpecialist: (kind: 'geologist' | 'scout') => void;
 
   // Economy Distribution & Ally Gifts
   setDistributionPriority: (resource: number, building: number, weight: number) => void;
@@ -331,6 +356,8 @@ export class GameStore {
       selectedBuilding: null,
       selectedUnits: null,
       selectedVein: null,
+      selectedMountain: null,
+      selectedBorderStone: null,
       army: {
         totalSoldiers: 0,
         swordsmen: 0,
@@ -340,6 +367,8 @@ export class GameStore {
         highestRank: 0,
         towerCount: 0,
         geologists: 0,
+        geologistStatus: 'ready',
+        scoutStatus: 'ready',
         freeSettlers: 0,
         housingUsed: 0,
         housingCap: 28,

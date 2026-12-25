@@ -61,12 +61,24 @@ import {
   executeAllyResourceGift,
 } from '../game/CouchCoopActions';
 import { spriteNationKey } from './AssetManifest';
+import { isMountainTerrain } from '../game/GeologistSystem';
+import {
+  SCOUT_EXPLORE_RADIUS,
+  countUnexploredInRadius,
+  dispatchGeologistToMountain,
+  dispatchScoutToBorderStone,
+  findHQSpecialist,
+  getHQSpecialistStatus,
+  recallSpecialistToCastle,
+} from '../game/HQSpecialists';
 import { inspectUnit } from '../game/UnitInspector';
 import { buildingSpriteKey, getBuildingSilhouette } from '../iso/BuildingSilhouettes';
 import { BASE_ANIM_PACE, DEATH_MIST_DURATION } from '../iso/IsoAnimationMath';
+import { getRoundedTerritoryBorders } from '../iso/IsoBorderStones';
 import { IsoCamera } from '../iso/IsoCamera';
 import {
   hitTestIsoWorld,
+  type IsoHitBorderStone,
   type IsoHitBuilding,
   type IsoHitPortalGate,
   type IsoHitTarget,
@@ -90,7 +102,9 @@ import {
   CastlePromotionGroup,
   GameStore,
   GarrisonRosterEntry,
+  SelectedBorderStoneSnapshot,
   SelectedBuildingSnapshot,
+  SelectedMountainSnapshot,
   SelectedUnitsSnapshot,
   SelectedVeinSnapshot,
 } from './GameStore';
@@ -147,6 +161,8 @@ export class IsoGameSession {
   private selectedBuildingIndex: number | null = null;
   private selectedUnitIds = new Set<number>();
   private selectedVeinCoord: { x: number; y: number } | null = null;
+  private selectedMountainCoord: { x: number; y: number } | null = null;
+  private selectedBorderStoneCoord: { x: number; y: number; wx: number; wy: number } | null = null;
   private previewTile: { x: number; y: number } | null = null;
   private hoverTile: { x: number; y: number } | null = null;
 
@@ -678,6 +694,8 @@ export class IsoGameSession {
       selectedBuildingIndex: this.selectedBuildingIndex,
       selectedUnitIds: this.selectedUnitIds,
       selectedVein: this.selectedVeinCoord,
+      selectedMountain: this.selectedMountainCoord,
+      selectedBorderStone: this.selectedBorderStoneCoord,
       settingWorkArea: this.store.state.settingWorkArea,
       pings: this.pings,
       groundMarkers: this.groundMarkers,
@@ -1216,6 +1234,78 @@ export class IsoGameSession {
         }
         break;
       }
+      case 'send_geologist': {
+        const tx = Number(p.x);
+        const ty = Number(p.y);
+        const res = dispatchGeologistToMountain(this.loop, ownerId, tx, ty);
+        if (res.ok) {
+          if (ownerId === this.loop.localPlayerId) {
+            this.groundMarkers.push({
+              x: res.targetX ?? tx,
+              y: res.targetY ?? ty,
+              color: 0xf4c44e,
+              age: 0,
+              kind: 'move',
+            });
+            this.sound.play('select', 0.55);
+            this.store.showToast(i18n.t('m.toast.geologistDispatched'));
+          }
+        } else if (ownerId === this.loop.localPlayerId) {
+          this.sound.play('error', 0.55);
+          const key =
+            res.reason === 'no_castle'
+              ? 'm.toast.geologistNoCastle'
+              : res.reason === 'not_mountain'
+                ? 'm.toast.geologistNotMountain'
+                : res.reason === 'unreachable'
+                  ? 'm.toast.geologistUnreachable'
+                  : 'm.toast.specialistMissing';
+          this.store.showToast(i18n.t(key));
+        }
+        break;
+      }
+      case 'send_scout': {
+        const tx = Number(p.x);
+        const ty = Number(p.y);
+        const res = dispatchScoutToBorderStone(this.loop, ownerId, tx, ty);
+        if (res.ok) {
+          if (ownerId === this.loop.localPlayerId) {
+            this.groundMarkers.push({
+              x: res.targetX ?? tx,
+              y: res.targetY ?? ty,
+              color: 0x58c4ff,
+              age: 0,
+              kind: 'move',
+            });
+            this.sound.play('select', 0.55);
+            this.store.showToast(i18n.t('m.toast.scoutDispatched'));
+          }
+        } else if (ownerId === this.loop.localPlayerId) {
+          this.sound.play('error', 0.55);
+          const key =
+            res.reason === 'already_explored'
+              ? 'm.toast.scoutAlreadyExplored'
+              : res.reason === 'no_castle'
+                ? 'm.toast.geologistNoCastle'
+                : res.reason === 'unreachable'
+                  ? 'm.toast.scoutUnreachable'
+                  : 'm.toast.specialistMissing';
+          this.store.showToast(i18n.t(key));
+        }
+        break;
+      }
+      case 'recall_specialist': {
+        const kind = p.kind === 'scout' ? UnitKind.Scout : UnitKind.Geologist;
+        const unit = findHQSpecialist(this.loop.unitManager, ownerId, kind);
+        if (unit) {
+          recallSpecialistToCastle(this.loop, unit);
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('click', 0.45);
+            this.store.showToast(i18n.t('m.toast.specialistRecalled'));
+          }
+        }
+        break;
+      }
     }
     this.syncStore();
   }
@@ -1425,6 +1515,8 @@ export class IsoGameSession {
             this.selectedUnitIds.clear();
             this.selectedBuildingIndex = hit.index;
             this.selectedVeinCoord = null;
+            this.selectedMountainCoord = null;
+            this.selectedBorderStoneCoord = null;
             this.store.update({ activeTab: 'none' });
             this.sound.play('select', 0.45);
             this.syncStore();
@@ -1456,6 +1548,8 @@ export class IsoGameSession {
           }
           this.selectedBuildingIndex = null;
           this.selectedVeinCoord = null;
+          this.selectedMountainCoord = null;
+          this.selectedBorderStoneCoord = null;
           this.selectedUnitIds.clear();
           this.selectedUnitIds.add(hit.id);
           this.store.update({ activeTab: 'none' });
@@ -1476,6 +1570,8 @@ export class IsoGameSession {
     if (hit?.kind === 'unit') {
       this.selectedBuildingIndex = null;
       this.selectedVeinCoord = null;
+      this.selectedMountainCoord = null;
+      this.selectedBorderStoneCoord = null;
       this.selectedUnitIds.clear();
       this.selectedUnitIds.add(hit.id);
       this.store.update({ activeTab: 'none' });
@@ -1488,6 +1584,8 @@ export class IsoGameSession {
       this.selectedBuildingIndex = hit.index;
       this.selectedUnitIds.clear();
       this.selectedVeinCoord = null;
+      this.selectedMountainCoord = null;
+      this.selectedBorderStoneCoord = null;
       this.store.update({ activeTab: 'none' });
       this.sound.play('select', 0.45);
       this.syncStore();
@@ -1498,6 +1596,20 @@ export class IsoGameSession {
       this.selectedBuildingIndex = null;
       this.selectedUnitIds.clear();
       this.selectedVeinCoord = { x: hit.x, y: hit.y };
+      this.selectedMountainCoord = null;
+      this.selectedBorderStoneCoord = null;
+      this.store.update({ activeTab: 'none' });
+      this.sound.play('select', 0.45);
+      this.syncStore();
+      return;
+    }
+
+    if (hit?.kind === 'border_stone' && hit.ownerId === localId) {
+      this.selectedBuildingIndex = null;
+      this.selectedUnitIds.clear();
+      this.selectedVeinCoord = null;
+      this.selectedMountainCoord = null;
+      this.selectedBorderStoneCoord = { x: hit.x, y: hit.y, wx: hit.wx, wy: hit.wy };
       this.store.update({ activeTab: 'none' });
       this.sound.play('select', 0.45);
       this.syncStore();
@@ -1517,10 +1629,29 @@ export class IsoGameSession {
       return;
     }
 
+    // Check explored mountain terrain click (opens Geologist dispatch panel)
+    if (hit === null) {
+      const tile = this.loop.map.get(tx, ty);
+      const explored = this.loop.state.showFullMap || this.loop.map.isExplored(tx, ty);
+      if (explored && tile && isMountainTerrain(tile.terrain)) {
+        this.selectedBuildingIndex = null;
+        this.selectedUnitIds.clear();
+        this.selectedVeinCoord = null;
+        this.selectedBorderStoneCoord = null;
+        this.selectedMountainCoord = { x: tx, y: ty };
+        this.store.update({ activeTab: 'none' });
+        this.sound.play('select', 0.45);
+        this.syncStore();
+        return;
+      }
+    }
+
     // Clear selection on open ground tap
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.store.update({ activeTab: 'none' });
     this.syncStore();
   }
@@ -1610,6 +1741,25 @@ export class IsoGameSession {
       });
     }
 
+    const borderStones: IsoHitBorderStone[] = [];
+    for (const st of getRoundedTerritoryBorders(map).stones) {
+      if (st.ownerId !== localId) continue;
+      const sx = Math.max(0, Math.min(map.width - 1, Math.round(st.wx)));
+      const sy = Math.max(0, Math.min(map.height - 1, Math.round(st.wy)));
+      if (!showFull && !map.isExplored(sx, sy)) continue;
+      const pos = tileToIso(st.wx, st.wy, hf.getElevationAt(st.wx, st.wy));
+      borderStones.push({
+        x: sx,
+        y: sy,
+        wx: st.wx,
+        wy: st.wy,
+        ownerId: st.ownerId,
+        worldX: pos.x + st.jitterX,
+        worldY: pos.y + st.jitterY,
+        zIndex: isoDepth(st.wx, st.wy, 4),
+      });
+    }
+
     let portalGate: IsoHitPortalGate | null = null;
     if (
       this.loop.portalGate &&
@@ -1626,7 +1776,7 @@ export class IsoGameSession {
       };
     }
 
-    return hitTestIsoWorld(pt, this.camera.zoom, { units, buildings, veins, portalGate });
+    return hitTestIsoWorld(pt, this.camera.zoom, { units, buildings, veins, borderStones, portalGate });
   }
 
   private findHostileBuildingNear(tx: number, ty: number, ownerId: number, maxDist = 3.2) {
@@ -1677,6 +1827,8 @@ export class IsoGameSession {
     this.selectedUnitIds.clear();
     this.selectedBuildingIndex = next.index;
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.focusTile(next.x, next.y);
     this.store.update({ activeTab: 'none' });
     this.sound.play('select', 0.45);
@@ -1702,6 +1854,8 @@ export class IsoGameSession {
     this.selectedUnitIds.clear();
     this.selectedBuildingIndex = next.index;
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.focusTile(next.x, next.y);
     this.store.update({ activeTab: 'none' });
     this.sound.play('select', 0.45);
@@ -1728,6 +1882,8 @@ export class IsoGameSession {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.previewTile = null;
     this.hoverTile = null;
     this.store.update({
@@ -1735,6 +1891,8 @@ export class IsoGameSession {
       selectedBuilding: null,
       selectedUnits: null,
       selectedVein: null,
+      selectedMountain: null,
+      selectedBorderStone: null,
       placingBuilding: kind,
       placingDecoration: null,
       settingWorkArea: false,
@@ -1752,6 +1910,8 @@ export class IsoGameSession {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.previewTile = null;
     this.hoverTile = null;
     this.store.update({
@@ -1759,6 +1919,8 @@ export class IsoGameSession {
       selectedBuilding: null,
       selectedUnits: null,
       selectedVein: null,
+      selectedMountain: null,
+      selectedBorderStone: null,
       placingBuilding: null,
       placingDecoration: tier,
       settingWorkArea: false,
@@ -1803,10 +1965,14 @@ export class IsoGameSession {
     this.selectedBuildingIndex = null;
     this.selectedUnitIds.clear();
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.store.update({
       selectedBuilding: null,
       selectedUnits: null,
       selectedVein: null,
+      selectedMountain: null,
+      selectedBorderStone: null,
       settingWorkArea: false,
     });
   }
@@ -1851,6 +2017,40 @@ export class IsoGameSession {
     this.dispatchCommand({
       type: 'recruit_unit',
       payload: { role, buildingIndex: buildingIndex ?? this.selectedBuildingIndex ?? -1 },
+    });
+  }
+
+  sendGeologistToTile(x: number, y: number): void {
+    this.dispatchCommand({
+      type: 'send_geologist',
+      payload: { x, y },
+    });
+    this.selectedMountainCoord = null;
+    this.syncStore();
+  }
+
+  sendGeologistToSelectedMountain(): void {
+    if (!this.selectedMountainCoord) return;
+    this.sendGeologistToTile(this.selectedMountainCoord.x, this.selectedMountainCoord.y);
+  }
+
+  sendScoutToSelectedBorderStone(): void {
+    if (!this.selectedBorderStoneCoord) return;
+    this.dispatchCommand({
+      type: 'send_scout',
+      payload: {
+        x: this.selectedBorderStoneCoord.x,
+        y: this.selectedBorderStoneCoord.y,
+      },
+    });
+    this.selectedBorderStoneCoord = null;
+    this.syncStore();
+  }
+
+  recallHQSpecialist(kind: 'geologist' | 'scout'): void {
+    this.dispatchCommand({
+      type: 'recall_specialist',
+      payload: { kind },
     });
   }
 
@@ -1933,6 +2133,8 @@ export class IsoGameSession {
     });
     this.selectedBuildingIndex = null;
     this.selectedVeinCoord = null;
+    this.selectedMountainCoord = null;
+    this.selectedBorderStoneCoord = null;
     this.selectedUnitIds = new Set(matched.map((u) => u.id));
     if (matched.length > 0) {
       this.focusTile(matched[0].x, matched[0].y);
@@ -2293,6 +2495,37 @@ export class IsoGameSession {
       }
     }
 
+    const geologistStatus = getHQSpecialistStatus(this.loop.unitManager, localId, UnitKind.Geologist);
+    const scoutStatus = getHQSpecialistStatus(this.loop.unitManager, localId, UnitKind.Scout);
+
+    let selectedMountain: SelectedMountainSnapshot | null = null;
+    if (this.selectedMountainCoord !== null) {
+      const mt = this.loop.map.get(this.selectedMountainCoord.x, this.selectedMountainCoord.y);
+      if (mt && isMountainTerrain(mt.terrain)) {
+        selectedMountain = {
+          x: this.selectedMountainCoord.x,
+          y: this.selectedMountainCoord.y,
+          geologistStatus,
+        };
+      } else {
+        this.selectedMountainCoord = null;
+      }
+    }
+
+    let selectedBorderStone: SelectedBorderStoneSnapshot | null = null;
+    if (this.selectedBorderStoneCoord !== null) {
+      const bs = this.selectedBorderStoneCoord;
+      selectedBorderStone = {
+        x: bs.x,
+        y: bs.y,
+        wx: bs.wx,
+        wy: bs.wy,
+        radius: SCOUT_EXPLORE_RADIUS,
+        unexploredCount: countUnexploredInRadius(this.loop.map, bs.x, bs.y, SCOUT_EXPLORE_RADIUS),
+        scoutStatus,
+      };
+    }
+
     for (const b of this.loop.economy.buildings) {
       if (b.hp > 0 && b.constructionProgress >= 1.0 && !this.knownCompletedBuildings.has(b.index)) {
         this.knownCompletedBuildings.add(b.index);
@@ -2352,6 +2585,8 @@ export class IsoGameSession {
       selectedBuilding,
       selectedUnits,
       selectedVein,
+      selectedMountain,
+      selectedBorderStone,
       army: (() => {
         const localCastles = new Set(
           this.loop.economy.buildings
@@ -2391,6 +2626,8 @@ export class IsoGameSession {
           highestRank,
           towerCount: localTowers.length,
           geologists,
+          geologistStatus,
+          scoutStatus,
           freeSettlers: this.loop.getFreeSettlerCount(localId),
           housingUsed: alive.length,
           housingCap: this.loop.getHousingCap(localId),

@@ -20,6 +20,7 @@ import { BuildingType, buildingName, ResourceType, resourceName } from '../econo
 import { RoadNetwork } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem, isMountainTerrain } from './GeologistSystem';
+import { SCOUT_VISION_RADIUS, tickHQSpecialists } from './HQSpecialists';
 import { AlertInbox } from './AlertInbox';
 import { MatchStatsTracker } from './MatchStats';
 import { DecorationManager } from './Decorations';
@@ -507,19 +508,20 @@ export class GameLoop {
    */
   private tickAutonomousSpecialists(): void {
     if (!this.map || typeof this.map.get !== 'function') return;
+    tickHQSpecialists(this);
     const units = this.unitManager.getAliveUnits();
 
     const reservedMountainTargets = new Set<string>();
     for (const u of units) {
-      if (u.kind !== UnitKind.Geologist) continue;
+      if (u.kind !== UnitKind.Geologist || u.specialistMission !== null) continue;
       if (u.state === UnitState.Moving && u.path && !u.path.isEmpty() && u.targetX !== null && u.targetY !== null) {
         reservedMountainTargets.add(`${Math.round(u.targetX)},${Math.round(u.targetY)}`);
       }
     }
 
     for (const u of units) {
-      // Geologist mountain climbing & exhaustive mountain tile surveying
-      if (u.kind === UnitKind.Geologist) {
+      // Legacy standalone Geologist mountain climbing & exhaustive mountain tile surveying
+      if (u.kind === UnitKind.Geologist && u.specialistMission === null) {
         if (u.state === UnitState.Moving && u.path && !u.path.isEmpty()) {
           u.workTool = 'hammer';
           continue;
@@ -892,8 +894,9 @@ export class GameLoop {
     }
 
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (!this.canSeeOwner(unit.ownerId)) continue;
-      sources.push({ x: Math.floor(unit.x), y: Math.floor(unit.y), radius: 7 });
+      if (!this.canSeeOwner(unit.ownerId) || unit.isInsideBuilding) continue;
+      const radius = unit.kind === UnitKind.Scout ? SCOUT_VISION_RADIUS : 7;
+      sources.push({ x: Math.floor(unit.x), y: Math.floor(unit.y), radius });
     }
 
     this.map.computeVisibility(sources);
@@ -922,11 +925,12 @@ export class GameLoop {
 
     // Only include local player (and allied teammates) units near the view
     for (const unit of this.unitManager.getAliveUnits()) {
-      if (!this.canSeeOwner(unit.ownerId)) continue;
+      if (!this.canSeeOwner(unit.ownerId) || unit.isInsideBuilding) continue;
       const ux = Math.floor(unit.x);
       const uy = Math.floor(unit.y);
       if (this.viewCuller.isWithinView(ux, uy)) {
-        sources.push({ x: ux, y: uy, radius: 7 });
+        const radius = unit.kind === UnitKind.Scout ? SCOUT_VISION_RADIUS : 7;
+        sources.push({ x: ux, y: uy, radius });
       }
     }
 

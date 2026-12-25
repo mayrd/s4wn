@@ -41,6 +41,17 @@ export interface IsoHitVein {
   zIndex: number;
 }
 
+export interface IsoHitBorderStone {
+  x: number;
+  y: number;
+  wx: number;
+  wy: number;
+  ownerId: number;
+  worldX: number;
+  worldY: number;
+  zIndex: number;
+}
+
 export interface IsoHitPortalGate {
   x: number;
   y: number;
@@ -53,6 +64,7 @@ export interface IsoHitCandidates {
   units: readonly IsoHitUnit[];
   buildings: readonly IsoHitBuilding[];
   veins: readonly IsoHitVein[];
+  borderStones?: readonly IsoHitBorderStone[];
   portalGate?: IsoHitPortalGate | null;
 }
 
@@ -60,6 +72,7 @@ export type IsoHitTarget =
   | { kind: 'unit'; id: number; ownerId: number; isHostile: boolean; zIndex: number }
   | { kind: 'building'; index: number; ownerId: number; isHostile: boolean; zIndex: number }
   | { kind: 'vein'; x: number; y: number; zIndex: number }
+  | { kind: 'border_stone'; x: number; y: number; wx: number; wy: number; ownerId: number; zIndex: number }
   | { kind: 'portal_gate'; x: number; y: number; zIndex: number };
 
 interface HitCandidateEntry {
@@ -175,6 +188,31 @@ export function hitTestIsoWorld(
     }
   }
 
+  if (candidates.borderStones) {
+    for (const st of candidates.borderStones) {
+      const rx = 10 + signPad;
+      const ry = 12 + signPad;
+      const dx = worldPt.x - st.worldX;
+      const dy = worldPt.y - (st.worldY - 6);
+      const nd = (dx / rx) * (dx / rx) + (dy / ry) * (dy / ry);
+      if (nd <= 1) {
+        directHits.push({
+          target: {
+            kind: 'border_stone',
+            x: st.x,
+            y: st.y,
+            wx: st.wx,
+            wy: st.wy,
+            ownerId: st.ownerId,
+            zIndex: st.zIndex,
+          },
+          sortZ: st.zIndex + 20,
+          normDist: nd,
+        });
+      }
+    }
+  }
+
   if (candidates.portalGate) {
     const g = candidates.portalGate;
     const dx = worldPt.x - g.worldX;
@@ -257,6 +295,37 @@ export function hitTestIsoWorld(
           normDist: nd,
           zIndex: v.zIndex,
         };
+      }
+    }
+  }
+
+  if (candidates.borderStones) {
+    for (const st of candidates.borderStones) {
+      const rx = 15 + signPad;
+      const ry = 16 + signPad;
+      const dx = worldPt.x - st.worldX;
+      const dy = worldPt.y - (st.worldY - 6);
+      const nd = (dx / rx) * (dx / rx) + (dy / ry) * (dy / ry);
+      if (nd <= 1) {
+        if (
+          !bestFallback ||
+          nd < bestFallback.normDist ||
+          (nd === bestFallback.normDist && st.zIndex > bestFallback.zIndex)
+        ) {
+          bestFallback = {
+            target: {
+              kind: 'border_stone',
+              x: st.x,
+              y: st.y,
+              wx: st.wx,
+              wy: st.wy,
+              ownerId: st.ownerId,
+              zIndex: st.zIndex,
+            },
+            normDist: nd,
+            zIndex: st.zIndex,
+          };
+        }
       }
     }
   }

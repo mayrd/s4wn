@@ -769,56 +769,158 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     });
     expect(swordsAfterBarracks).toBe(swordsBeforeBarracks + 1);
 
-    // 6b. Verify Geologist climbs up onto Mountain terrain and systematically explores multiple mountain tiles
-    const geoMountainResult = await page.evaluate(() => {
+    // 6b. Verify Castle HQ Geologist (via Mountain panel) and Scout (via Border Stone panel)
+    const geoTarget = await page.evaluate(() => {
       const s = (window as unknown as {
         s4wnSession?: {
           loop: {
             map: {
               width: number;
               height: number;
-              get: (x: number, y: number) => { terrain: string } | undefined;
+              get: (x: number, y: number) => { terrain: string; explored: boolean; territory: number } | undefined;
             };
+            unitManager: {
+              getAliveUnits: () => Array<{ id: number; ownerId: number; kind: number; x: number; y: number; isInsideBuilding: boolean }>;
+            };
+          };
+          focusTile: (x: number, y: number) => void;
+          selectedMountainCoord: { x: number; y: number } | null;
+          selectedBorderStoneCoord: { x: number; y: number; wx: number; wy: number } | null;
+          syncStore: () => void;
+        };
+      }).s4wnSession!;
+      const p1Castle = s.loop.unitManager.getAliveUnits().find((u) => u.ownerId === 1 && u.kind === 5);
+      if (!p1Castle) throw new Error('Missing starting HQ Geologist');
+      const p1Scout = s.loop.unitManager.getAliveUnits().find((u) => u.ownerId === 1 && u.kind === 12);
+      if (!p1Scout) throw new Error('Missing starting HQ Scout');
+      const startInside = p1Castle.isInsideBuilding && p1Scout.isInsideBuilding;
+
+      let bestMtn: { x: number; y: number; d: number } | null = null;
+      for (let y = 2; y < s.loop.map.height - 2; y++) {
+        for (let x = 2; x < s.loop.map.width - 2; x++) {
+          const t = s.loop.map.get(x, y);
+          if (!t || (t.terrain !== 'Mountain' && t.terrain !== 'Snow')) continue;
+          const d = Math.hypot(x - p1Castle.x, y - p1Castle.y);
+          if (!bestMtn || d < bestMtn.d) bestMtn = { x, y, d };
+        }
+      }
+      if (!bestMtn) throw new Error('No mountain tile found on map');
+      const mTile = s.loop.map.get(bestMtn.x, bestMtn.y)!;
+      mTile.explored = true;
+      (s as unknown as { selectedMountainCoord: { x: number; y: number } | null }).selectedMountainCoord = {
+        x: bestMtn.x,
+        y: bestMtn.y,
+      };
+      s.syncStore();
+      return { startInside, mtnX: bestMtn.x, mtnY: bestMtn.y };
+    });
+    expect(geoTarget.startInside).toBe(true);
+    await expect(page.getByTestId('mountain-panel')).toBeVisible();
+    await page.getByTestId('btn-send-geologist').click();
+
+    const geoSurveyed = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
             geologist: { getSurveyedTileCount: () => number };
             unitManager: {
-              getAliveUnits: () => Array<{ id: number; ownerId: number; kind: number; x: number; y: number }>;
-              moveUnitTo: (id: number, x: number, y: number, map: unknown) => boolean;
+              getAliveUnits: () => Array<{ id: number; ownerId: number; kind: number; x: number; y: number; isInsideBuilding: boolean }>;
             };
             update: (dt: number) => void;
           };
         };
       }).s4wnSession!;
-      const geo = s.loop.unitManager.getAliveUnits().find((u) => u.ownerId === 1 && u.kind === 5); // UnitKind.Geologist = 5
-      if (!geo) throw new Error('Missing starting player Geologist');
-      let bestMtn: { x: number; y: number; d: number } | null = null;
-      for (let y = 2; y < s.loop.map.height - 2; y++) {
-        for (let x = 2; x < s.loop.map.width - 2; x++) {
-          const t = s.loop.map.get(x, y)?.terrain;
-          if (t !== 'Mountain' && t !== 'Snow') continue;
-          const d = Math.hypot(x - geo.x, y - geo.y);
-          if (!bestMtn || d < bestMtn.d) bestMtn = { x, y, d };
+      const geo = s.loop.unitManager.getAliveUnits().find((u) => u.ownerId === 1 && u.kind === 5)!;
+      const exited = !geo.isInsideBuilding;
+      for (let t = 0; t < 240; t++) {
+        s.loop.update(0.4);
+      }
+      return { exited, surveyedCount: s.loop.geologist.getSurveyedTileCount() };
+    });
+    expect(geoSurveyed.exited).toBe(true);
+    expect(geoSurveyed.surveyedCount).toBeGreaterThanOrEqual(1);
+
+    // Select a player border stone adjacent to unexplored fog and dispatch Scout
+    const scoutSetup = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            map: {
+              width: number;
+              height: number;
+              get: (x: number, y: number) => { territory: number; explored: boolean } | undefined;
+              isExplored: (x: number, y: number) => boolean;
+            };
+          };
+          selectedBorderStoneCoord: { x: number; y: number; wx: number; wy: number } | null;
+          syncStore: () => void;
+        };
+      }).s4wnSession!;
+      const map = s.loop.map;
+      let chosen: { x: number; y: number } | null = null;
+      let exploredBefore = 0;
+      for (let y = 1; y < map.height - 1; y++) {
+        for (let x = 1; x < map.width - 1; x++) {
+          if (map.isExplored(x, y)) exploredBefore++;
+          if (chosen) continue;
+          const t = map.get(x, y);
+          if (!t || t.territory !== 1) continue;
+          // Ensure unexplored fog exists within radius 10
+          let unexp = 0;
+          for (let dy = -10; dy <= 10; dy++) {
+            for (let dx = -10; dx <= 10; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+              if (dx * dx + dy * dy <= 100 && !map.isExplored(nx, ny)) unexp++;
+            }
+          }
+          if (unexp > 5) chosen = { x, y };
         }
       }
-      if (!bestMtn) throw new Error('No mountain tile found on map');
-      // Position Geologist near the foothill if far away, then order onto the mountain tile
-      geo.x = bestMtn.x - 1;
-      geo.y = bestMtn.y;
-      const ordered = s.loop.unitManager.moveUnitTo(geo.id, bestMtn.x, bestMtn.y, s.loop.map);
-      let climbedMountain = false;
-      for (let t = 0; t < 80; t++) {
-        s.loop.update(0.4);
-        const cur = s.loop.map.get(Math.round(geo.x), Math.round(geo.y))?.terrain;
-        if (cur === 'Mountain' || cur === 'Snow') climbedMountain = true;
-      }
-      return {
-        ordered,
-        climbedMountain,
-        surveyedCount: s.loop.geologist.getSurveyedTileCount(),
+      if (!chosen) throw new Error('No border stone near fog found');
+      (s as unknown as {
+        selectedBorderStoneCoord: { x: number; y: number; wx: number; wy: number } | null;
+      }).selectedBorderStoneCoord = {
+        x: chosen.x,
+        y: chosen.y,
+        wx: chosen.x,
+        wy: chosen.y,
       };
+      s.syncStore();
+      return { exploredBefore };
     });
-    expect(geoMountainResult.ordered).toBe(true);
-    expect(geoMountainResult.climbedMountain).toBe(true);
-    expect(geoMountainResult.surveyedCount).toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId('border-stone-panel')).toBeVisible();
+    await expect(page.getByTestId('btn-send-scout')).toBeEnabled();
+    await page.getByTestId('btn-send-scout').click();
+
+    const scoutResult = await page.evaluate((before) => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            map: { width: number; height: number; isExplored: (x: number, y: number) => boolean };
+            unitManager: {
+              getAliveUnits: () => Array<{ id: number; ownerId: number; kind: number; isInsideBuilding: boolean }>;
+            };
+            update: (dt: number) => void;
+          };
+        };
+      }).s4wnSession!;
+      const scout = s.loop.unitManager.getAliveUnits().find((u) => u.ownerId === 1 && u.kind === 12)!;
+      const exited = !scout.isInsideBuilding;
+      for (let t = 0; t < 350; t++) {
+        s.loop.update(0.4);
+      }
+      let exploredAfter = 0;
+      for (let y = 0; y < s.loop.map.height; y++) {
+        for (let x = 0; x < s.loop.map.width; x++) {
+          if (s.loop.map.isExplored(x, y)) exploredAfter++;
+        }
+      }
+      return { exited, exploredDelta: exploredAfter - before };
+    }, scoutSetup.exploredBefore);
+    expect(scoutResult.exited).toBe(true);
+    expect(scoutResult.exploredDelta).toBeGreaterThan(0);
 
     await page.getByTestId('dock-map').click();
     await expect(page.getByTestId('map-drawer')).toBeVisible();

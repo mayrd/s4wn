@@ -27,6 +27,8 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
   const b = state.selectedBuilding;
   const u = state.selectedUnits;
   const v = state.selectedVein;
+  const mtn = state.selectedMountain;
+  const stone = state.selectedBorderStone;
   useEffect(() => {
     setConfirmDemolish(false);
     if (b?.assaultPlan && b.assaultPlan.maxAttackers > 0) {
@@ -44,7 +46,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
       setAttackCount(1);
     }
   }, [b?.assaultPlan?.maxAttackers]);
-  if (!b && !u && !v) return null;
+  if (!b && !u && !v && !mtn && !stone) return null;
 
   if (b) {
     const isOwn = b.ownerId === state.localPlayerId;
@@ -699,22 +701,39 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             </div>
           </div>
 
-          {u.hasCommandable && (
+          {(u.hasCommandable ||
+            ((p.kind === UnitKind.Geologist || p.kind === UnitKind.Scout) && !p.isHostile)) && (
             <div class="m-action-row">
-              <button
-                type="button"
-                class="m-action-btn primary"
-                onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
-              >
-                ⚔️ {t('m.sel.attackNearest')}
-              </button>
-              <button
-                type="button"
-                class="m-action-btn"
-                onClick={() => store.commands.issueUnitStanceOrStop('stop')}
-              >
-                ✋ {t('m.sel.stop')}
-              </button>
+              {u.hasCommandable && (
+                <>
+                  <button
+                    type="button"
+                    class="m-action-btn primary"
+                    onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
+                  >
+                    ⚔️ {t('m.sel.attackNearest')}
+                  </button>
+                  <button
+                    type="button"
+                    class="m-action-btn"
+                    onClick={() => store.commands.issueUnitStanceOrStop('stop')}
+                  >
+                    ✋ {t('m.sel.stop')}
+                  </button>
+                </>
+              )}
+              {(p.kind === UnitKind.Geologist || p.kind === UnitKind.Scout) && !p.isHostile && (
+                <button
+                  type="button"
+                  class="m-action-btn"
+                  data-testid="btn-recall-specialist"
+                  onClick={() =>
+                    store.commands.recallHQSpecialist(p.kind === UnitKind.Scout ? 'scout' : 'geologist')
+                  }
+                >
+                  🏰 {t('m.sel.returnToCastle')}
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -839,8 +858,8 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           </div>
         </div>
 
-        {canBuildMine && (
-          <div class="m-action-row">
+        <div class="m-action-row">
+          {canBuildMine && (
             <button
               type="button"
               class="m-action-btn primary"
@@ -849,8 +868,142 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             >
               ⛏️ {t('m.sel.buildMine', { mine: tBuildingName(mineKind, locale) })}
             </button>
+          )}
+          <button
+            type="button"
+            class="m-action-btn"
+            data-testid="btn-send-geologist-vein"
+            disabled={state.army.geologistStatus === 'missing'}
+            onClick={() => store.commands.sendGeologistToTile(v.x, v.y)}
+          >
+            ⚒️ {t('m.sel.sendGeologist')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const statusLabel = (s: 'ready' | 'active' | 'returning' | 'missing') => {
+    switch (s) {
+      case 'ready':
+        return t('m.hq.status.ready');
+      case 'active':
+        return t('m.hq.status.active');
+      case 'returning':
+        return t('m.hq.status.returning');
+      case 'missing':
+        return t('m.hq.status.missing');
+    }
+  };
+
+  if (mtn) {
+    return (
+      <section class="m-context-sheet" data-testid="selection-sheet">
+        <div data-testid="mountain-panel">
+          <div class="m-sheet-header">
+            <div>
+              <strong class="m-sheet-title">
+                ⛰️ {t('m.sel.mountainTitle')} ({mtn.x}, {mtn.y})
+              </strong>
+              <span class="m-status-pill" data-testid="mountain-geo-status">
+                {statusLabel(mtn.geologistStatus)}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="m-close-btn"
+              data-testid="btn-close-selection"
+              aria-label={t('m.sel.close')}
+              onClick={() => store.commands.clearSelection()}
+            >
+              ✕
+            </button>
           </div>
-        )}
+          <div class="m-prod-card">
+            <div class="m-vein-hint">{t('m.sel.mountainHint')}</div>
+          </div>
+          <div class="m-action-row">
+            <button
+              type="button"
+              class="m-action-btn primary"
+              data-testid="btn-send-geologist"
+              disabled={mtn.geologistStatus === 'missing'}
+              onClick={() => store.commands.sendGeologistToSelectedMountain()}
+            >
+              ⛏️ {t('m.sel.sendGeologist')}
+            </button>
+            {mtn.geologistStatus === 'active' && (
+              <button
+                type="button"
+                class="m-action-btn"
+                data-testid="btn-recall-geologist"
+                onClick={() => store.commands.recallHQSpecialist('geologist')}
+              >
+                🏰 {t('m.sel.returnToCastle')}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (stone) {
+    const canSend = stone.unexploredCount > 0 && stone.scoutStatus !== 'missing';
+    return (
+      <section class="m-context-sheet" data-testid="selection-sheet">
+        <div data-testid="border-stone-panel">
+          <div class="m-sheet-header">
+            <div>
+              <strong class="m-sheet-title">
+                🧭 {t('m.sel.borderStoneTitle')} ({stone.x}, {stone.y})
+              </strong>
+              <span class="m-status-pill" data-testid="border-stone-scout-status">
+                {statusLabel(stone.scoutStatus)}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="m-close-btn"
+              data-testid="btn-close-selection"
+              aria-label={t('m.sel.close')}
+              onClick={() => store.commands.clearSelection()}
+            >
+              ✕
+            </button>
+          </div>
+          <div class="m-prod-card">
+            <div class="m-vein-hint" data-testid="border-stone-info">
+              {stone.unexploredCount > 0
+                ? t('m.sel.borderStoneInfo', {
+                    radius: stone.radius,
+                    count: stone.unexploredCount,
+                  })
+                : t('m.sel.borderStoneExplored')}
+            </div>
+          </div>
+          <div class="m-action-row">
+            <button
+              type="button"
+              class="m-action-btn primary"
+              data-testid="btn-send-scout"
+              disabled={!canSend}
+              onClick={() => store.commands.sendScoutToSelectedBorderStone()}
+            >
+              🧭 {t('m.sel.sendScout')}
+            </button>
+            {stone.scoutStatus === 'active' && (
+              <button
+                type="button"
+                class="m-action-btn"
+                data-testid="btn-recall-scout"
+                onClick={() => store.commands.recallHQSpecialist('scout')}
+              >
+                🏰 {t('m.sel.returnToCastle')}
+              </button>
+            )}
+          </div>
+        </div>
       </section>
     );
   }
