@@ -150,9 +150,13 @@ function renderResourceGlyph(resource: ResourceType) {
     case ResourceType.Fish:
       return (
         <>
-          <path d="M2.2 8 C4.5 4.6 9.5 4.6 12 8 C9.5 11.4 4.5 11.4 2.2 8 Z" fill="#6fb1d6" stroke="#28536e" stroke-width="1" />
-          <polygon points="11.6,8 14.5,5.2 14.5,10.8" fill="#5295bd" stroke="#28536e" stroke-width="0.9" />
-          <circle cx="5.2" cy="7.4" r="0.9" fill="#182a36" />
+          <path d="M5.4 5.5 L7.2 2.9 L9.8 5.2 Z" fill="#2b7fb8" stroke="#1d4b6b" stroke-width="0.8" stroke-linejoin="round" />
+          <polygon points="11.2,8 14.8,4.8 13.5,8 14.8,11.2" fill="#2b7fb8" stroke="#1d4b6b" stroke-width="0.85" stroke-linejoin="round" />
+          <path d="M1.5 8.1 C3.6 4.4 9 4.2 11.7 8 C9 11.8 3.6 11.6 1.5 8.1 Z" fill="#3898d4" stroke="#1d4b6b" stroke-width="0.95" />
+          <path d="M2.6 8.6 C4.7 10.6 8.5 10.6 10.6 8.4 C8.2 9.4 4.8 9.4 2.6 8.6 Z" fill="#dff3ff" />
+          <path d="M6.2 6.3 C6.9 7.3 6.9 8.7 6.2 9.7" stroke="#1d4b6b" stroke-width="0.75" stroke-linecap="round" />
+          <circle cx="4.3" cy="7.3" r="0.95" fill="#102330" />
+          <circle cx="4.05" cy="7.0" r="0.32" fill="#ffffff" />
         </>
       );
     case ResourceType.Livestock:
