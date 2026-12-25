@@ -186,6 +186,25 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
   loop.territoryManager.currentNationId = localId;
   loop.aiControllers = [];
 
+  // Guarantee balanced starting veins (2× Coal, 1× Iron Ore, 1× Gold) on every seat's home ridge
+  for (const seat of activeSeats) {
+    const a = anchors[seat.playerId];
+    const mx = a.x + (a.x < cx ? 10 : -10);
+    const my = a.y + (a.y < cy ? -3 : 3);
+    const guaranteed: Array<[number, number, ResourceType.Coal | ResourceType.IronOre | ResourceType.Gold, number]> = [
+      [mx - 1, my, ResourceType.Coal, 3],
+      [mx + 1, my, ResourceType.Coal, 2],
+      [mx, my - 1, ResourceType.IronOre, 2],
+      [mx, my + 1, ResourceType.Gold, 2],
+    ];
+    for (const [vx, vy, res, richness] of guaranteed) {
+      const vt = map.get(vx, vy);
+      if (vt && (vt.terrain === Terrain.Mountain || vt.terrain === Terrain.Snow)) {
+        loop.geologist.ensureVein(vx, vy, res, richness);
+      }
+    }
+  }
+
   const eco = loop.economy;
 
   // Register team alliances

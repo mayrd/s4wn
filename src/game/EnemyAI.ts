@@ -20,6 +20,7 @@ export interface DifficultyTuning {
   reinforceInterval: number;
   barracksReinforceInterval: number;
   expandInterval: number;
+  firstRaidTick: number;
   raidInterval: number;
   raidMinSquad: number;
   maxGarrison: number;
@@ -27,33 +28,37 @@ export interface DifficultyTuning {
   towerDamage: number;
 }
 
+// Normal game speed is 2.5 ticks/sec (150 ticks/min; 4× speed = 600 ticks/min).
 export const DIFFICULTY_TUNING: Record<DifficultyLevel, DifficultyTuning> = {
   easy: {
-    reinforceInterval: 520,
-    barracksReinforceInterval: 380,
+    reinforceInterval: 750,
+    barracksReinforceInterval: 540,
     expandInterval: 450,
-    raidInterval: 900,
+    firstRaidTick: 3000, // 20 min @ 1× (5 min @ 4×)
+    raidInterval: 1500,
     raidMinSquad: 6,
     maxGarrison: 6,
     maxBuildings: 6,
     towerDamage: 8,
   },
   normal: {
-    reinforceInterval: 380,
-    barracksReinforceInterval: 260,
+    reinforceInterval: 560,
+    barracksReinforceInterval: 400,
     expandInterval: 300,
-    raidInterval: 600,
-    raidMinSquad: 5,
+    firstRaidTick: 2100, // 14 min @ 1× (3.5 min @ 4×)
+    raidInterval: 1200,
+    raidMinSquad: 6,
     maxGarrison: 10,
     maxBuildings: 9,
     towerDamage: 12,
   },
   hard: {
-    reinforceInterval: 220,
-    barracksReinforceInterval: 150,
+    reinforceInterval: 340,
+    barracksReinforceInterval: 240,
     expandInterval: 190,
-    raidInterval: 400,
-    raidMinSquad: 4,
+    firstRaidTick: 1350, // 9 min @ 1× (2.25 min @ 4×)
+    raidInterval: 900,
+    raidMinSquad: 5,
     maxGarrison: 16,
     maxBuildings: 12,
     towerDamage: 16,
@@ -79,6 +84,7 @@ export interface EnemyAIBehaviorOptions {
   allowRaids?: boolean;
   allowExpand?: boolean;
   allowInterceptorDispatch?: boolean;
+  firstRaidTickOverride?: number;
   maxGarrisonOverride?: number;
   towerDamageOverride?: number;
 }
@@ -86,7 +92,7 @@ export interface EnemyAIBehaviorOptions {
 export class EnemyAI {
   public static readonly ENEMY_OWNER = 2;
   public static readonly PLAYER_OWNER = 1;
-  private static readonly ALERT_RADIUS = 16;
+  private static readonly ALERT_RADIUS = 12;
   private static readonly TOWER_RANGE = 7.5;
   private static readonly TOWER_FIRE_INTERVAL = 15; // ticks (1.5s at 10 TPS)
 
@@ -209,8 +215,13 @@ export class EnemyAI {
       }
     }
 
-    // 5. Tactical counter-raid when strike squad reaches difficulty threshold
-    if (this.behavior.allowRaids !== false && this.tickCount % tuning.raidInterval === 0) {
+    // 5. Tactical counter-raid after buildup grace window when strike squad reaches difficulty threshold
+    const firstRaidTick = this.behavior.firstRaidTickOverride ?? tuning.firstRaidTick;
+    if (
+      this.behavior.allowRaids !== false &&
+      this.tickCount >= firstRaidTick &&
+      (this.tickCount - firstRaidTick) % tuning.raidInterval === 0
+    ) {
       this.launchCounterRaid(enemyFighters, tuning.raidMinSquad);
     }
   }
