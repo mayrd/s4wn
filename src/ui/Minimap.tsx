@@ -5,7 +5,7 @@ import { getPlayerColor } from '../app/AssetManifest';
 
 const TERRAIN_HEX: Record<Terrain, string> = {
   [Terrain.Grass]: '#6ea448',
-  [Terrain.Forest]: '#3e7334',
+  [Terrain.Forest]: '#6ea448',
   [Terrain.Mountain]: '#858078',
   [Terrain.Water]: '#3c96c2',
   [Terrain.DeepWater]: '#266a96',
@@ -54,7 +54,7 @@ export function Minimap({ store }: { store: GameStore }) {
               // Shaded SE-facing slope flank
               fill = t.terrain === Terrain.Snow ? '#b8cad8' : '#6b6760';
             }
-          } else if (t.terrain === Terrain.Grass) {
+          } else if (t.terrain === Terrain.Grass || t.terrain === Terrain.Forest) {
             const adjMtn =
               (isMtn(x - 1, y) ? 1 : 0) +
               (isMtn(x + 1, y) ? 1 : 0) +
@@ -66,6 +66,15 @@ export function Minimap({ store }: { store: GameStore }) {
           }
           ctx.fillStyle = fill;
           ctx.fillRect(x * sx, y * sy, Math.ceil(sx), Math.ceil(sy));
+          if (t.hasTree) {
+            ctx.fillStyle = '#396f30';
+            ctx.fillRect(
+              x * sx + sx * 0.12,
+              y * sy + sy * 0.12,
+              Math.max(1.5, sx * 0.76),
+              Math.max(1.5, sy * 0.76),
+            );
+          }
           if (t.territory > 0) {
             ctx.fillStyle = getPlayerColor(t.territory).hex + '55';
             ctx.fillRect(x * sx, y * sy, Math.ceil(sx), Math.ceil(sy));

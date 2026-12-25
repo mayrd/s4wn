@@ -55,7 +55,7 @@ function isRockTerrain(t: Terrain): boolean {
 function terrainCode(t: Terrain): number {
   switch (t) {
     case Terrain.Grass: return 1;
-    case Terrain.Forest: return 2;
+    case Terrain.Forest: return 1;
     case Terrain.Mountain: return 3;
     case Terrain.Water: return 4;
     case Terrain.DeepWater: return 5;
@@ -321,8 +321,6 @@ function flatTerrainKey(terrain: Terrain, tx: number, ty: number, waterFrame: nu
       return `water_${wf}`;
     case Terrain.DeepWater:
       return `deep_water_${wf}`;
-    case Terrain.Forest:
-      return `forest_${m(ty, 3) * 3 + m(tx, 3)}`;
     case Terrain.Mountain:
       return `mountain_${m(ty, 3) * 3 + m(tx, 3)}`;
     case Terrain.Desert:
@@ -359,9 +357,6 @@ export function resolveTerrainSpriteKey(
   }
 
   if (info.rockCorners > 0) {
-    if (terrain === Terrain.Forest) {
-      return `foothill_forest_${info.slopeMask}`;
-    }
     return `foothill_grass_${info.slopeMask}${suffix}`;
   }
 

@@ -28,14 +28,14 @@ describe('Unit', () => {
     const unit = new Unit(1, UnitKind.Swordsman, 0, 0);
     expect(unit.canWork()).toBe(false);
     expect(unit.canFight()).toBe(true);
-    expect(unit.getAttackRange()).toBe(1);
+    expect(unit.getAttackRange()).toBe(1.15);
   });
 
   test('bowman has ranged attack', () => {
     const unit = new Unit(1, UnitKind.Bowman, 0, 0);
     expect(unit.canWork()).toBe(false);
     expect(unit.canFight()).toBe(true);
-    expect(unit.getAttackRange()).toBe(5);
+    expect(unit.getAttackRange()).toBe(7.5);
   });
 
   test('take damage reduces hp', () => {

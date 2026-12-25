@@ -63,7 +63,7 @@ describe('resourceName', () => {
   });
 
   test('falls back to Resource#N for invalid discriminants', () => {
-    expect(resourceName(20)).toBe('Resource#20');
+    expect(resourceName(28)).toBe('Resource#28');
     expect(resourceName(9999)).toBe('Resource#9999');
   });
 });
@@ -352,12 +352,12 @@ describe('buildingCategory', () => {
 });
 
 describe('garrisonCapacity', () => {
-  test('Castle holds 6 garrisoned soldiers', () => {
-    expect(garrisonCapacity(BuildingType.Castle)).toBe(6);
+  test('Castle holds 40 garrisoned soldiers', () => {
+    expect(garrisonCapacity(BuildingType.Castle)).toBe(40);
   });
 
-  test('GuardTower holds 1', () => {
-    expect(garrisonCapacity(BuildingType.GuardTower)).toBe(1);
+  test('GuardTower holds 5 (3 Swordsmen + 2 Bowmen)', () => {
+    expect(garrisonCapacity(BuildingType.GuardTower)).toBe(5);
   });
 
   test('non-garrison buildings default to 0', () => {

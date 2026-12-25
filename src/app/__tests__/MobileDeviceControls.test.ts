@@ -320,6 +320,42 @@ describe('MobileDeviceControls', () => {
     expect((await ctrlWebkit.toggleFullscreen()).active).toBe(true);
     expect((await ctrlWebkit.toggleFullscreen()).active).toBe(false);
     ctrlWebkit.dispose();
+
+    const containerEl = {
+      requestFullscreen: jest.fn(async () => {
+        (containerEnv.doc as { fullscreenElement: object | null }).fullscreenElement = containerEl;
+        containerEnv.docTarget.dispatch('fullscreenchange');
+      }),
+    };
+    const containerEnv = createFakeEnv({ fullscreen: true });
+    Object.defineProperty(containerEnv.doc, 'fullscreenElement', {
+      get: () => containerFs,
+      set: (v) => {
+        containerFs = v;
+      },
+      configurable: true,
+    });
+    let containerFs: object | null = null;
+    (containerEnv.doc as unknown as { getElementById: (id: string) => unknown }).getElementById = (
+      id: string,
+    ) => (id === 'game-container' ? containerEl : null);
+    const ctrlContainer = new MobileDeviceControls(
+      {},
+      {
+        doc: containerEnv.doc as unknown as Document,
+        win: containerEnv.win as unknown as Window & {
+          setInterval: typeof globalThis.setInterval;
+          clearInterval: typeof globalThis.clearInterval;
+        },
+        nav: containerEnv.nav as unknown as Navigator,
+        storage: containerEnv.storage,
+        matchMedia: () => ({ matches: false }),
+      },
+    );
+    expect((await ctrlContainer.toggleFullscreen()).active).toBe(true);
+    expect(containerEl.requestFullscreen).toHaveBeenCalledTimes(1);
+    expect((containerEnv.docEl.requestFullscreen as jest.Mock | undefined)).not.toHaveBeenCalled();
+    ctrlContainer.dispose();
   });
 
   test('runs Blob Web Worker heartbeat while hidden and falls back to setInterval when Worker throws', () => {

@@ -162,16 +162,27 @@ describe('Military Tactics & Siege Polish', () => {
       },
     );
 
-    // Spawn 5 idle enemy fighters at the enemy base
-    for (let i = 0; i < 5; i++) {
+    // Spawn 7 enemy fighters at the enemy base (5 raiders + 2 garrison reserve per S2xS4 tower defense)
+    for (let i = 0; i < 7; i++) {
       const e = loop.unitManager.spawnUnit(UnitKind.Swordsman, 25, 25);
       e.ownerId = 2;
       e.stance = UnitStance.StandGround;
     }
 
-    // Advance 405 ticks to trigger the hard-mode raid interval (400 ticks)
+    // Advance 600 ticks -> NO early raid during buildup grace window
+    let sawEarlyRaid = false;
+    for (let t = 0; t < 600; t++) {
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
+      const visuals = loop.drainCombatVisualEvents();
+      if (visuals.some((v) => v.type === 'raid_warning')) {
+        sawEarlyRaid = true;
+      }
+    }
+    expect(sawEarlyRaid).toBe(false);
+
+    // Advance through hard firstRaidTick (1350 ticks total) -> raid warning fires
     let sawRaidVisual = false;
-    for (let t = 0; t < 405; t++) {
+    for (let t = 600; t < 1355; t++) {
       loop.update(GameLoop.BASE_TICK_INTERVAL);
       const visuals = loop.drainCombatVisualEvents();
       if (visuals.some((v) => v.type === 'raid_warning')) {

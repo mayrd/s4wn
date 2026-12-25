@@ -509,6 +509,7 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
       BuildingType.Farm,
       BuildingType.Mill,
       BuildingType.Bakery,
+      BuildingType.Brewery,
       BuildingType.Butcher,
       BuildingType.SheepRanch,
       BuildingType.Smelter,
@@ -516,9 +517,9 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
       BuildingType.Weaponsmith,
     ];
 
-    expect(Object.keys(BUILDING_DOOR_ANCHORS.romans)).toHaveLength(15);
-    expect(Object.keys(BUILDING_DOOR_ANCHORS.vikings)).toHaveLength(15);
-    expect(Object.keys(BUILDING_DOOR_ANCHORS.mayans)).toHaveLength(15);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.romans)).toHaveLength(16);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.vikings)).toHaveLength(16);
+    expect(Object.keys(BUILDING_DOOR_ANCHORS.mayans)).toHaveLength(16);
 
     for (const nation of nations) {
       for (const kind of kinds) {

@@ -65,8 +65,6 @@ export class IsoSpriteBank {
         return `water_${wf}`;
       case Terrain.DeepWater:
         return `deep_water_${wf}`;
-      case Terrain.Forest:
-        return `forest_${m(ty, 3) * 3 + m(tx, 3)}`;
       case Terrain.Mountain:
         return `mountain_${m(ty, 3) * 3 + m(tx, 3)}`;
       case Terrain.Desert:
@@ -173,6 +171,7 @@ export class IsoSpriteBank {
       case ResourceType.Livestock: return 'ware_livestock';
       case ResourceType.Meat: return 'ware_meat';
       case ResourceType.Water: return 'ware_water';
+      case ResourceType.Beer: return 'ware_beer';
       case ResourceType.Tools: return 'ware_tools';
       case ResourceType.Weapons: return 'ware_weapons';
       default: return 'ware_wood';

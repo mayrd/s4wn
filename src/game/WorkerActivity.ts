@@ -198,6 +198,7 @@ export type BuildingDoorSuffix =
   | 'bakery'
   | 'butcher'
   | 'ranch'
+  | 'brewery'
   | 'smelter'
   | 'toolsmith'
   | 'weaponsmith';
@@ -242,6 +243,9 @@ export function buildingDoorSuffix(kind: BuildingType): BuildingDoorSuffix {
     case BuildingType.SheepRanch:
     case BuildingType.DonkeyRanch:
       return 'ranch';
+    case BuildingType.Brewery:
+    case BuildingType.MeadMaker:
+      return 'brewery';
     case BuildingType.Smelter:
     case BuildingType.IronSmelter:
     case BuildingType.GoldSmelter:
@@ -277,6 +281,7 @@ export const BUILDING_DOOR_ANCHORS: Record<
     bakery: { x: -11, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
     butcher: { x: 12, y: -10, w: 8, h: 12, side: 'right', style: 'door' },
     ranch: { x: -27, y: -10, w: 8, h: 13, side: 'left', style: 'door' },
+    brewery: { x: 18, y: -8, w: 9, h: 13, side: 'right', style: 'arch' },
     smelter: { x: -23, y: -11, w: 8, h: 12, side: 'left', style: 'door' },
     toolsmith: { x: 30, y: -2, w: 8, h: 13, side: 'right', style: 'door' },
     weaponsmith: { x: -23, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
@@ -294,6 +299,7 @@ export const BUILDING_DOOR_ANCHORS: Record<
     bakery: { x: -15, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
     butcher: { x: 11, y: -9, w: 8, h: 12, side: 'right', style: 'door' },
     ranch: { x: -27, y: -11, w: 8, h: 13, side: 'left', style: 'door' },
+    brewery: { x: 26, y: -6, w: 8, h: 13, side: 'right', style: 'door' },
     smelter: { x: 14, y: -7, w: 8, h: 12, side: 'right', style: 'door' },
     toolsmith: { x: 17, y: -8, w: 8, h: 12, side: 'right', style: 'door' },
     weaponsmith: { x: -21, y: -9, w: 8, h: 12, side: 'left', style: 'door' },
@@ -311,6 +317,7 @@ export const BUILDING_DOOR_ANCHORS: Record<
     bakery: { x: -27, y: -8, w: 8, h: 13, side: 'left', style: 'door' },
     butcher: { x: -13, y: -4, w: 8, h: 13, side: 'left', style: 'door' },
     ranch: { x: -17, y: -17, w: 10, h: 13, side: 'left', style: 'arch' },
+    brewery: { x: -16, y: -6, w: 9, h: 13, side: 'left', style: 'door' },
     smelter: { x: 21, y: -11, w: 8, h: 12, side: 'right', style: 'door' },
     toolsmith: { x: -24, y: -5, w: 8, h: 13, side: 'left', style: 'door' },
     weaponsmith: { x: -22, y: -7, w: 8, h: 12, side: 'left', style: 'door' },
@@ -422,6 +429,19 @@ export function getBuildingWorkLayout(
         tool: 'hammer',
         chipKind: 'grain',
         workTicks: 16,
+        restTicks: 8,
+      };
+    case BuildingType.Brewery:
+    case BuildingType.MeadMaker:
+      return {
+        doorThreshold,
+        doorFront,
+        doorPx,
+        inputPile: { dx: -0.14, dy: 1.04 },
+        station: { dx: 0.42, dy: 0.34, aimDx: 0.28, aimDy: -0.08 },
+        tool: 'hammer',
+        chipKind: 'grain',
+        workTicks: 18,
         restTicks: 8,
       };
     case BuildingType.Butcher:

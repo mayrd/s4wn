@@ -634,4 +634,62 @@ describe('IsoAnimationMath', () => {
     );
     expect(Math.max(...reedSamples)).toBeGreaterThan(Math.max(...oakSamples) * 2.0);
   });
+
+  test('mixRgbHex blends RGB channels accurately and clamps factor to [0, 1]', async () => {
+    const { mixRgbHex } = await import('../IsoAnimationMath');
+    expect(mixRgbHex(0xe5534b, 0xffffff, 0)).toBe(0xe5534b);
+    expect(mixRgbHex(0xe5534b, 0xffffff, 1)).toBe(0xffffff);
+    expect(mixRgbHex(0x000000, 0xffffff, 0.5)).toBe(0x808080);
+    expect(mixRgbHex(0x204060, 0x80a0c0, 0.5)).toBe(0x507090);
+    expect(mixRgbHex(0x112233, 0xaabbcc, -0.5)).toBe(0x112233);
+    expect(mixRgbHex(0x112233, 0xaabbcc, 2.0)).toBe(0xaabbcc);
+  });
+
+  test('computeDeathMistPuffs rises smoothly, expands, fades out, and is deterministic per seed', async () => {
+    const { DEATH_MIST_DURATION, computeDeathMistPuffs } = await import('../IsoAnimationMath');
+    expect(DEATH_MIST_DURATION).toBeGreaterThan(2.0);
+    expect(computeDeathMistPuffs(0, DEATH_MIST_DURATION, 7)).toEqual([]);
+    expect(computeDeathMistPuffs(-0.1, DEATH_MIST_DURATION, 7)).toEqual([]);
+    expect(computeDeathMistPuffs(DEATH_MIST_DURATION, DEATH_MIST_DURATION, 7)).toEqual([]);
+    expect(computeDeathMistPuffs(1, 0, 7)).toEqual([]);
+
+    const early = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.15, DEATH_MIST_DURATION, 42);
+    const peak = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.25, DEATH_MIST_DURATION, 42);
+    const mid = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.55, DEATH_MIST_DURATION, 42);
+    const late = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.8, DEATH_MIST_DURATION, 42);
+    const ending = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.95, DEATH_MIST_DURATION, 42);
+
+    expect(mid.length).toBe(8);
+    expect(mid.some((p) => p.sprite === 'smoke')).toBe(true);
+    expect(mid.some((p) => p.sprite === 'steam')).toBe(true);
+
+    const avg = (items: number[]) => items.reduce((a, b) => a + b, 0) / items.length;
+    const earlyY = avg(early.map((p) => p.offsetY));
+    const midY = avg(mid.map((p) => p.offsetY));
+    const lateY = avg(late.map((p) => p.offsetY));
+    expect(midY).toBeLessThan(earlyY);
+    expect(lateY).toBeLessThan(midY);
+
+    const earlyScale = avg(early.map((p) => p.scale));
+    const midScale = avg(mid.map((p) => p.scale));
+    const lateScale = avg(late.map((p) => p.scale));
+    expect(midScale).toBeGreaterThan(earlyScale);
+    expect(lateScale).toBeGreaterThan(midScale);
+
+    const peakAlpha = avg(peak.map((p) => p.alpha));
+    const midAlpha = avg(mid.map((p) => p.alpha));
+    const lateAlpha = avg(late.map((p) => p.alpha));
+    const endingAlpha = avg(ending.map((p) => p.alpha));
+    expect(peakAlpha).toBeGreaterThan(midAlpha);
+    expect(midAlpha).toBeGreaterThan(lateAlpha);
+    expect(lateAlpha).toBeGreaterThan(0.08);
+    expect(endingAlpha).toBeGreaterThanOrEqual(0);
+    expect(endingAlpha).toBeLessThan(0.12);
+    expect(endingAlpha).toBeLessThan(midAlpha * 0.25);
+
+    const midSame = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.55, DEATH_MIST_DURATION, 42);
+    const midOther = computeDeathMistPuffs(DEATH_MIST_DURATION * 0.55, DEATH_MIST_DURATION, 99);
+    expect(midSame).toEqual(mid);
+    expect(midOther.map((p) => p.offsetX)).not.toEqual(mid.map((p) => p.offsetX));
+  });
 });

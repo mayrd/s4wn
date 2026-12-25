@@ -392,10 +392,11 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
       loop.update(GameLoop.BASE_TICK_INTERVAL);
     }
 
-    expect(tower.garrisonUnitIds).toEqual([freeGuard.id]);
-    expect(freeGuard.isGarrisoned()).toBe(true);
-    expect(freeGuard.garrisonBuildingIndex).toBe(tower.index);
-    expect(freeGuard.garrisonTargetBuildingIndex).toBeNull();
+    expect(tower.garrisonUnitIds).toHaveLength(1);
+    const occupant = loop.unitManager.getUnit(tower.garrisonUnitIds[0])!;
+    expect(occupant.isGarrisoned()).toBe(true);
+    expect(occupant.garrisonBuildingIndex).toBe(tower.index);
+    expect(occupant.garrisonTargetBuildingIndex).toBeNull();
     // Tower expanded territory 10 tiles east (to x=34) and +1 visibility margin reveals x=35
     expect(map.get(33, 24)?.territory).toBe(PLAYER_ID);
     expect(map.get(35, 24)?.visibility).toBeGreaterThan(0);
@@ -416,7 +417,7 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
       loop.update(GameLoop.BASE_TICK_INTERVAL);
     }
 
-    expect(p1Castle.garrisonUnitIds).toHaveLength(2);
+    expect(p1Castle.garrisonUnitIds).toHaveLength(5);
     for (const u of p1FightersBefore) {
       expect(u.isAlive()).toBe(true);
       expect(u.hp).toBe(u.getMaxHp());

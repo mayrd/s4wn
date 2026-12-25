@@ -44,6 +44,7 @@ import {
   WILDLIFE_GRAZER_SCALE,
   type FoliageWindKind,
   computeBuildingAnimationState,
+  computeDeathMistPuffs,
   computeFallingTreePose,
   computeFoliageWindTransform,
   computeSproutSaplingScale,
@@ -51,6 +52,7 @@ import {
   createUnitMotionTrack,
   getGroundWareSlotOffset,
   getSettlerRoleSpec,
+  mixRgbHex,
   resolveSettlerRole,
   stepBuildingIdleTrack,
   stepUnitMotionTrack,
@@ -81,6 +83,7 @@ import {
 } from './BuildingSilhouettes';
 import {
   scanBuildSpotsInBounds,
+  getBuildingHelpSpriteKind,
   getBuildingInfluenceRadius,
   hasOutdoorWorkArea,
   isMineBuilding,
@@ -94,6 +97,8 @@ import {
   PACKED_ROAD_WEAR_THRESHOLD,
   computeRoadConnections,
 } from '../game/RoadNetwork';
+import { getSoldierRankSpec } from '../game/SoldierRanks';
+import { getBuildingGarrisonBreakdown } from '../game/TowerWarfare';
 
 export interface ActiveMapPing {
   x: number;
@@ -125,6 +130,8 @@ export interface ArrowFx {
   toY: number;
   age: number;
   duration: number;
+  elevated?: boolean;
+  isCrit?: boolean;
 }
 
 export interface FallingTreeFx {
@@ -151,6 +158,15 @@ export interface WorkBurstFx {
   kind: 'wood' | 'stone' | 'grain' | 'produce';
 }
 
+export interface DeathMistFx {
+  x: number;
+  y: number;
+  ownerId: number;
+  age: number;
+  duration: number;
+  seed: number;
+}
+
 export interface RenderOverlayState {
   placingBuilding: BuildingType | null;
   placingDecoration: DecorationTier | 'fountain' | 'lantern' | 'flowers' | null;
@@ -165,6 +181,7 @@ export interface RenderOverlayState {
   fallingTrees?: FallingTreeFx[];
   plantedSaplings?: PlantedSaplingFx[];
   workBursts?: WorkBurstFx[];
+  deathMists?: DeathMistFx[];
 }
 
 class SpritePool {
@@ -251,6 +268,10 @@ function isWater(t: Terrain | undefined): boolean {
   return t === Terrain.Water || t === Terrain.DeepWater;
 }
 
+function isMeadow(t: Terrain): boolean {
+  return t === Terrain.Grass || t === Terrain.Forest;
+}
+
 export class IsoWorldRenderer {
   public readonly app: Application;
   public readonly sprites = new IsoSpriteBank();
@@ -307,11 +328,23 @@ export class IsoWorldRenderer {
     return tr ? { x: tr.renderX, y: tr.renderY } : null;
   }
 
+  /** Force an immediate PixiJS renderer resize to match the game container bounds. */
+  syncViewportSize(): boolean {
+    if (!this.appInitialized || this.disposed) return false;
+    const target = this.boundCanvas?.parentElement ?? this.boundCanvas;
+    const rect = target?.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect && rect.width > 0 ? rect.width : window.innerWidth));
+    const h = Math.max(1, Math.round(rect && rect.height > 0 ? rect.height : window.innerHeight));
+    if (Math.round(this.app.screen.width) !== w || Math.round(this.app.screen.height) !== h) {
+      this.app.renderer.resize(w, h);
+      return true;
+    }
+    return false;
+  }
+
   /** Force an immediate PixiJS renderer resize after fullscreen/orientation transitions. */
   resizeNow(): void {
-    if (this.appInitialized && !this.disposed) {
-      this.app.resize();
-    }
+    this.syncViewportSize();
   }
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
@@ -319,7 +352,7 @@ export class IsoWorldRenderer {
     this.boundCanvas = canvas;
     const baseOpts = {
       canvas,
-      resizeTo: window,
+      resizeTo: canvas.parentElement ?? window,
       background: '#111e2a',
       antialias: true,
       autoDensity: true,
@@ -364,6 +397,7 @@ export class IsoWorldRenderer {
     overlay: RenderOverlayState,
   ): void {
     if (!this.initialized) return;
+    this.syncViewportSize();
     const paused = loop.state.isPaused;
     const speedMult = Math.min(3.0, Math.max(0.5, loop.state.gameSpeed));
     if (!paused) {
@@ -440,7 +474,7 @@ export class IsoWorldRenderer {
           bSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
           bSp.position.set(tilePos.x, tilePos.y);
           bSp.zIndex = tx + ty;
-          if (tile.terrain === Terrain.Grass && !tileInfo.isSloped) {
+          if (isMeadow(tile.terrain) && !tileInfo.isSloped) {
             bSp.tint = macroMeadowTint(tx, ty);
           }
           continue;
@@ -452,7 +486,7 @@ export class IsoWorldRenderer {
         tSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
         tSp.position.set(tilePos.x, tilePos.y);
         tSp.zIndex = tx + ty;
-        if (tile.terrain === Terrain.Grass && !tileInfo.isSloped) {
+        if (isMeadow(tile.terrain) && !tileInfo.isSloped) {
           tSp.tint = macroMeadowTint(tx, ty);
         }
         if (curIsWater && waterBlend > 0.03) {
@@ -464,7 +498,7 @@ export class IsoWorldRenderer {
           wNextSp.zIndex = -1000 + tx + ty;
         }
 
-        // Cardinal biome transitions (Shoreline sand, crossfaded surf foam, deep-water, flat forest & scree blends)
+        // Cardinal biome transitions (Shoreline sand, crossfaded surf foam, deep-water & scree blends)
         const nT = map.get(tx, ty - 1)?.terrain;
         const eT = map.get(tx + 1, ty)?.terrain;
         const sT = map.get(tx, ty + 1)?.terrain;
@@ -507,17 +541,8 @@ export class IsoWorldRenderer {
             sSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
             sSp.position.set(pos.x, pos.y);
             sSp.zIndex = 12;
-          } else if (tile.terrain === Terrain.Grass && nt === Terrain.Forest && !tileInfo.isSloped) {
-            const nInfo = hf.getTileInfo(nx, ny);
-            if (!nInfo.isSloped) {
-              const fSp = this.blendPool.acquire(this.sprites.get(`forest_edge_${side}`));
-              fSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-              fSp.position.set(pos.x, pos.y);
-              fSp.alpha = 0.72;
-              fSp.zIndex = 10;
-            }
           } else if (
-            tile.terrain === Terrain.Grass &&
+            isMeadow(tile.terrain) &&
             nt === Terrain.Mountain &&
             !tileInfo.isSloped &&
             tileInfo.baseElev === 0
@@ -633,53 +658,53 @@ export class IsoWorldRenderer {
             }
           }
 
-          if (!tree && !stone) {
-            if (tile.terrain === Terrain.Forest && hash < 24) {
-              const isFern = hash < 21;
-              const pSp = this.worldPool.acquire(this.sprites.get(isFern ? 'tuft_fern_0' : 'fallen_log'));
+          if (!tree && !stone && isMeadow(tile.terrain) && roadWear < FOOTPATH_VISIBLE_WEAR) {
+            const flip = ((tx * 3 + ty * 7) & 1) === 1 ? -1 : 1;
+            if (touchesWater && hash < 14) {
+              // Smoothly swaying cattail reeds along lakeshores & streams
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'reeds');
+              const rdSp = this.worldPool.acquire(this.sprites.get('shore_reeds_0'));
+              rdSp.anchor.set(0.5, 0.74);
+              rdSp.position.set(pos.x, pos.y);
+              rdSp.skew.set(w.skewX, 0);
+              rdSp.scale.set(flip, w.scaleYMul);
+              rdSp.zIndex = isoDepth(tx, ty, 4);
+            } else if (tile.terrain === Terrain.Forest && (hash === 19 || hash === 20)) {
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'fern');
+              const pSp = this.worldPool.acquire(this.sprites.get('tuft_fern_0'));
               pSp.anchor.set(0.5, 0.72);
               pSp.position.set(pos.x, pos.y);
-              if (isFern) {
-                const flip = ((tx * 3 + ty * 7) & 1) === 1 ? -1 : 1;
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'fern');
-                pSp.skew.set(w.skewX, 0);
-                pSp.scale.set(flip, w.scaleYMul);
-              }
+              pSp.skew.set(w.skewX, 0);
+              pSp.scale.set(flip, w.scaleYMul);
               pSp.zIndex = isoDepth(tx, ty, 3);
-            } else if (tile.terrain === Terrain.Grass && roadWear < FOOTPATH_VISIBLE_WEAR) {
-              const flip = ((tx * 3 + ty * 7) & 1) === 1 ? -1 : 1;
-              if (touchesWater && hash < 14) {
-                // Smoothly swaying cattail reeds along lakeshores & streams
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'reeds');
-                const rdSp = this.worldPool.acquire(this.sprites.get('shore_reeds_0'));
-                rdSp.anchor.set(0.5, 0.74);
-                rdSp.position.set(pos.x, pos.y);
-                rdSp.skew.set(w.skewX, 0);
-                rdSp.scale.set(flip, w.scaleYMul);
-                rdSp.zIndex = isoDepth(tx, ty, 4);
-              } else if (hash === 2 || hash === 15) {
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'flowers');
-                const flSp = this.worldPool.acquire(this.sprites.get('tuft_flowers_0'));
-                flSp.anchor.set(0.5, 0.72);
-                flSp.position.set(pos.x, pos.y);
-                flSp.skew.set(w.skewX, 0);
-                flSp.scale.set(flip, w.scaleYMul);
-                flSp.zIndex = isoDepth(tx, ty, 2);
-              } else if (hash === 7) {
-                const w = computeFoliageWindTransform(windWt, tx, ty, 'bush');
-                const bSp = this.worldPool.acquire(this.sprites.get('meadow_bush'));
-                bSp.anchor.set(0.5, 0.74);
-                bSp.position.set(pos.x, pos.y);
-                bSp.skew.set(w.skewX, 0);
-                bSp.scale.set(flip, w.scaleYMul);
-                bSp.zIndex = isoDepth(tx, ty, 4);
-              } else if (hash === 23) {
-                const stSp = this.worldPool.acquire(this.sprites.get('mossy_stones'));
-                stSp.anchor.set(0.5, 0.74);
-                stSp.position.set(pos.x, pos.y);
-                if (flip < 0) stSp.scale.x = -1;
-                stSp.zIndex = isoDepth(tx, ty, 3);
-              }
+            } else if (tile.terrain === Terrain.Forest && hash === 22) {
+              const pSp = this.worldPool.acquire(this.sprites.get('fallen_log'));
+              pSp.anchor.set(0.5, 0.72);
+              pSp.position.set(pos.x, pos.y);
+              if (flip < 0) pSp.scale.x = -1;
+              pSp.zIndex = isoDepth(tx, ty, 3);
+            } else if (hash === 2 || hash === 15) {
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'flowers');
+              const flSp = this.worldPool.acquire(this.sprites.get('tuft_flowers_0'));
+              flSp.anchor.set(0.5, 0.72);
+              flSp.position.set(pos.x, pos.y);
+              flSp.skew.set(w.skewX, 0);
+              flSp.scale.set(flip, w.scaleYMul);
+              flSp.zIndex = isoDepth(tx, ty, 2);
+            } else if (hash === 7) {
+              const w = computeFoliageWindTransform(windWt, tx, ty, 'bush');
+              const bSp = this.worldPool.acquire(this.sprites.get('meadow_bush'));
+              bSp.anchor.set(0.5, 0.74);
+              bSp.position.set(pos.x, pos.y);
+              bSp.skew.set(w.skewX, 0);
+              bSp.scale.set(flip, w.scaleYMul);
+              bSp.zIndex = isoDepth(tx, ty, 4);
+            } else if (hash === 23) {
+              const stSp = this.worldPool.acquire(this.sprites.get('mossy_stones'));
+              stSp.anchor.set(0.5, 0.74);
+              stSp.position.set(pos.x, pos.y);
+              if (flip < 0) stSp.scale.x = -1;
+              stSp.zIndex = isoDepth(tx, ty, 3);
             }
           }
         }
@@ -828,6 +853,41 @@ export class IsoWorldRenderer {
           bnSp.scale.set(0.95 + Math.cos(wt * 6.8 + b.index) * 0.07, 1);
           bnSp.tint = getPlayerColor(b.ownerId).num;
           bnSp.zIndex = isoDepth(b.x, b.y, 26);
+        }
+
+        // Compact tower garrison pips (steel sword pips + amber bow pips)
+        if (
+          b.kind === BuildingType.GuardTower ||
+          b.kind === BuildingType.Fortress ||
+          b.kind === BuildingType.DarkFortress
+        ) {
+          const g = getBuildingGarrisonBreakdown(b, loop.unitManager);
+          const pipCount = g.limits.maxSwordsmen + g.limits.maxBowmen;
+          const pipGap = 4.5;
+          const totalW = pipCount * pipGap + 6;
+          const px0 = pos.x - totalW * 0.5;
+          const py = pos.y - (b.kind === BuildingType.GuardTower ? 64 : 78);
+          this.fxGfx.roundRect(px0, py - 2.5, totalW, 6.5, 3).fill({ color: 0x0f1419, alpha: 0.78 });
+          let cx = px0 + 4;
+          for (let i = 0; i < g.limits.maxSwordsmen; i++) {
+            const filled = i < g.swordsmen.length;
+            const wanted = i < g.desiredSwordsmen;
+            this.fxGfx.circle(cx, py + 0.8, 1.65).fill({
+              color: filled ? 0xcfdbe6 : wanted ? 0x617a94 : 0x313c47,
+              alpha: filled ? 0.98 : 0.7,
+            });
+            cx += pipGap;
+          }
+          cx += 2;
+          for (let i = 0; i < g.limits.maxBowmen; i++) {
+            const filled = i < g.bowmen.length;
+            const wanted = i < g.desiredBowmen;
+            this.fxGfx.circle(cx, py + 0.8, 1.65).fill({
+              color: filled ? 0xf5b942 : wanted ? 0x8d6c2c : 0x3b3529,
+              alpha: filled ? 0.98 : 0.7,
+            });
+            cx += pipGap;
+          }
         }
 
         // Dense 4-stage swaying golden wheat plots synced smoothly around Farms
@@ -1191,13 +1251,76 @@ export class IsoWorldRenderer {
         pose.crouchFrame,
         visualWalkActive ? pose.walkDir : null,
       );
+      const isRankedSoldier = u.kind === UnitKind.Swordsman || u.kind === UnitKind.Bowman;
+      const rankSpec = isRankedSoldier ? getSoldierRankSpec(u.rank) : null;
+      const rankScale = rankSpec ? rankSpec.visualScale : 1;
+      const unitScale = UNIT_WORLD_SCALE * rankScale;
+
       const uSp = this.worldPool.acquire(uTex);
       uSp.anchor.set(0.5, visualWalkActive ? 0.89 : 0.88);
-      uSp.position.set(pos.x, pos.y + pose.bobY * UNIT_WORLD_SCALE);
+      uSp.position.set(pos.x, pos.y + pose.bobY * unitScale);
       const spriteMirrorX = visualWalkActive ? pose.walkMirrorX : pose.facingFlip;
-      uSp.scale.set((spriteMirrorX ? -1 : 1) * pose.scaleX * UNIT_WORLD_SCALE, pose.scaleY * UNIT_WORLD_SCALE);
+      uSp.scale.set((spriteMirrorX ? -1 : 1) * pose.scaleX * unitScale, pose.scaleY * unitScale);
       uSp.rotation = pose.rotationRad;
       uSp.skew.set(pose.skewX, 0);
+
+      // Progressive S2×S4 visual rank regalia (richer appearance per rank 1..4)
+      if (!isDying && rankSpec && u.rank >= 1) {
+        const crestY = pos.y - 25 * rankScale + pose.bobY * unitScale;
+        const pulse = 0.5 + 0.5 * Math.sin(this.wallElapsed * 4.5 + u.id);
+        if (u.rank === 1) {
+          // Stufe 2 (Bronze): bronze shoulder trim + small chevron
+          this.fxGfx
+            .moveTo(pos.x - 3.2, crestY + 1.5)
+            .lineTo(pos.x, crestY - 1.2)
+            .lineTo(pos.x + 3.2, crestY + 1.5)
+            .stroke({ color: 0xcd8f4d, width: 1.7, alpha: 0.95 });
+        } else if (u.rank === 2) {
+          // Stufe 3 (Silver): crisp silver plume + 2 twin stars
+          this.fxGfx.ellipse(pos.x, crestY + 1.2, 4.5, 2).fill({ color: 0x16202b, alpha: 0.55 });
+          this.fxGfx.circle(pos.x - 2.3, crestY, 1.3).fill({ color: 0xe3ecf5 });
+          this.fxGfx.circle(pos.x + 2.3, crestY, 1.3).fill({ color: 0xe3ecf5 });
+          this.fxGfx
+            .moveTo(pos.x - 1.2, crestY + 4.5)
+            .lineTo(pos.x + 1.2, crestY + 1.8)
+            .stroke({ color: 0xf4f7fb, width: 1.8, alpha: 0.9 });
+        } else if (u.rank === 3) {
+          // Stufe 4 (Gold Captain): soft golden aura + gold-crimson plume + 3 stars
+          this.overlayGfx
+            .ellipse(pos.x, pos.y + 1, 9.5, 4.8)
+            .fill({ color: 0xffcf48, alpha: 0.14 + pulse * 0.08 });
+          this.fxGfx.ellipse(pos.x, crestY + 0.5, 6.2, 2.5).fill({ color: 0x22160a, alpha: 0.65 });
+          this.fxGfx.circle(pos.x - 3.4, crestY + 0.4, 1.3).fill({ color: 0xffd54f });
+          this.fxGfx.circle(pos.x, crestY - 0.8, 1.55).fill({ color: 0xffea8a });
+          this.fxGfx.circle(pos.x + 3.4, crestY + 0.4, 1.3).fill({ color: 0xffd54f });
+          this.fxGfx
+            .moveTo(pos.x, crestY + 5)
+            .lineTo(pos.x + 2.8, crestY + 2)
+            .stroke({ color: 0xd93838, width: 2.0, alpha: 0.92 });
+        } else if (u.rank >= 4) {
+          // Stufe 5 (Royal General): pulsing royal gold aura ring + laurel crown crest
+          this.overlayGfx
+            .ellipse(pos.x, pos.y + 1, 11.5 + pulse * 1.4, 5.8 + pulse * 0.7)
+            .stroke({ color: 0xffe072, width: 2.0, alpha: 0.55 + pulse * 0.35 });
+          this.overlayGfx
+            .ellipse(pos.x, pos.y + 1, 9.5, 4.8)
+            .fill({ color: 0xffd24c, alpha: 0.22 + pulse * 0.1 });
+          // Royal gold crown silhouette above helmet
+          const cw = 5.4;
+          this.fxGfx
+            .moveTo(pos.x - cw, crestY + 2.2)
+            .lineTo(pos.x - cw + 0.8, crestY - 2.2)
+            .lineTo(pos.x - cw * 0.35, crestY + 0.2)
+            .lineTo(pos.x, crestY - 3.4)
+            .lineTo(pos.x + cw * 0.35, crestY + 0.2)
+            .lineTo(pos.x + cw - 0.8, crestY - 2.2)
+            .lineTo(pos.x + cw, crestY + 2.2)
+            .closePath()
+            .fill({ color: 0xffd740 })
+            .stroke({ color: 0x7c4e00, width: 1.0 });
+          this.fxGfx.circle(pos.x, crestY - 3.8, 1.1).fill({ color: 0xfff5c0 });
+        }
+      }
       if (isDying && u.dyingTimer !== null) {
         const dp = 1 - Math.max(0, Math.min(1, u.dyingTimer));
         uSp.alpha = Math.max(0, 1 - dp);
@@ -1333,11 +1456,13 @@ export class IsoWorldRenderer {
       if (!isDying && pose.isStrikeApex) {
         if (u.state === UnitState.Fighting) {
           const isArcher = u.kind === UnitKind.Bowman;
+          const strikeColor =
+            u.rank >= 4 ? 0xffe072 : isArcher ? 0xffe898 : 0xeef6ff;
           this.drawToolGlintArc(
             pos.x + (pose.facingFlip ? -6 : 6),
             pos.y - 10,
             pose.facingFlip,
-            isArcher ? 0xffe898 : 0xeef6ff,
+            strikeColor,
             pose.workFrame,
           );
         } else if (u.state === UnitState.Working) {
@@ -1640,44 +1765,56 @@ export class IsoWorldRenderer {
     const localPlayerId = loop.localPlayerId;
 
     if (overlay.placingBuilding !== null) {
-      const isMine = isMineBuilding(overlay.placingBuilding);
-      // Quantize viewport bounds outward to world-fixed 4-tile chunks so build-help icons
-      // stay pinned to exact world coordinates and never jump or pop when scrolling.
+      const placingKind = overlay.placingBuilding;
+      const isMine = isMineBuilding(placingKind);
+      const helpKind = getBuildingHelpSpriteKind(placingKind);
+      // Quantize viewport bounds outward to world-fixed 4-tile chunks so the uniform 1×1
+      // isometric build grid stays pinned to exact tile coordinates while scrolling.
       const cMinX = Math.max(0, Math.floor((bounds.minX - 2) / 4) * 4);
       const cMaxX = Math.min(map.width - 1, Math.ceil((bounds.maxX + 2) / 4) * 4);
       const cMinY = Math.max(0, Math.floor((bounds.minY - 2) / 4) * 4);
       const cMaxY = Math.min(map.height - 1, Math.ceil((bounds.maxY + 2) / 4) * 4);
-      const cacheKey = `${overlay.placingBuilding}:${localPlayerId}:${loop.economy.buildings.length}:${cMinX},${cMaxX},${cMinY},${cMaxY}:${Math.floor(loop.state.ticks / 4)}`;
+      let activeBuildingHash = 0;
+      for (const b of loop.economy.buildings) {
+        if (b.hp > 0) {
+          activeBuildingHash = (activeBuildingHash * 31 + b.index * 7 + b.x * 13 + b.y * 17) | 0;
+        }
+      }
+      const cacheKey = `${placingKind}:${localPlayerId}:${loop.economy.buildings.length}:${activeBuildingHash}:${cMinX},${cMaxX},${cMinY},${cMaxY}:${Math.floor(loop.state.ticks / 4)}`;
       if (cacheKey !== this.cachedBuildKey) {
         this.cachedBuildKey = cacheKey;
         const spots = scanBuildSpotsInBounds(
           map,
           loop.economy.buildings,
-          overlay.placingBuilding,
+          placingKind,
           cMinX,
           cMaxX,
           cMinY,
           cMaxY,
           localPlayerId,
-          2,
+          1,
           loop.economy.blockedLandmark,
         );
         this.cachedBuildSpots = spots.map((s) => ({
           x: s.x,
           y: s.y,
-          kind: isMine || s.cap === 'mine' ? 'mine' : 'medium',
+          kind: s.cap === 'mine' ? 'mine' : helpKind,
         }));
       }
 
-      const pulse = 0.85 + Math.sin(this.elapsed * 5) * 0.1;
+      const pulse = 0.88 + Math.sin(this.elapsed * 4.5) * 0.08;
+      const cellFill = isMine ? 0x62b4ff : 0x5be88a;
+      const cellStroke = isMine ? 0x8ccaff : 0x88f5ad;
       for (const s of this.cachedBuildSpots) {
         if (s.x < bounds.minX - 1 || s.x > bounds.maxX + 1 || s.y < bounds.minY - 1 || s.y > bounds.maxY + 1) continue;
         const elev = hf.getTileElevation(s.x, s.y);
         const pos = tileToIso(s.x, s.y, elev);
+        this.drawIsoDiamond(this.overlayGfx, pos.x, pos.y, cellFill, 0.08, cellStroke, 1.0, 0.28);
         const hSp = this.helpPool.acquire(this.sprites.get(`help_${s.kind}`));
         hSp.anchor.set(0.5, 0.5);
         hSp.position.set(pos.x, pos.y);
-        hSp.scale.set(0.68 * pulse);
+        hSp.scale.set(0.48 * pulse);
+        hSp.alpha = 0.88;
       }
     }
 
@@ -1922,6 +2059,14 @@ export class IsoWorldRenderer {
           this.drawFlickerGlow(b.x, b.y, pos.x + 18, pos.y - 8, 0.8, 0.48, b.index + 9, 0xffc86c, 23);
           this.drawRisingSteam(b.x, b.y, pos.x + 8, pos.y - 24, 0.6, 0.48, b.index + 11, 2);
           this.drawBillowingSmoke(b.x, b.y, pos.x + 10, pos.y - 74, 0.72, 0.52, b.index);
+          break;
+        }
+        case 'brewery': {
+          // Warm amber kettle glow + fragrant brewing steam + golden froth bubbles
+          this.drawFlickerGlow(b.x, b.y, pos.x - 6, pos.y - 14, 0.72, 0.45, b.index + 7, 0xffb84d, 23);
+          this.drawRisingSteam(b.x, b.y, pos.x - 8, pos.y - 28, 0.8, 0.58, b.index + 15, 3);
+          this.drawBillowingSmoke(b.x, b.y, pos.x + 12, pos.y - 70, 0.55, 0.42, b.index + 3);
+          this.drawWorkshopFleck(pos.x - 8, pos.y - 22, 0xffd15c, b.index + 19);
           break;
         }
         case 'mine': {
@@ -2425,7 +2570,7 @@ export class IsoWorldRenderer {
       .stroke({ color, width: 1.6, alpha: 0.78 });
   }
 
-  private renderEffects(_loop: GameLoop, hf: IsoTerrainHeightfield, overlay: RenderOverlayState): void {
+  private renderEffects(loop: GameLoop, hf: IsoTerrainHeightfield, overlay: RenderOverlayState): void {
     // Ground footstep dust motes
     for (const mote of this.footDust) {
       const p = Math.min(1, mote.age / mote.maxAge);
@@ -2433,6 +2578,47 @@ export class IsoWorldRenderer {
         color: mote.color,
         alpha: 0.42 * (1 - p),
       });
+    }
+
+    // Player-colored rising & fading death mist for fallen combat soldiers
+    for (const mist of overlay.deathMists ?? []) {
+      const mt = loop.map.get(Math.round(mist.x), Math.round(mist.y));
+      const visible =
+        loop.state.showFullMap ||
+        (mt?.visibility ?? 0) > 0 ||
+        loop.diplomacy.areAllies(loop.localPlayerId, mist.ownerId);
+      if (!visible) continue;
+
+      const elev = hf.getElevationAt(mist.x, mist.y);
+      const pos = tileToIso(mist.x, mist.y, elev);
+      const baseCol = getPlayerColor(mist.ownerId).num;
+      const g = mist.age / Math.max(0.01, mist.duration);
+
+      if (g > 0 && g < 0.5) {
+        const hp = g / 0.5;
+        const gSp = this.worldPool.acquire(this.sprites.get('anim_smoke_0'));
+        gSp.anchor.set(0.5, 0.68);
+        gSp.position.set(pos.x, pos.y - 2 - hp * 6);
+        gSp.scale.set(2.1 + hp * 1.5, 0.95 + hp * 0.65);
+        gSp.tint = mixRgbHex(baseCol, 0xffffff, 0.12);
+        gSp.alpha = 0.72 * Math.min(1, hp / 0.15) * (1 - hp);
+        gSp.zIndex = isoDepth(mist.x, mist.y, 31.5);
+      }
+
+      const puffs = computeDeathMistPuffs(mist.age, mist.duration, mist.seed);
+      for (let i = 0; i < puffs.length; i++) {
+        const puff = puffs[i];
+        const sp = this.worldPool.acquire(
+          this.sprites.get(puff.sprite === 'smoke' ? 'anim_smoke_0' : 'anim_steam_0'),
+        );
+        sp.anchor.set(0.5, puff.sprite === 'smoke' ? 0.68 : 0.66);
+        sp.position.set(pos.x + puff.offsetX, pos.y + puff.offsetY);
+        sp.scale.set(puff.scale);
+        sp.rotation = puff.rotationRad;
+        sp.tint = mixRgbHex(baseCol, 0xffffff, puff.highlightMix);
+        sp.alpha = puff.alpha;
+        sp.zIndex = isoDepth(mist.x, mist.y, 32 + i * 0.15);
+      }
     }
 
     // Falling timber trees felled by woodcutters
@@ -2504,12 +2690,54 @@ export class IsoWorldRenderer {
     }
 
     for (const ar of overlay.arrows) {
-      const t = Math.min(1, ar.age / Math.max(0.05, ar.duration));
+      const dur = Math.max(0.05, ar.duration);
+      const t = Math.min(1, ar.age / dur);
       const p1 = tileToIso(ar.fromX, ar.fromY, hf.getElevationAt(ar.fromX, ar.fromY));
       const p2 = tileToIso(ar.toX, ar.toY, hf.getElevationAt(ar.toX, ar.toY));
+      const startOffY = ar.elevated ? -30 : -10;
+      const arcH = ar.elevated ? 40 : 34;
+      const y1 = p1.y + startOffY;
+      const y2 = p2.y - 8;
       const ax = p1.x + (p2.x - p1.x) * t;
-      const ay = p1.y + (p2.y - p1.y) * t - Math.sin(t * Math.PI) * 34;
-      this.fxGfx.circle(ax, ay, 2.5).fill({ color: 0xfff0b3 });
+      const ay = y1 + (y2 - y1) * t - Math.sin(t * Math.PI) * arcH;
+      // Tangent vector from derivative of the parabola
+      const dx = p2.x - p1.x;
+      const dy = (y2 - y1) - Math.cos(t * Math.PI) * Math.PI * arcH;
+      const len = Math.max(1e-3, Math.hypot(dx, dy));
+      const ux = dx / len;
+      const uy = dy / len;
+      const tailX = ax - ux * 11;
+      const tailY = ay - uy * 11;
+      const tipX = ax + ux * 3.5;
+      const tipY = ay + uy * 3.5;
+      if (ar.isCrit) {
+        this.fxGfx
+          .moveTo(tailX, tailY)
+          .lineTo(tipX, tipY)
+          .stroke({ color: 0xffcf40, width: 4.5, alpha: 0.45 });
+        this.fxGfx.circle(ax, ay, 4.2).fill({ color: 0xffe67a, alpha: 0.45 });
+      }
+      // Subtle dark outline shaft for crisp readability over grass/towers
+      this.fxGfx
+        .moveTo(tailX, tailY)
+        .lineTo(tipX, tipY)
+        .stroke({ color: 0x3b2814, width: 2.2, alpha: 0.92 });
+      this.fxGfx
+        .moveTo(tailX, tailY)
+        .lineTo(ax, ay)
+        .stroke({ color: ar.isCrit ? 0xffe07a : 0xcfa46a, width: 1.3, alpha: 0.98 });
+      // White fletching feathers at tail
+      const nx = -uy;
+      const ny = ux;
+      this.fxGfx
+        .moveTo(tailX - nx * 2.2, tailY - ny * 2.2)
+        .lineTo(tailX + ux * 2.5, tailY + uy * 2.5)
+        .lineTo(tailX + nx * 2.2, tailY + ny * 2.2)
+        .stroke({ color: ar.isCrit ? 0xffef9f : 0xf4f1e6, width: 1.2, alpha: 0.92 });
+      // Bright steel/gold arrowhead tip
+      this.fxGfx.circle(tipX, tipY, ar.isCrit ? 2.1 : 1.65).fill({
+        color: ar.isCrit ? 0xfff3a8 : 0xeef4fa,
+      });
     }
 
     for (const ping of overlay.pings) {
@@ -2791,6 +3019,7 @@ export class IsoWorldRenderer {
     fillAlpha: number,
     strokeColor?: number,
     strokeWidth = 1,
+    strokeAlpha = 0.9,
   ): void {
     g.poly([
       cx, cy - ISO_HALF_H,
@@ -2799,7 +3028,7 @@ export class IsoWorldRenderer {
       cx - ISO_HALF_W, cy,
     ]).fill({ color: fillColor, alpha: fillAlpha });
     if (strokeColor !== undefined) {
-      g.stroke({ color: strokeColor, width: strokeWidth, alpha: 0.9 });
+      g.stroke({ color: strokeColor, width: strokeWidth, alpha: strokeAlpha });
     }
   }
 

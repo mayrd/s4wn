@@ -151,24 +151,25 @@ describe('Economy — building placement', () => {
     expect(b2!.index).toBeGreaterThan(b1!.index);
   });
 
-  test('tryPlaceBuilding enforces walkable corridors horizontally and south diagonally', () => {
+  test('tryPlaceBuilding enforces tighter isotropic walkable corridors', () => {
     const economy = new Economy();
     const map = makeBuildableMap(14, 14, 1);
     const first = economy.tryPlaceBuilding(BuildingType.Woodcutter, 5, 5, map, 1);
     expect(first).not.toBeNull();
 
-    // Too close: adjacent, 2 tiles away, or directly south (3, 3) blocking front doorway
+    // Too close: adjacent, diagonal (1,1), or 2 tiles away (< 2.3)
     expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 6, 5, map, 1)).toBeNull();
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 6, 6, map, 1)).toBeNull();
     expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 7, 5, map, 1)).toBeNull();
-    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 8, map, 1)).toBeNull();
 
-    // Clean walkable corridor (Small+Small at dx=4, Castle at (5,5) + Small at (10,5)) succeeds
-    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 9, 5, map, 1)).not.toBeNull();
+    // Clean walkable corridor (Small+Small at dx=3 or diagonal (2,2)) succeeds
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 5, map, 1)).not.toBeNull();
+    expect(economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 8, map, 1)).not.toBeNull();
 
     const castleEco = new Economy();
     expect(castleEco.tryPlaceBuilding(BuildingType.Castle, 5, 5, map, 1)).not.toBeNull();
     expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 8, 5, map, 1)).toBeNull();
-    expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 10, 5, map, 1)).not.toBeNull();
+    expect(castleEco.tryPlaceBuilding(BuildingType.Woodcutter, 9, 5, map, 1)).not.toBeNull();
   });
 
   test('getBuilding / getBuildingAt / getBuildingsByKind', () => {
@@ -409,7 +410,7 @@ describe('Economy — StorageYard capacity', () => {
     yard.inputBuffer[ResourceType.Stone] = 3;
 
     const inv = economy.getStorageInventory(yard.index);
-    expect(inv).toHaveLength(20);
+    expect(inv).toHaveLength(21);
     expect(inv.find(i => i.resource === ResourceType.Wood)).toEqual({
       resource: ResourceType.Wood,
       stored: 7,
@@ -417,7 +418,7 @@ describe('Economy — StorageYard capacity', () => {
     });
     expect(inv.find(i => i.resource === ResourceType.Stone)?.stored).toBe(3);
 
-    // Tick registers demands for all 20 allowed resources
+    // Tick registers demands for all 21 allowed resources
     economy.tick(1.0);
     expect(
       economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
@@ -443,7 +444,7 @@ describe('Economy — StorageYard capacity', () => {
 
     economy.setAllStorageResourcesAllowed(yard.index, true);
     economy.tick(1.0);
-    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(20);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(21);
 
     // Save/load preserves storageAllowed settings
     economy.setStorageResourceAllowed(yard.index, ResourceType.Coal, false);
@@ -655,6 +656,52 @@ describe('Economy — deferred-material construction (Settlers IV)', () => {
     restored.restoreFromJSON(saved);
     const restoredSite = restored.getBuilding(site.index);
     expect(restoredSite?.constructionDeferredPayment).toBe(true);
+  });
+
+  test('completed StorageYard consumes construction materials so inventory starts at 0 and tracks real stored stock', () => {
+    const map = makeBuildableMap(20, 20, 1);
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) {
+        map.get(x, y)!.elevation = 0;
+      }
+    }
+    const economy = new Economy();
+    economy.resources.fill(0);
+    economy.addResource(ResourceType.Planks, 10);
+    economy.addResource(ResourceType.Stone, 10);
+
+    const yard = economy.tryPlaceBuilding(BuildingType.StorageYard, 6, 6, map, 1)!;
+    const cm = new ConstructionManager();
+    const um = new UnitManager();
+    cm.registerSite(yard.index, yard.kind, yard.x, yard.y, 1, map);
+
+    // Spawn builder and deliver exact required construction materials (4 Planks, 1 Stone)
+    const builder = um.spawnUnit(UnitKind.Settler, 6, 7);
+    builder.ownerId = 1;
+    yard.inputBuffer[ResourceType.Planks] = 4;
+    yard.inputBuffer[ResourceType.Stone] = 1;
+
+    for (let i = 0; i < 60; i++) {
+      cm.tick(um, economy, map);
+      if (yard.constructionProgress >= 1.0) break;
+    }
+    expect(yard.constructionProgress).toBe(1.0);
+    expect(yard.isActive).toBe(true);
+
+    // Build materials were consumed — freshly built StorageYard must show 0 stored for all 21 goods
+    const freshInv = economy.getStorageInventory(yard.index);
+    expect(freshInv).toHaveLength(21);
+    expect(freshInv.every(e => e.stored === 0 && e.allowed)).toBe(true);
+
+    // Subsequent deliveries appear accurately and decrement when dispatched
+    yard.inputBuffer[ResourceType.Wood] = 6;
+    yard.inputBuffer[ResourceType.Coal] = 4;
+    const stockedInv = economy.getStorageInventory(yard.index);
+    expect(stockedInv.find(e => e.resource === ResourceType.Wood)?.stored).toBe(6);
+    expect(stockedInv.find(e => e.resource === ResourceType.Coal)?.stored).toBe(4);
+
+    expect(economy.dispatchStockpileForDemand(ResourceType.Coal, 1, 10, 10)).toBe(true);
+    expect(economy.getStorageInventory(yard.index).find(e => e.resource === ResourceType.Coal)?.stored).toBe(3);
   });
 });
 

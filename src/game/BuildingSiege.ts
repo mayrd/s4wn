@@ -13,6 +13,7 @@ import { Unit } from './Unit';
 import { UnitManager } from './UnitManager';
 import { UnitKind, UnitStance, UnitState } from './types';
 import { getSiegeBuildingDamage } from './MilitaryWarfare';
+import { hasDefendingSwordsmen, isMilitaryGarrisonBuilding } from './TowerWarfare';
 
 export interface SiegeHitEvent {
   attackerId: number;
@@ -131,6 +132,12 @@ export function tickBuildingSiege(
     }
 
     if (!bestBuilding) continue;
+    if (
+      isMilitaryGarrisonBuilding(bestBuilding.kind) &&
+      hasDefendingSwordsmen(bestBuilding, unitManager)
+    ) {
+      continue;
+    }
 
     f.state = UnitState.Fighting;
     if (f.attackBuildingIndex === bestBuilding.index) {
@@ -146,6 +153,14 @@ export function tickBuildingSiege(
     }
     const dmg = Math.max(6, Math.round(getSiegeBuildingDamage(f, fighters) * 0.3));
     const destroyed = economy.damageBuilding(bestBuilding.index, dmg);
+    if (destroyed) {
+      for (const other of fighters) {
+        if (other.attackBuildingIndex === bestBuilding.index) {
+          other.attackBuildingIndex = null;
+          other.state = UnitState.Idle;
+        }
+      }
+    }
     events.push({
       attackerId: f.id,
       attackerKind: f.kind,

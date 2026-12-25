@@ -44,6 +44,33 @@ export interface ConstructionMaterialProgress {
   required: number;
 }
 
+export interface StorageInventoryEntry {
+  resource: ResourceType;
+  stored: number;
+  allowed: boolean;
+}
+
+export interface GarrisonRosterEntry {
+  kind: 'swordsman' | 'bowman';
+  rank: number;
+  count: number;
+}
+
+export interface CastlePromotionGroup {
+  kind: 'swordsman' | 'bowman';
+  rank: number;
+  count: number;
+  nextRank: number | null;
+  goldCost: number;
+  beerCost: number;
+  canAfford: boolean;
+}
+
+export interface TowerAssaultSummary {
+  sourceTowerCount: number;
+  maxAttackers: number;
+}
+
 export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
@@ -61,12 +88,25 @@ export interface SelectedBuildingSnapshot {
   maxSettlers: number;
   garrisonCount: number;
   garrisonCap: number;
+  garrisonSwordsmen: number;
+  garrisonBowmen: number;
+  maxSwordsmen: number;
+  maxBowmen: number;
+  desiredSwordsmen: number;
+  desiredBowmen: number;
+  enRouteSwordsmen: number;
+  enRouteBowmen: number;
+  garrisonRoster: GarrisonRosterEntry[];
+  castlePromotionGroups: CastlePromotionGroup[];
+  assaultPlan: TowerAssaultSummary | null;
   workArea: { x: number; y: number } | null;
   status: BuildingHealthStatus;
   statusLabel: string;
   veinRemaining: number | null;
   veinMax: number | null;
   production: BuildingProductionInfo | null;
+  storageInventory: StorageInventoryEntry[] | null;
+  storageCapacityBonus: number;
 }
 
 export interface SelectedUnitsSnapshot {
@@ -94,6 +134,10 @@ export interface ArmySummary {
   totalSoldiers: number;
   swordsmen: number;
   archers: number;
+  inCastle: number;
+  inTowers: number;
+  highestRank: number;
+  towerCount: number;
   geologists: number;
   freeSettlers: number;
   housingUsed: number;
@@ -180,6 +224,7 @@ export interface GameCommands {
   setZoom: (z: number) => void;
   focusCastle: () => void;
   focusBarracks: () => void;
+  focusTower: () => void;
   focusTile: (x: number, y: number) => void;
   togglePause: () => void;
   cycleGameSpeed: () => void;
@@ -196,12 +241,16 @@ export interface GameCommands {
 
   // Building Context actions
   toggleSelectedBuildingPause: () => void;
+  toggleSelectedStorageResource: (resource: ResourceType) => void;
+  setSelectedStorageAllAllowed: (allowed: boolean) => void;
   startSetWorkArea: () => void;
   recruitFromSelected: (kind: 'swordsman' | 'archer') => void;
   garrisonSelectedTower: () => void;
   ungarrisonSelectedTower: () => void;
+  setTowerGarrisonTarget: (desiredSwordsmen: number, desiredBowmen: number) => void;
+  promoteCastleSoldier: (kind: 'swordsman' | 'bowman', fromRank: number) => void;
   demolishSelectedBuilding: () => void;
-  attackSelectedBuilding: () => void;
+  attackSelectedBuilding: (attackerCount?: number) => void;
   clearSelection: () => void;
 
   // Settlers & Army actions
@@ -239,7 +288,7 @@ export interface GameCommands {
   getMinimapData: () => {
     width: number;
     height: number;
-    tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean }>;
+    tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean; hasTree?: boolean }>;
     buildings: Array<{ x: number; y: number; ownerId: number; isCastle: boolean }>;
     units: Array<{ x: number; y: number; ownerId: number }>;
     pings: Array<{ x: number; y: number; color: string; age: number }>;
@@ -286,6 +335,10 @@ export class GameStore {
         totalSoldiers: 0,
         swordsmen: 0,
         archers: 0,
+        inCastle: 0,
+        inTowers: 0,
+        highestRank: 0,
+        towerCount: 0,
         geologists: 0,
         freeSettlers: 0,
         housingUsed: 0,

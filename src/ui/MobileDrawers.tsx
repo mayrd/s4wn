@@ -6,9 +6,10 @@ import { getLivestockRanchForNation } from '../economy/buildCategories';
 import { GIFT_BUNDLES, PING_INTENT_META } from '../game/CouchCoopActions';
 import type { PingIntent } from '../core/MultiplayerNetcode';
 import { ResourceIcon } from './ResourceIcon';
+import { RankBadge } from './MenuIcons';
 import { Minimap } from './Minimap';
 import { useTranslation } from '../i18n/i18n';
-import { tBuildingName, tGameAlert, tResourceName } from '../i18n/gameNames';
+import { tBuildingName, tGameAlert, tResourceName, tSoldierRank } from '../i18n/gameNames';
 import type { TranslationKey } from '../i18n/translations';
 
 const QUICK_CHAT_KEYS: TranslationKey[] = [
@@ -76,6 +77,8 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
     { resource: ResourceType.IronIngots, building: BuildingType.Weaponsmith },
     { resource: ResourceType.Grain, building: BuildingType.Mill },
     { resource: ResourceType.Grain, building: ranchKind },
+    { resource: ResourceType.Grain, building: BuildingType.Brewery },
+    { resource: ResourceType.Water, building: BuildingType.Brewery },
   ];
   const current = store.commands.getDistributionSnapshot();
   const getWeight = (r: ResourceType, b: BuildingType) =>
@@ -158,7 +161,8 @@ export function EconomyDrawer({ state, store }: { state: GameStoreState; store: 
         {tResourceName(ResourceType.Weapons, locale)}: <b>{state.resources[ResourceType.Weapons] ?? 0}</b>{' '}
         · {tResourceName(ResourceType.Tools, locale)}: <b>{state.resources[ResourceType.Tools] ?? 0}</b>{' '}
         · {tResourceName(ResourceType.Bread, locale)}: <b>{state.resources[ResourceType.Bread] ?? 0}</b>{' '}
-        · {tResourceName(ResourceType.Meat, locale)}: <b>{state.resources[ResourceType.Meat] ?? 0}</b>
+        · {tResourceName(ResourceType.Meat, locale)}: <b>{state.resources[ResourceType.Meat] ?? 0}</b>{' '}
+        · {tResourceName(ResourceType.Beer, locale)}: <b>{state.resources[ResourceType.Beer] ?? 0}</b>
       </div>
     </section>
   );
@@ -173,31 +177,46 @@ export function ArmyDrawer({ state, store }: { state: GameStoreState; store: Gam
         <strong>
           ⚔️ {t('m.dock.army')} ({army.totalSoldiers})
         </strong>
-        <span class="m-status-pill">
-          {t('m.drawer.combatStrength', { pct: army.combatStrength })}
+        <span class="m-status-pill m-army-rank-pill">
+          <RankBadge rank={army.highestRank} size={15} />
+          {tSoldierRank(army.highestRank, locale)} · {t('m.drawer.combatStrength', { pct: army.combatStrength })}
         </span>
+      </div>
+      <div class="m-army-summary-grid">
+        <div class="m-army-stat">
+          <span>🏰 {t('m.army.inCastle')}</span>
+          <b>{army.inCastle}</b>
+        </div>
+        <div class="m-army-stat">
+          <span>🗼 {t('m.army.inTowers', { count: army.towerCount })}</span>
+          <b>{army.inTowers}</b>
+        </div>
+        <div class="m-army-stat">
+          <span>⚔️ {t('m.drawer.selectSwords')}</span>
+          <b>{army.swordsmen}</b>
+        </div>
+        <div class="m-army-stat">
+          <span>🏹 {t('m.drawer.selectArchers')}</span>
+          <b>{army.archers}</b>
+        </div>
       </div>
       <div class="m-action-grid-2">
         <button
           type="button"
           class="m-action-btn primary"
-          onClick={() => store.commands.selectUnitGroup('all_army')}
+          data-testid="btn-focus-castle"
+          onClick={() => store.commands.focusCastle()}
         >
-          {t('m.drawer.selectAllCount', { count: army.totalSoldiers })}
+          🏰 {tBuildingName(BuildingType.Castle, locale)} ({army.inCastle})
         </button>
         <button
           type="button"
           class="m-action-btn"
-          onClick={() => store.commands.selectUnitGroup('swordsmen')}
+          data-testid="btn-focus-tower"
+          disabled={army.towerCount === 0}
+          onClick={() => store.commands.focusTower()}
         >
-          ⚔️ {t('m.drawer.selectSwords')} ({army.swordsmen})
-        </button>
-        <button
-          type="button"
-          class="m-action-btn"
-          onClick={() => store.commands.selectUnitGroup('archers')}
-        >
-          🏹 {t('m.drawer.selectArchers')} ({army.archers})
+          🗼 {t('m.army.focusTowers')} ({army.towerCount})
         </button>
         {army.barracksCount > 0 && (
           <button
@@ -210,8 +229,11 @@ export function ArmyDrawer({ state, store }: { state: GameStoreState; store: Gam
           </button>
         )}
       </div>
+      <div class="m-muted" style={{ marginTop: '6px' }}>
+        {t('m.army.doctrineHint')}
+      </div>
       {army.barracksCount === 0 && (
-        <div class="m-muted" data-testid="army-need-barracks" style={{ marginTop: '6px' }}>
+        <div class="m-muted" data-testid="army-need-barracks" style={{ marginTop: '4px' }}>
           🛡️ {t('m.drawer.needBarracks')}
         </div>
       )}

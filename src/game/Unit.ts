@@ -8,6 +8,11 @@
 import { UnitKind, UnitState, UnitStance } from './types';
 import { ResourceType as EconomyResourceType } from '../economy/types';
 import { Path } from './Pathfinder';
+import {
+  MAX_SOLDIER_RANK,
+  getSoldierRankSpec,
+  getSoldierStatsForKindAndRank,
+} from './SoldierRanks';
 
 export interface UnitStats {
   maxHp: number;
@@ -176,6 +181,16 @@ export class Unit {
   garrisonTargetBuildingIndex: number | null = null;
   /** Remaining ticks before this soldier may be picked by auto-garrison again. */
   garrisonCooldownTicks: number = 0;
+  /** Target enemy building index this soldier is assaulting from a tower/castle. */
+  assaultTargetBuildingIndex: number | null = null;
+  /** Source home GuardTower/Fortress/Castle index this soldier belongs to. */
+  homeBuildingIndex: number | null = null;
+  /** Active 1:1 Swordsman duel opponent unit ID. */
+  duelPartnerId: number | null = null;
+  /** Building index this defending Swordsman stepped out of for a 1:1 duel. */
+  duelBuildingIndex: number | null = null;
+  /** True while this soldier is marching back into a Castle/Tower garrison. */
+  isReturningToGarrison: boolean = false;
   /** Active patrol route between two waypoints (cycles continuously until stopped/re-ordered). */
   patrolRoute: {
     fromX: number;
@@ -278,6 +293,8 @@ export class Unit {
   }
 
   getMaxHp(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    if (rankStats) return rankStats.maxHp;
     return UNIT_STATS[this.kind].maxHp + this.rank * 35;
   }
 
@@ -286,17 +303,52 @@ export class Unit {
   }
 
   getAttackDamage(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    if (rankStats) return rankStats.attackDamage;
     const baseDamage = UNIT_STATS[this.kind].attackDamage;
-    // Rank damage bonus
     return baseDamage + this.rank * 5;
   }
 
   getAttackRange(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    if (rankStats) return rankStats.attackRange;
     return UNIT_STATS[this.kind].attackRange;
   }
 
   getAttackInterval(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    if (rankStats) return rankStats.attackInterval;
     return UNIT_STATS[this.kind].attackInterval;
+  }
+
+  getArmorReduction(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    return rankStats ? rankStats.armorReduction : 0;
+  }
+
+  getCritChance(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    return rankStats ? rankStats.critChance : 0;
+  }
+
+  getCritMultiplier(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    return rankStats ? rankStats.critMultiplier : 1.0;
+  }
+
+  getDoubleShotChance(): number {
+    const rankStats = getSoldierStatsForKindAndRank(this.kind, this.rank);
+    return rankStats ? rankStats.doubleShotChance : 0;
+  }
+
+  getDuelVictoryHeal(): number {
+    if (this.kind !== UnitKind.Swordsman) return 0;
+    return getSoldierRankSpec(this.rank).duelVictoryHeal;
+  }
+
+  getMoraleAuraBonus(): number {
+    if (this.kind !== UnitKind.Swordsman && this.kind !== UnitKind.Bowman) return 0;
+    return getSoldierRankSpec(this.rank).moraleAuraBonus;
   }
 
   canWork(): boolean {
@@ -323,8 +375,13 @@ export class Unit {
   /** Enter a building as a garrison defender */
   garrison(buildingIndex: number): void {
     this.garrisonBuildingIndex = buildingIndex;
+    this.homeBuildingIndex = buildingIndex;
     this.garrisonTargetBuildingIndex = null;
     this.garrisonCooldownTicks = 0;
+    this.assaultTargetBuildingIndex = null;
+    this.duelPartnerId = null;
+    this.duelBuildingIndex = null;
+    this.isReturningToGarrison = false;
     this.path = null;
     this.attackTargetId = null;
     this.attackBuildingIndex = null;
@@ -380,11 +437,11 @@ export class Unit {
 
   addExperience(xp: number): boolean {
     if (this.kind === UnitKind.Settler) return false; // Settlers can't gain XP
-    
+
     this.experience += xp;
-    const xpForNextRank = [100, 300, 600]; // XP thresholds for ranks 1, 2, 3
-    
-    if (this.rank < 3 && this.experience >= xpForNextRank[this.rank]) {
+    const xpForNextRank = [100, 300, 600, 1000]; // XP thresholds for ranks 1..4 (Stufe 2..5)
+
+    if (this.rank < MAX_SOLDIER_RANK && this.experience >= xpForNextRank[this.rank]) {
       this.rank++;
       this.hp = this.getMaxHp(); // Heal on promotion
       return true; // Promoted

@@ -7,6 +7,7 @@
 
 import { BuildingType, ResourceType } from '../economy/types';
 import type { Economy } from './Economy';
+import { MAX_SOLDIER_RANK } from './SoldierRanks';
 import type { Unit } from './Unit';
 import { UnitKind, UnitState } from './types';
 
@@ -27,6 +28,7 @@ export type SettlerProfessionKey =
   | 'baker'
   | 'butcher'
   | 'breeder'
+  | 'brewer'
   | 'smelter'
   | 'toolsmith'
   | 'weaponsmith'
@@ -94,6 +96,10 @@ export interface SelectedUnitDetail {
   isCommandable: boolean;
   hp: number;
   maxHp: number;
+  rank: number;
+  maxRank: number;
+  attackDamage: number;
+  armorPct: number;
   profession: SettlerProfessionKey;
   workplaceKind: BuildingType | null;
   carrying: ResourceType | null;
@@ -129,6 +135,9 @@ function professionForBuilding(kind: BuildingType): SettlerProfessionKey {
       return 'miller';
     case BuildingType.Bakery:
       return 'baker';
+    case BuildingType.Brewery:
+    case BuildingType.MeadMaker:
+      return 'brewer';
     case BuildingType.Butcher:
     case BuildingType.Slaughterhouse:
       return 'butcher';
@@ -407,6 +416,10 @@ export function inspectUnit(
     isCommandable: unit.canFight() || unit.kind === UnitKind.Geologist,
     hp: Math.round(unit.hp),
     maxHp: Math.round(unit.getMaxHp()),
+    rank: unit.rank,
+    maxRank: MAX_SOLDIER_RANK,
+    attackDamage: unit.getAttackDamage(),
+    armorPct: Math.round(unit.getArmorReduction() * 100),
     profession: resolveSettlerProfession(unit, economy),
     workplaceKind,
     carrying,

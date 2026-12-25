@@ -1050,7 +1050,7 @@ def build_nature_atlas() -> Dict[str, Image.Image]:
 GRAND_BUILDINGS = {"castle", "fortress"}
 MEDIUM_BUILDINGS = {
     "mill", "barracks", "storage", "farm", "smelter",
-    "weaponsmith", "toolsmith", "residence_m", "sawmill", "bakery", "butcher", "ranch", "tower",
+    "weaponsmith", "toolsmith", "residence_m", "sawmill", "bakery", "butcher", "ranch", "brewery", "tower",
 }
 
 
@@ -1336,7 +1336,7 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
 
     bkeys = [
         "castle", "woodcutter", "forester", "sawmill", "stonecutter", "mine",
-        "fisherman", "waterworks", "farm", "mill", "bakery", "butcher", "ranch",
+        "fisherman", "waterworks", "farm", "mill", "bakery", "butcher", "ranch", "brewery",
         "smelter", "toolsmith", "weaponsmith", "residence_s", "residence_m",
         "storage", "tower", "fortress", "barracks", "healer",
     ]
@@ -1531,7 +1531,7 @@ def build_units_atlases() -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image
 
     for wkey in (
         "wood", "planks", "stone", "coal", "ironore", "iron", "gold",
-        "grain", "flour", "bread", "fish", "livestock", "meat", "water", "tools", "weapons",
+        "grain", "flour", "bread", "fish", "livestock", "meat", "water", "beer", "tools", "weapons",
     ):
         frames[f"ware_{wkey}"] = make_painted_ware(wkey)
 

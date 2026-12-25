@@ -20,6 +20,7 @@ export interface DifficultyTuning {
   reinforceInterval: number;
   barracksReinforceInterval: number;
   expandInterval: number;
+  firstRaidTick: number;
   raidInterval: number;
   raidMinSquad: number;
   maxGarrison: number;
@@ -27,33 +28,37 @@ export interface DifficultyTuning {
   towerDamage: number;
 }
 
+// Normal game speed is 2.5 ticks/sec (150 ticks/min; 4× speed = 600 ticks/min).
 export const DIFFICULTY_TUNING: Record<DifficultyLevel, DifficultyTuning> = {
   easy: {
-    reinforceInterval: 520,
-    barracksReinforceInterval: 380,
+    reinforceInterval: 750,
+    barracksReinforceInterval: 540,
     expandInterval: 450,
-    raidInterval: 900,
+    firstRaidTick: 3000, // 20 min @ 1× (5 min @ 4×)
+    raidInterval: 1500,
     raidMinSquad: 6,
     maxGarrison: 6,
     maxBuildings: 6,
     towerDamage: 8,
   },
   normal: {
-    reinforceInterval: 380,
-    barracksReinforceInterval: 260,
+    reinforceInterval: 560,
+    barracksReinforceInterval: 400,
     expandInterval: 300,
-    raidInterval: 600,
-    raidMinSquad: 5,
+    firstRaidTick: 2100, // 14 min @ 1× (3.5 min @ 4×)
+    raidInterval: 1200,
+    raidMinSquad: 6,
     maxGarrison: 10,
     maxBuildings: 9,
     towerDamage: 12,
   },
   hard: {
-    reinforceInterval: 220,
-    barracksReinforceInterval: 150,
+    reinforceInterval: 340,
+    barracksReinforceInterval: 240,
     expandInterval: 190,
-    raidInterval: 400,
-    raidMinSquad: 4,
+    firstRaidTick: 1350, // 9 min @ 1× (2.25 min @ 4×)
+    raidInterval: 900,
+    raidMinSquad: 5,
     maxGarrison: 16,
     maxBuildings: 12,
     towerDamage: 16,
@@ -65,6 +70,8 @@ export interface ProjectileEvent {
   fromY: number;
   toX: number;
   toY: number;
+  elevated?: boolean;
+  isCrit?: boolean;
 }
 
 export interface EnemyRaidEvent {
@@ -79,6 +86,7 @@ export interface EnemyAIBehaviorOptions {
   allowRaids?: boolean;
   allowExpand?: boolean;
   allowInterceptorDispatch?: boolean;
+  firstRaidTickOverride?: number;
   maxGarrisonOverride?: number;
   towerDamageOverride?: number;
 }
@@ -87,8 +95,6 @@ export class EnemyAI {
   public static readonly ENEMY_OWNER = 2;
   public static readonly PLAYER_OWNER = 1;
   private static readonly ALERT_RADIUS = 16;
-  private static readonly TOWER_RANGE = 7.5;
-  private static readonly TOWER_FIRE_INTERVAL = 15; // ticks (1.5s at 10 TPS)
 
   private tickCount = 0;
   private recruitToggle = 0;
@@ -161,19 +167,17 @@ export class EnemyAI {
       (u) => u.ownerId === this.ownerId && u.canFight(),
     );
 
-    // 1. Reactive garrison defense: intercept hostile intruders near buildings
+    // 1. Reactive defense only for already-deployed non-garrisoned defenders
     if (
       this.behavior.allowInterceptorDispatch !== false &&
       this.tickCount % 5 === 0 &&
       hostileUnits.length > 0
     ) {
-      this.dispatchDefenders(enemyBuildings, enemyFighters, hostileUnits);
+      this.dispatchDefenders(enemyBuildings, enemyFighters.filter((u) => !u.isGarrisoned() && u.duelPartnerId === null), hostileUnits);
     }
 
-    // 2. Defensive tower / castle arrow fire
-    if (this.tickCount % EnemyAI.TOWER_FIRE_INTERVAL === 0 && hostileUnits.length > 0) {
-      this.fireDefensiveBuildings(enemyBuildings, hostileUnits, towerDamage);
-    }
+    // 2. Defensive arrows are fired by actual garrisoned Bowmen in GameLoop via TowerWarfare.tickTowerArcherFire
+    void towerDamage;
 
     // 3. Terrain-aware, bottleneck-driven settlement expansion around AI Castle
     if (
@@ -191,26 +195,30 @@ export class EnemyAI {
       }
     }
 
-    // 4. Mixed unit reinforcement (Swordsmen + Archers; faster with Barracks)
+    // 4. Reinforce soldiers directly inside the AI Castle HQ (never loose on the meadow)
     const hasBarracks = enemyBuildings.some((b) => b.kind === BuildingType.Barracks);
     const reinforceEvery = hasBarracks ? tuning.barracksReinforceInterval : tuning.reinforceInterval;
     if (this.tickCount % reinforceEvery === 0 && enemyFighters.length < maxGarrison) {
-      const spawnFrom =
-        enemyBuildings.find((b) => b.kind === BuildingType.Barracks) ??
-        enemyBuildings.find((b) => b.kind === BuildingType.Castle);
-      if (spawnFrom) {
+      const castle = enemyBuildings.find((b) => b.kind === BuildingType.Castle);
+      if (castle) {
         const kind = this.recruitToggle % 3 === 2 ? UnitKind.Bowman : UnitKind.Swordsman;
         this.recruitToggle++;
-        const sx = Math.max(1, Math.min(this.map.width - 2, spawnFrom.x - 2));
-        const sy = Math.max(1, Math.min(this.map.height - 2, spawnFrom.y - 2));
-        const u = this.unitManager.spawnUnit(kind, sx, sy);
+        const u = this.unitManager.spawnUnit(kind, castle.x, castle.y);
         u.ownerId = this.ownerId;
         u.stance = UnitStance.StandGround;
+        if (this.economy.garrisonUnit(castle.index, u.id)) {
+          u.garrison(castle.index);
+        }
       }
     }
 
-    // 5. Tactical counter-raid when strike squad reaches difficulty threshold
-    if (this.behavior.allowRaids !== false && this.tickCount % tuning.raidInterval === 0) {
+    // 5. Tactical S2 tower-to-tower raid after buildup grace window when strike squad reaches threshold
+    const firstRaidTick = this.behavior.firstRaidTickOverride ?? tuning.firstRaidTick;
+    if (
+      this.behavior.allowRaids !== false &&
+      this.tickCount >= firstRaidTick &&
+      (this.tickCount - firstRaidTick) % tuning.raidInterval === 0
+    ) {
       this.launchCounterRaid(enemyFighters, tuning.raidMinSquad);
     }
   }
@@ -241,6 +249,9 @@ export class EnemyAI {
     if (!spot) return;
 
     const hp = maxHp(kind);
+    const isTower = kind === BuildingType.GuardTower || kind === BuildingType.Fortress;
+    const targetSw = this.difficulty === 'hard' ? 3 : this.difficulty === 'normal' ? 2 : 1;
+    const targetBw = this.difficulty === 'hard' ? 2 : 1;
     this.economy.buildings.push({
       index: this.economy.nextBuildingIndex++,
       kind,
@@ -260,36 +271,64 @@ export class EnemyAI {
       destructionProgress: null,
       ownerId: this.ownerId,
       garrisonUnitIds: [],
+      desiredSwordsmen: isTower ? targetSw : undefined,
+      desiredBowmen: isTower ? targetBw : undefined,
     });
   }
 
   private launchCounterRaid(enemyFighters: import('./Unit').Unit[], minSquad = 5): void {
-    const idle = enemyFighters.filter((u) => u.state === UnitState.Idle && u.attackTargetId === null);
-    if (idle.length < minSquad) return;
-
-    const hostileCastle = this.economy.buildings.find(
-      (b) => b.ownerId !== this.ownerId && b.hp > 0 && this.isHostile(this.ownerId, b.ownerId),
+    // Prefer loose raiders if any, otherwise dispatch surplus Swordsmen from AI Castle / GuardTowers
+    const looseIdle = enemyFighters.filter(
+      (u) => !u.isGarrisoned() && u.state === UnitState.Idle && u.attackTargetId === null && u.duelPartnerId === null,
     );
-    if (!hostileCastle) return;
+    const garrisonSwords = enemyFighters.filter(
+      (u) => u.isGarrisoned() && u.kind === UnitKind.Swordsman && u.garrisonBuildingIndex !== null,
+    );
+    if (looseIdle.length + Math.max(0, garrisonSwords.length - 2) < minSquad) return;
 
-    // Send 3 raiders, keep remaining defenders at home
-    const targetX = Math.max(2, hostileCastle.x + 2);
-    const targetY = Math.max(2, hostileCastle.y + 2);
-    const sendCount = Math.min(3, idle.length);
-    for (let i = 0; i < sendCount; i++) {
-      const raider = idle[i];
+    const hostileTargets = this.economy.buildings.filter(
+      (b) =>
+        b.ownerId !== this.ownerId &&
+        b.hp > 0 &&
+        this.isHostile(this.ownerId, b.ownerId) &&
+        (b.kind === BuildingType.GuardTower || b.kind === BuildingType.Fortress || b.kind === BuildingType.Castle),
+    );
+    if (hostileTargets.length === 0) return;
+    const castle = this.economy.buildings.find((b) => b.ownerId === this.ownerId && b.kind === BuildingType.Castle && b.hp > 0);
+    const origin = castle ?? hostileTargets[0];
+    hostileTargets.sort(
+      (a, b) => Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y),
+    );
+    const targetB = hostileTargets[0];
+    const targetX = Math.max(2, targetB.x + 2);
+    const targetY = Math.max(2, targetB.y + 2);
+
+    const raiders: import('./Unit').Unit[] = [...looseIdle.slice(0, 3)];
+    if (raiders.length < 3) {
+      const need = 3 - raiders.length;
+      for (const gs of garrisonSwords) {
+        if (raiders.length >= need + looseIdle.length) break;
+        const src = gs.garrisonBuildingIndex !== null ? this.economy.getBuilding(gs.garrisonBuildingIndex) : undefined;
+        if (!src || (src.garrisonUnitIds?.length ?? 0) <= 1) continue;
+        this.economy.ungarrisonUnit(src.index, gs.id);
+        gs.ungarrison();
+        gs.x = Math.max(1, Math.min(this.map.width - 2, src.x + 1));
+        gs.y = Math.max(1, Math.min(this.map.height - 2, src.y + 1));
+        gs.homeBuildingIndex = src.index;
+        raiders.push(gs);
+      }
+    }
+    if (raiders.length === 0) return;
+
+    for (const raider of raiders) {
       raider.stance = UnitStance.Aggressive;
-      this.unitManager.moveUnitTo(
-        raider.id,
-        targetX,
-        targetY,
-        this.map,
-      );
+      raider.assaultTargetBuildingIndex = targetB.index;
+      this.unitManager.moveUnitTo(raider.id, targetX, targetY, this.map);
     }
 
-    const lead = idle[0];
+    const lead = raiders[0];
     this.raidEvents.push({
-      count: sendCount,
+      count: raiders.length,
       fromX: lead.x,
       fromY: lead.y,
       targetX,
@@ -328,38 +367,6 @@ export class EnemyAI {
         Math.round(intruder.y),
         this.map,
       );
-    }
-  }
-
-  private fireDefensiveBuildings(
-    enemyBuildings: Array<{ kind: BuildingType; x: number; y: number }>,
-    playerUnits: import('./Unit').Unit[],
-    towerDamage = 12,
-  ): void {
-    for (const b of enemyBuildings) {
-      if (b.kind !== BuildingType.GuardTower && b.kind !== BuildingType.Castle && b.kind !== BuildingType.Fortress) {
-        continue;
-      }
-
-      let target: import('./Unit').Unit | null = null;
-      let bestDist = EnemyAI.TOWER_RANGE;
-      for (const p of playerUnits) {
-        const d = Math.hypot(p.x - b.x, p.y - b.y);
-        if (d <= bestDist) {
-          bestDist = d;
-          target = p;
-        }
-      }
-
-      if (target) {
-        target.takeDamage(towerDamage);
-        this.recentProjectiles.push({
-          fromX: b.x,
-          fromY: b.y,
-          toX: target.x,
-          toY: target.y,
-        });
-      }
     }
   }
 }
