@@ -955,6 +955,31 @@ function findPassableStartNear(map: GameMap, fx: number, fy: number, buildingX: 
   if (Pathfinder.isPassable(map, rx, ry)) {
     return { x: rx, y: ry };
   }
+  let best: { x: number; y: number } | null = null;
+  let bestDist = Infinity;
+  for (let radius = 1; radius <= 2; radius++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const cx = rx + dx;
+        const cy = ry + dy;
+        if (!Pathfinder.isPassable(map, cx, cy)) continue;
+        const d = Math.hypot(cx - fx, cy - fy);
+        if (
+          d < bestDist - 1e-6 ||
+          (Math.abs(d - bestDist) <= 1e-6 &&
+            best !== null &&
+            (cx + cy < best.x + best.y || (cx + cy === best.x + best.y && cx < best.x)))
+        ) {
+          best = { x: cx, y: cy };
+          bestDist = d;
+        }
+      }
+    }
+    if (best !== null) {
+      return best;
+    }
+  }
   return resolveDoorwayDropTile(map, buildingX, buildingY);
 }
 
@@ -1122,6 +1147,7 @@ export function tickWorkerActivity(
   const outputs = economy.getBuildingOutputs(building.kind);
   const outputPileFull =
     outputs.length > 0 &&
+    !job?.plantsTree &&
     economy.logistics.getStackCountNear(building.x, building.y, 2.5) >= Economy.BUILDING_OUTPUT_LIMIT;
 
   const enterWorkshopStationOrIndoor = (): void => {
@@ -1145,23 +1171,35 @@ export function tickWorkerActivity(
       setDoorOpenProgress(building, 0);
       building.activelyProducing = false;
     }
+    const goalNode = findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
     const dist = Math.hypot(unit.x - doorFrontX, unit.y - doorFrontY);
-    if (dist <= 1.8) {
+    if (dist <= 1.8 || Math.hypot(unit.x - goalNode.x, unit.y - goalNode.y) <= 0.65) {
       unit.path = null;
       unit.carrying = null;
       unit.workTool = null;
       unit.workPhase = 'walking_to_door';
       unit.workTimer = DOOR_ANIM_TICKS;
     } else if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
-      const startNode = findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
-      const path = Pathfinder.findPath(
-        map,
-        { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-        startNode,
-      );
-      if (path) {
-        unit.moveAlong(path);
-        unit.state = UnitState.Moving;
+      const startNode = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y));
+      if (startNode.x === goalNode.x && startNode.y === goalNode.y) {
+        unit.path = null;
+        unit.carrying = null;
+        unit.workTool = null;
+        unit.workPhase = 'walking_to_door';
+        unit.workTimer = DOOR_ANIM_TICKS;
+      } else {
+        const path = Pathfinder.findPath(map, startNode, goalNode);
+        const trimmed = path ? Pathfinder.trimStart(path, unit.x, unit.y) : null;
+        if (trimmed && trimmed.len() > 0) {
+          unit.moveAlong(trimmed);
+          unit.state = UnitState.Moving;
+        } else {
+          unit.path = null;
+          unit.carrying = null;
+          unit.workTool = null;
+          unit.workPhase = 'walking_to_door';
+          unit.workTimer = DOOR_ANIM_TICKS;
+        }
       }
     }
     return true;
@@ -1669,11 +1707,14 @@ export function tickWorkerActivity(
     building.workerInside = false;
     unit.workTool = null;
 
-    if (unit.carrying) {
-      const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
-      const dist = Math.hypot(unit.x - dropStand.x, unit.y - dropStand.y);
-      if (dist <= 1.25) {
-        unit.path = null;
+    const goalNode = unit.carrying
+      ? dropTile
+      : findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
+
+    const handleArrival = (): void => {
+      unit.path = null;
+      if (unit.carrying) {
+        const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
         const arrived = stepTowardLocal(unit, dropStand.x, dropStand.y);
         if (arrived) {
           const dropRes = unit.carrying.resource;
@@ -1685,38 +1726,42 @@ export function tickWorkerActivity(
           unit.targetX = dropTile.x;
           unit.targetY = dropTile.y;
         }
+      } else {
+        unit.workPhase = 'walking_to_door';
+        unit.workTimer = DOOR_ANIM_TICKS;
+      }
+    };
+
+    if (unit.carrying) {
+      const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
+      const dist = Math.hypot(unit.x - dropStand.x, unit.y - dropStand.y);
+      const goalDist = Math.hypot(unit.x - goalNode.x, unit.y - goalNode.y);
+      if (dist <= 1.25 || goalDist <= 0.65) {
+        handleArrival();
         return true;
       }
     } else {
       const dist = Math.hypot(unit.x - doorFrontX, unit.y - doorFrontY);
-      if (dist <= 1.25) {
-        unit.path = null;
-        unit.workPhase = 'walking_to_door';
-        unit.workTimer = DOOR_ANIM_TICKS;
+      const goalDist = Math.hypot(unit.x - goalNode.x, unit.y - goalNode.y);
+      if (dist <= 1.35 || goalDist <= 0.65) {
+        handleArrival();
         return true;
       }
     }
 
     if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
-      const goalNode = unit.carrying
-        ? dropTile
-        : findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
       const startNode = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y));
-      const path = Pathfinder.findPath(
-        map,
-        startNode,
-        goalNode,
-      );
-      if (path) {
-        unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
+      if (startNode.x === goalNode.x && startNode.y === goalNode.y) {
+        handleArrival();
+        return true;
+      }
+      const path = Pathfinder.findPath(map, startNode, goalNode);
+      const trimmed = path ? Pathfinder.trimStart(path, unit.x, unit.y) : null;
+      if (trimmed && trimmed.len() > 0) {
+        unit.moveAlong(trimmed);
         unit.state = UnitState.Moving;
-      } else if (unit.carrying) {
-        unit.workPhase = 'depositing';
-        unit.workTimer = DEPOSIT_PAUSE_TICKS - 1;
-        unit.startActionCue('put_down', DEPOSIT_PAUSE_TICKS, unit.carrying.resource, dropTile.x, dropTile.y);
       } else {
-        unit.workPhase = 'walking_to_door';
-        unit.workTimer = DOOR_ANIM_TICKS;
+        handleArrival();
       }
     }
     return true;

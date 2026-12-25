@@ -101,6 +101,61 @@ function paintDisc(
   }
 }
 
+function paintOrganicLake(
+  map: GameMap,
+  cx: number,
+  cy: number,
+  outerRx: number,
+  outerRy: number,
+): void {
+  const maxR = Math.ceil(Math.max(outerRx, outerRy) + 1);
+  for (let dy = -maxR; dy <= maxR; dy++) {
+    for (let dx = -maxR; dx <= maxR; dx++) {
+      const normDist = Math.hypot(dx / outerRx, dy / outerRy);
+      if (normDist > 1.0) continue;
+      const t = map.get(cx + dx, cy + dy);
+      if (!t) continue;
+      if (normDist <= 0.56) {
+        t.terrain = Terrain.DeepWater;
+        t.elevation = -2;
+      } else {
+        t.terrain = Terrain.Water;
+        t.elevation = -1;
+      }
+    }
+  }
+
+  // Deterministically prune isolated 1-tile spikes from both DeepWater and Water.
+  const dirs: ReadonlyArray<[number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (const [target, fallback, fbElev] of [
+    [Terrain.DeepWater, Terrain.Water, -1] as const,
+    [Terrain.Water, Terrain.Grass, 0] as const,
+  ]) {
+    for (let pass = 0; pass < 4; pass++) {
+      let changed = false;
+      for (let dy = -maxR; dy <= maxR; dy++) {
+        for (let dx = -maxR; dx <= maxR; dx++) {
+          const t = map.get(cx + dx, cy + dy);
+          if (!t || t.terrain !== target) continue;
+          let same = 0;
+          for (const [ox, oy] of dirs) {
+            const nt = map.get(cx + dx + ox, cy + dy + oy)?.terrain;
+            if (nt === target || (target === Terrain.Water && nt === Terrain.DeepWater)) {
+              same++;
+            }
+          }
+          if (same <= 1) {
+            t.terrain = fallback;
+            t.elevation = fbElev;
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+  }
+}
+
 /** Compute balanced starting anchors around the map for up to 4 seats. */
 export function getSeatAnchors(width: number, height: number): Record<SeatPlayerId, { x: number; y: number }> {
   return {
@@ -128,11 +183,16 @@ export function createCouchMatch(config: CouchMatchConfig): GameLoop {
     }
   }
 
-  // Central lake & scenic coastal ponds
+  // Central smooth oval lake with clean inset deep-water core
   const cx = Math.floor(width / 2);
   const cy = Math.floor(height / 2);
-  paintDisc(map, cx, cy, Math.max(3, Math.floor(width * 0.06)), Terrain.Water, -1);
-  paintDisc(map, cx, cy, Math.max(1, Math.floor(width * 0.03)), Terrain.DeepWater, -2);
+  paintOrganicLake(
+    map,
+    cx,
+    cy,
+    Math.max(3.8, width * 0.060),
+    Math.max(3.4, height * 0.052),
+  );
 
   // Mid-map resource mountains & groves
   paintDisc(map, cx - Math.floor(width * 0.14), cy, 4, Terrain.Mountain, 3);

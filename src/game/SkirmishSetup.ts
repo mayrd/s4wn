@@ -259,7 +259,8 @@ function carveSkirmishGeography(map: GameMap): void {
       tile.elevation = -1;
     }
   }
-  paintCircle(map, cx, cy, 3, Terrain.Water, -1);
+  paintCircle(map, cx, cy, 3.45, Terrain.Water, -1);
+  paintCircle(map, cx, cy, 1.55, Terrain.DeepWater, -2);
   paintCircle(map, cx - 7, cy + 5, 5, Terrain.Grass, 0);
   paintCircle(map, cx + 7, cy - 5, 5, Terrain.Grass, 0);
 }
