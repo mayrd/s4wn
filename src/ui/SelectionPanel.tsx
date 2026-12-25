@@ -532,71 +532,58 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
           </div>
         )}
 
-        {!isOwn && b.isHostile && (
-          isMilitaryGarrisonBuilding(b.kind) && b.assaultPlan ? (
-            <div class="m-prod-card m-war-card m-attack-card" data-testid="tower-attack-card">
-              <div class="m-prod-top">
-                <span class="m-prod-lbl">⚔️ {t('m.attack.title')}</span>
-                <span class="m-status-pill">
-                  {t('m.attack.sources', {
-                    towers: b.assaultPlan.sourceTowerCount,
-                    max: b.assaultPlan.maxAttackers,
-                  })}
-                </span>
-              </div>
-              {b.assaultPlan.maxAttackers > 0 ? (
-                <div class="m-tower-stepper-row">
-                  <div class="m-stepper">
-                    <button
-                      type="button"
-                      class="m-step-btn"
-                      data-testid="btn-attack-minus"
-                      disabled={attackCount <= 1}
-                      onClick={() => setAttackCount((c) => Math.max(1, c - 1))}
-                    >
-                      −
-                    </button>
-                    <span class="m-step-val" data-testid="attack-count-val">
-                      {attackCount}
-                    </span>
-                    <button
-                      type="button"
-                      class="m-step-btn"
-                      data-testid="btn-attack-plus"
-                      disabled={attackCount >= b.assaultPlan.maxAttackers}
-                      onClick={() =>
-                        setAttackCount((c) => Math.min(b.assaultPlan!.maxAttackers, c + 1))
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
+        {!isOwn && b.isHostile && isMilitaryGarrisonBuilding(b.kind) && b.assaultPlan && (
+          <div class="m-prod-card m-war-card m-attack-card" data-testid="tower-attack-card">
+            <div class="m-prod-top">
+              <span class="m-prod-lbl">⚔️ {t('m.attack.title')}</span>
+              <span class="m-status-pill">
+                {t('m.attack.sources', {
+                  towers: b.assaultPlan.sourceTowerCount,
+                  max: b.assaultPlan.maxAttackers,
+                })}
+              </span>
+            </div>
+            {b.assaultPlan.maxAttackers > 0 ? (
+              <div class="m-tower-stepper-row">
+                <div class="m-stepper">
                   <button
                     type="button"
-                    class="m-action-btn danger m-attack-launch-btn"
-                    data-testid="btn-attack-building"
-                    onClick={() => store.commands.attackSelectedBuilding(attackCount)}
+                    class="m-step-btn"
+                    data-testid="btn-attack-minus"
+                    disabled={attackCount <= 1}
+                    onClick={() => setAttackCount((c) => Math.max(1, c - 1))}
                   >
-                    ⚔️ {t('m.attack.launch', { count: attackCount })}
+                    −
+                  </button>
+                  <span class="m-step-val" data-testid="attack-count-val">
+                    {attackCount}
+                  </span>
+                  <button
+                    type="button"
+                    class="m-step-btn"
+                    data-testid="btn-attack-plus"
+                    disabled={attackCount >= b.assaultPlan.maxAttackers}
+                    onClick={() =>
+                      setAttackCount((c) => Math.min(b.assaultPlan!.maxAttackers, c + 1))
+                    }
+                  >
+                    +
                   </button>
                 </div>
-              ) : (
-                <div class="m-vein-hint">{t('m.attack.noSources')}</div>
-              )}
-              <div class="m-vein-hint">{t('m.attack.keepOneHint')}</div>
-            </div>
-          ) : (
-            <div class="m-action-row">
-              <button
-                type="button"
-                class="m-action-btn danger"
-                data-testid="btn-attack-building"
-                onClick={() => store.commands.attackSelectedBuilding()}
-              >
-                ⚔️ {t('m.sel.attackNearest')}
-              </button>
-            </div>
-          )
+                <button
+                  type="button"
+                  class="m-action-btn danger m-attack-launch-btn"
+                  data-testid="btn-attack-building"
+                  onClick={() => store.commands.attackSelectedBuilding(attackCount)}
+                >
+                  ⚔️ {t('m.attack.launch', { count: attackCount })}
+                </button>
+              </div>
+            ) : (
+              <div class="m-vein-hint">{t('m.attack.noSources')}</div>
+            )}
+            <div class="m-vein-hint">{t('m.attack.keepOneHint')}</div>
+          </div>
         )}
       </section>
     );
@@ -607,7 +594,11 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
       const p = u.primary;
       const isOwn = p.ownerId === state.localPlayerId;
       const hpPct = Math.round((p.hp / Math.max(1, p.maxHp)) * 100);
-      const showHp = p.isCommandable || p.hp < p.maxHp;
+      const showHp =
+        p.profession === 'swordsman' ||
+        p.profession === 'archer' ||
+        p.isCommandable ||
+        p.hp < p.maxHp;
       const pillLabel = !isOwn
         ? p.isHostile
           ? t('m.sel.unitEnemy')
@@ -703,13 +694,6 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
             <div class="m-action-row">
               <button
                 type="button"
-                class="m-action-btn primary"
-                onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
-              >
-                ⚔️ {t('m.sel.attackNearest')}
-              </button>
-              <button
-                type="button"
                 class="m-action-btn"
                 onClick={() => store.commands.issueUnitStanceOrStop('stop')}
               >
@@ -746,13 +730,6 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
         </div>
         {u.hasCommandable && (
           <div class="m-action-row">
-            <button
-              type="button"
-              class="m-action-btn primary"
-              onClick={() => store.commands.issueUnitStanceOrStop('attack_move_nearest')}
-            >
-              ⚔️ {t('m.sel.attackNearest')}
-            </button>
             <button
               type="button"
               class="m-action-btn"

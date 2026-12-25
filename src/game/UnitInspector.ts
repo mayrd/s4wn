@@ -397,6 +397,11 @@ export function resolveUnitActivity(unit: Unit, economy: Economy): UnitActivityD
   return { code: unit.state === UnitState.Moving ? 'walking' : 'waiting_for_work' };
 }
 
+/** Only Geologists receive manual map-tile orders; soldiers operate strictly via Castle/Tower garrisoning and S2 tower assaults. */
+export function isPlayerCommandableUnit(unit: Unit): boolean {
+  return unit.kind === UnitKind.Geologist;
+}
+
 export function inspectUnit(
   unit: Unit,
   economy: Economy,
@@ -413,7 +418,7 @@ export function inspectUnit(
     kind: unit.kind,
     ownerId: unit.ownerId,
     isHostile,
-    isCommandable: unit.canFight() || unit.kind === UnitKind.Geologist,
+    isCommandable: isPlayerCommandableUnit(unit),
     hp: Math.round(unit.hp),
     maxHp: Math.round(unit.getMaxHp()),
     rank: unit.rank,

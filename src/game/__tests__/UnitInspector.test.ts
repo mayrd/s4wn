@@ -4,6 +4,7 @@ import { Map as GameMap } from '../Map';
 import { Unit } from '../Unit';
 import {
   inspectUnit,
+  isPlayerCommandableUnit,
   type SettlerProfessionKey,
   type UnitActivityCode,
 } from '../UnitInspector';
@@ -134,8 +135,14 @@ describe('UnitInspector & EN/DE/FR/ES settler descriptions', () => {
     sword.attackBuildingIndex = enemyTower.index;
     const sInfo = inspectUnit(sword, economy, false);
     expect(sInfo.profession).toBe('swordsman');
-    expect(sInfo.isCommandable).toBe(true);
+    expect(sInfo.isCommandable).toBe(false);
     expect(tUnitActivity(sInfo.activity, 'de')).toBe('Greift Wachturm an');
+
+    expect(isPlayerCommandableUnit(geo)).toBe(true);
+    expect(isPlayerCommandableUnit(sword)).toBe(false);
+    expect(isPlayerCommandableUnit(new Unit(9, UnitKind.Bowman, 15, 15))).toBe(false);
+    expect(isPlayerCommandableUnit(new Unit(10, UnitKind.SquadLeader, 15, 15))).toBe(false);
+    expect(isPlayerCommandableUnit(new Unit(11, UnitKind.Settler, 15, 15))).toBe(false);
 
     sword.attackBuildingIndex = null;
     expect(inspectUnit(sword, economy, false).activity.code).toBe('standing_guard');
