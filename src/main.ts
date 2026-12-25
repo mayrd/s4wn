@@ -403,6 +403,8 @@ store.commands = {
   cancelModes: () => session?.cancelModes(),
 
   toggleSelectedBuildingPause: () => session?.toggleSelectedBuildingPause(),
+  toggleSelectedStorageResource: (resource) => session?.toggleSelectedStorageResource(resource),
+  setSelectedStorageAllAllowed: (allowed) => session?.setSelectedStorageAllAllowed(allowed),
   startSetWorkArea: () => session?.startSetWorkArea(),
   recruitFromSelected: (role) => session?.recruitUnit(role),
   garrisonSelectedTower: () => session?.garrisonSelectedTower(),

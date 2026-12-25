@@ -44,6 +44,12 @@ export interface ConstructionMaterialProgress {
   required: number;
 }
 
+export interface StorageInventoryEntry {
+  resource: ResourceType;
+  stored: number;
+  allowed: boolean;
+}
+
 export interface SelectedBuildingSnapshot {
   index: number;
   kind: BuildingType;
@@ -67,6 +73,8 @@ export interface SelectedBuildingSnapshot {
   veinRemaining: number | null;
   veinMax: number | null;
   production: BuildingProductionInfo | null;
+  storageInventory: StorageInventoryEntry[] | null;
+  storageCapacityBonus: number;
 }
 
 export interface SelectedUnitsSnapshot {
@@ -196,6 +204,8 @@ export interface GameCommands {
 
   // Building Context actions
   toggleSelectedBuildingPause: () => void;
+  toggleSelectedStorageResource: (resource: ResourceType) => void;
+  setSelectedStorageAllAllowed: (allowed: boolean) => void;
   startSetWorkArea: () => void;
   recruitFromSelected: (kind: 'swordsman' | 'archer') => void;
   garrisonSelectedTower: () => void;

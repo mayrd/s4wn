@@ -10,6 +10,7 @@
  */
 
 import { GameLoop } from '../game/GameLoop';
+import { Economy } from '../game/Economy';
 import { WildlifeSim } from '../game/WildlifeSim';
 import {
   CouchMatchConfig,
@@ -879,6 +880,25 @@ export class IsoGameSession {
         }
         break;
       }
+      case 'set_storage_filter': {
+        const buildingIndex = Number(p.buildingIndex);
+        const b = this.loop.economy.getBuilding(buildingIndex);
+        if (b && b.ownerId === ownerId && this.loop.economy.isStorageBuilding(b.kind)) {
+          if (p.all !== undefined) {
+            this.loop.economy.setAllStorageResourcesAllowed(buildingIndex, Boolean(p.all));
+          } else if (typeof p.resource === 'number') {
+            this.loop.economy.setStorageResourceAllowed(
+              buildingIndex,
+              p.resource as ResourceType,
+              Boolean(p.allowed),
+            );
+          }
+          if (ownerId === this.loop.localPlayerId) {
+            this.syncStore();
+          }
+        }
+        break;
+      }
       case 'demolish_building': {
         const buildingIndex = Number(p.buildingIndex);
         const target = this.loop.economy.getBuilding(buildingIndex);
@@ -1564,6 +1584,29 @@ export class IsoGameSession {
     this.dispatchCommand({ type: 'toggle_pause_building', payload: { buildingIndex: this.selectedBuildingIndex } });
   }
 
+  toggleSelectedStorageResource(resource: ResourceType): void {
+    if (this.selectedBuildingIndex === null) return;
+    const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
+    if (!b || b.ownerId !== this.loop.localPlayerId || !this.loop.economy.isStorageBuilding(b.kind)) return;
+    const nextAllowed = !this.loop.economy.isStorageResourceAllowed(b.index, resource);
+    this.dispatchCommand({
+      type: 'set_storage_filter',
+      payload: { buildingIndex: b.index, resource, allowed: nextAllowed },
+    });
+    this.sound.play('click', 0.45);
+  }
+
+  setSelectedStorageAllAllowed(allowed: boolean): void {
+    if (this.selectedBuildingIndex === null) return;
+    const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
+    if (!b || b.ownerId !== this.loop.localPlayerId || !this.loop.economy.isStorageBuilding(b.kind)) return;
+    this.dispatchCommand({
+      type: 'set_storage_filter',
+      payload: { buildingIndex: b.index, all: allowed },
+    });
+    this.sound.play('click', 0.45);
+  }
+
   startSetWorkArea(): void {
     if (this.selectedBuildingIndex === null) return;
     const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
@@ -1821,6 +1864,7 @@ export class IsoGameSession {
                 required: c.amount,
               }))
             : [];
+        const isStorage = this.loop.economy.isStorageBuilding(b.kind);
         selectedBuilding = {
           index: b.index,
           kind: b.kind,
@@ -1847,6 +1891,11 @@ export class IsoGameSession {
           veinRemaining: vein ? vein.remaining : null,
           veinMax: vein ? vein.maxAmount : null,
           production,
+          storageInventory:
+            isStorage && b.ownerId === localId && b.constructionProgress >= 1.0
+              ? this.loop.economy.getStorageInventory(b.index)
+              : null,
+          storageCapacityBonus: isStorage ? Economy.STORAGE_PER_YARD : 0,
         };
       } else {
         this.selectedBuildingIndex = null;
