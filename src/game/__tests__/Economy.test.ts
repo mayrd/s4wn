@@ -688,9 +688,9 @@ describe('Economy — deferred-material construction (Settlers IV)', () => {
     expect(yard.constructionProgress).toBe(1.0);
     expect(yard.isActive).toBe(true);
 
-    // Build materials were consumed — freshly built StorageYard must show 0 stored for all 20 goods
+    // Build materials were consumed — freshly built StorageYard must show 0 stored for all 21 goods
     const freshInv = economy.getStorageInventory(yard.index);
-    expect(freshInv).toHaveLength(20);
+    expect(freshInv).toHaveLength(21);
     expect(freshInv.every(e => e.stored === 0 && e.allowed)).toBe(true);
 
     // Subsequent deliveries appear accurately and decrement when dispatched

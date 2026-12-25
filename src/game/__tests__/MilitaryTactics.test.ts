@@ -162,8 +162,8 @@ describe('Military Tactics & Siege Polish', () => {
       },
     );
 
-    // Spawn 5 idle enemy fighters at the enemy base
-    for (let i = 0; i < 5; i++) {
+    // Spawn 7 enemy fighters at the enemy base (5 raiders + 2 garrison reserve per S2xS4 tower defense)
+    for (let i = 0; i < 7; i++) {
       const e = loop.unitManager.spawnUnit(UnitKind.Swordsman, 25, 25);
       e.ownerId = 2;
       e.stance = UnitStance.StandGround;
