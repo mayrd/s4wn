@@ -765,11 +765,6 @@ export function maxHp(kind: BuildingType): number {
 export function maxSettlers(kind: BuildingType): number {
   switch (kind) {
     case BuildingType.Castle: return 3;
-    case BuildingType.Farm:
-    case BuildingType.Sawmill:
-    case BuildingType.Mill:
-    case BuildingType.Bakery:
-      return 2;
     case BuildingType.Storehouse: return 1;
     default: return 1;
   }
