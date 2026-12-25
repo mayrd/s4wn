@@ -44,6 +44,7 @@ import {
   WILDLIFE_GRAZER_SCALE,
   type FoliageWindKind,
   computeBuildingAnimationState,
+  computeDeathMistPuffs,
   computeFallingTreePose,
   computeFoliageWindTransform,
   computeSproutSaplingScale,
@@ -51,6 +52,7 @@ import {
   createUnitMotionTrack,
   getGroundWareSlotOffset,
   getSettlerRoleSpec,
+  mixRgbHex,
   resolveSettlerRole,
   stepBuildingIdleTrack,
   stepUnitMotionTrack,
@@ -151,6 +153,15 @@ export interface WorkBurstFx {
   kind: 'wood' | 'stone' | 'grain' | 'produce';
 }
 
+export interface DeathMistFx {
+  x: number;
+  y: number;
+  ownerId: number;
+  age: number;
+  duration: number;
+  seed: number;
+}
+
 export interface RenderOverlayState {
   placingBuilding: BuildingType | null;
   placingDecoration: DecorationTier | 'fountain' | 'lantern' | 'flowers' | null;
@@ -165,6 +176,7 @@ export interface RenderOverlayState {
   fallingTrees?: FallingTreeFx[];
   plantedSaplings?: PlantedSaplingFx[];
   workBursts?: WorkBurstFx[];
+  deathMists?: DeathMistFx[];
 }
 
 class SpritePool {
@@ -2425,7 +2437,7 @@ export class IsoWorldRenderer {
       .stroke({ color, width: 1.6, alpha: 0.78 });
   }
 
-  private renderEffects(_loop: GameLoop, hf: IsoTerrainHeightfield, overlay: RenderOverlayState): void {
+  private renderEffects(loop: GameLoop, hf: IsoTerrainHeightfield, overlay: RenderOverlayState): void {
     // Ground footstep dust motes
     for (const mote of this.footDust) {
       const p = Math.min(1, mote.age / mote.maxAge);
@@ -2433,6 +2445,47 @@ export class IsoWorldRenderer {
         color: mote.color,
         alpha: 0.42 * (1 - p),
       });
+    }
+
+    // Player-colored rising & fading death mist for fallen combat soldiers
+    for (const mist of overlay.deathMists ?? []) {
+      const mt = loop.map.get(Math.round(mist.x), Math.round(mist.y));
+      const visible =
+        loop.state.showFullMap ||
+        (mt?.visibility ?? 0) > 0 ||
+        loop.diplomacy.areAllies(loop.localPlayerId, mist.ownerId);
+      if (!visible) continue;
+
+      const elev = hf.getElevationAt(mist.x, mist.y);
+      const pos = tileToIso(mist.x, mist.y, elev);
+      const baseCol = getPlayerColor(mist.ownerId).num;
+      const g = mist.age / Math.max(0.01, mist.duration);
+
+      if (g > 0 && g < 0.5) {
+        const hp = g / 0.5;
+        const gSp = this.worldPool.acquire(this.sprites.get('anim_smoke_0'));
+        gSp.anchor.set(0.5, 0.68);
+        gSp.position.set(pos.x, pos.y - 2 - hp * 6);
+        gSp.scale.set(2.1 + hp * 1.5, 0.95 + hp * 0.65);
+        gSp.tint = mixRgbHex(baseCol, 0xffffff, 0.12);
+        gSp.alpha = 0.72 * Math.min(1, hp / 0.15) * (1 - hp);
+        gSp.zIndex = isoDepth(mist.x, mist.y, 31.5);
+      }
+
+      const puffs = computeDeathMistPuffs(mist.age, mist.duration, mist.seed);
+      for (let i = 0; i < puffs.length; i++) {
+        const puff = puffs[i];
+        const sp = this.worldPool.acquire(
+          this.sprites.get(puff.sprite === 'smoke' ? 'anim_smoke_0' : 'anim_steam_0'),
+        );
+        sp.anchor.set(0.5, puff.sprite === 'smoke' ? 0.68 : 0.66);
+        sp.position.set(pos.x + puff.offsetX, pos.y + puff.offsetY);
+        sp.scale.set(puff.scale);
+        sp.rotation = puff.rotationRad;
+        sp.tint = mixRgbHex(baseCol, 0xffffff, puff.highlightMix);
+        sp.alpha = puff.alpha;
+        sp.zIndex = isoDepth(mist.x, mist.y, 32 + i * 0.15);
+      }
     }
 
     // Falling timber trees felled by woodcutters

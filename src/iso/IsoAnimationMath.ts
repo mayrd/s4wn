@@ -1146,3 +1146,89 @@ export function computeFoliageWindTransform(
   return { skewX, scaleYMul };
 }
 
+/** Total duration of a fallen soldier's rising mist cloud in `fxDt` seconds (~4.7s wall time at 1x speed). */
+export const DEATH_MIST_DURATION = 2.8;
+
+export interface DeathMistPuff {
+  sprite: 'smoke' | 'steam';
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+  rotationRad: number;
+  alpha: number;
+  /** 0 = pure player color, 1 = pure white (used to tint luminous inner wisps). */
+  highlightMix: number;
+}
+
+/** Linearly blend two 24-bit RGB hex colors, clamping factor to [0, 1]. */
+export function mixRgbHex(baseColor: number, targetColor: number, factor: number): number {
+  const f = Math.max(0, Math.min(1, factor));
+  const br = (baseColor >> 16) & 0xff;
+  const bg = (baseColor >> 8) & 0xff;
+  const bb = baseColor & 0xff;
+  const tr = (targetColor >> 16) & 0xff;
+  const tg = (targetColor >> 8) & 0xff;
+  const tb = targetColor & 0xff;
+  const r = Math.max(0, Math.min(255, Math.round(br + (tr - br) * f)));
+  const g = Math.max(0, Math.min(255, Math.round(bg + (tg - bg) * f)));
+  const b = Math.max(0, Math.min(255, Math.round(bb + (tb - bb) * f)));
+  return (r << 16) | (g << 8) | b;
+}
+
+/**
+ * Compute staggered billowing mist puffs that rise smoothly above a fallen soldier
+ * and slowly dissipate in the owning player's color.
+ */
+export function computeDeathMistPuffs(
+  age: number,
+  duration: number,
+  seed: number,
+): DeathMistPuff[] {
+  if (duration <= 0 || age <= 0 || age >= duration) return [];
+  const g = age / duration;
+  const puffs: DeathMistPuff[] = [];
+  const count = 8;
+  for (let i = 0; i < count; i++) {
+    const delay = i * 0.042;
+    if (g <= delay) continue;
+    const span = 1 - delay;
+    const p = Math.min(1, (g - delay) / span);
+    const phase = (seed * 1.6180339 + i * 2.399963) % (Math.PI * 2);
+    const spinDir = ((seed + i) & 1) === 0 ? 1 : -1;
+
+    const riseEase = 1 - Math.pow(1 - p, 1.45);
+    const baseY = -7 - (i % 3) * 3.0;
+    const riseHeight = 56 + (i % 3) * 8 + (i >= 4 ? 6 : 0);
+    const offsetY = baseY - riseEase * riseHeight;
+
+    const spread = (i - 3.5) * (1.8 + p * 3.2);
+    const sway = Math.sin(p * Math.PI * 2.0 + phase) * (2.5 + p * 4.5);
+    const offsetX = spread + sway;
+
+    const isEven = i % 2 === 0;
+    const sprite: 'smoke' | 'steam' = isEven ? 'smoke' : 'steam';
+    const highlightMix = isEven ? 0.04 : 0.30;
+    const baseScale = isEven ? 1.95 + (i / 7) * 0.55 : 1.85 + (i / 7) * 0.60;
+    const maxAlpha = isEven ? 0.96 : 0.88;
+
+    const scale = baseScale * (0.76 + p * 1.15);
+    const rotationRad = spinDir * (phase * 0.5 + p * 1.15);
+
+    const fadeIn = smoothBlend(0, 0.12, p);
+    const fadeOut = p <= 0.28 ? 1 : Math.pow(1 - (p - 0.28) / 0.72, 1.35);
+    const alpha = maxAlpha * fadeIn * fadeOut;
+
+    puffs.push({
+      sprite,
+      offsetX,
+      offsetY,
+      scale,
+      rotationRad,
+      alpha,
+      highlightMix,
+    });
+  }
+  return puffs;
+}
+
+
