@@ -63,7 +63,7 @@ import {
 import { spriteNationKey } from './AssetManifest';
 import { inspectUnit } from '../game/UnitInspector';
 import { buildingSpriteKey, getBuildingSilhouette } from '../iso/BuildingSilhouettes';
-import { BASE_ANIM_PACE } from '../iso/IsoAnimationMath';
+import { BASE_ANIM_PACE, DEATH_MIST_DURATION } from '../iso/IsoAnimationMath';
 import { IsoCamera } from '../iso/IsoCamera';
 import {
   hitTestIsoWorld,
@@ -79,6 +79,7 @@ import { getTerrainHeightfield } from '../iso/IsoTerrainHeight';
 import {
   ActiveMapPing,
   ArrowFx,
+  DeathMistFx,
   FallingTreeFx,
   GroundMarkerFx,
   IsoWorldRenderer,
@@ -156,6 +157,8 @@ export class IsoGameSession {
   private fallingTrees: FallingTreeFx[] = [];
   private plantedSaplings: PlantedSaplingFx[] = [];
   private workBursts: WorkBurstFx[] = [];
+  private deathMists: DeathMistFx[] = [];
+  private seenDeadSoldierIds = new Set<number>();
   private prevBuildingProdCounter = new Map<number, number>();
 
   // Optional 2–4P couch lockstep context
@@ -246,7 +249,7 @@ export class IsoGameSession {
     this.rafId = requestAnimationFrame(this.frame);
   }
 
-  private drainSilentEvents(): void {
+  private drainSilentEvents(suppressDeathMist = false): void {
     this.loop.workerAI.drainVisualEvents();
     this.loop.drainCombatVisualEvents();
     this.loop.drainSiegeHitEvents();
@@ -262,6 +265,13 @@ export class IsoGameSession {
     for (const b of this.loop.economy.buildings) {
       if (b.hp > 0 && b.constructionProgress >= 1.0) {
         this.prevBuildingProdCounter.set(b.index, b.productionCounter);
+      }
+    }
+    if (suppressDeathMist) {
+      for (const u of this.loop.unitManager.units) {
+        if (u.canFight() && !u.isAlive() && u.dyingTimer !== null) {
+          this.seenDeadSoldierIds.add(u.id);
+        }
       }
     }
   }
@@ -286,7 +296,7 @@ export class IsoGameSession {
     return false;
   }
 
-  private drainCatchUpSlice(cpuBudgetMs: number): number {
+  private drainCatchUpSlice(cpuBudgetMs: number, suppressDeathMist = false): number {
     const startMs = performance.now();
     const localId = this.loop.localPlayerId;
     let simulated = 0;
@@ -319,7 +329,7 @@ export class IsoGameSession {
       if (outcome !== 'playing') {
         this.bgClock.syncWallTime(Date.now());
       }
-      this.drainSilentEvents();
+      this.drainSilentEvents(suppressDeathMist || simulated >= 2.0);
     }
     return simulated;
   }
@@ -334,13 +344,13 @@ export class IsoGameSession {
 
     if (this.lockstep && this.mp) {
       this.advanceMultiplayerStep(0.25);
-      this.drainSilentEvents();
+      this.drainSilentEvents(true);
       this.bgClock.syncWallTime(wallNowMs);
       return 0.25;
     }
 
     this.bgClock.planBackgroundPulse(wallNowMs, true);
-    const simulated = this.drainCatchUpSlice(24);
+    const simulated = this.drainCatchUpSlice(24, true);
     this.bgSyncTimer += simulated;
     if (this.bgSyncTimer >= 2.0) {
       this.bgSyncTimer = 0;
@@ -357,7 +367,7 @@ export class IsoGameSession {
       this.lastFrameMs = performance.now();
       if (!this.lockstep && !this.loop.state.isPaused && this.lastOutcome === 'playing') {
         this.bgClock.planBackgroundPulse(wallNowMs, true);
-        this.drainCatchUpSlice(28);
+        this.drainCatchUpSlice(28, true);
         const reportSec = this.bgClock.consumeCompletedCatchUpReport(5);
         if (reportSec !== null) {
           this.store.showToast(
@@ -591,6 +601,43 @@ export class IsoGameSession {
       this.sound.reportCombatActivity(hit.destroyed ? 2.0 : 0.65);
     }
 
+    // Spawn player-colored rising mist clouds for newly fallen visible combat soldiers
+    for (const u of this.loop.unitManager.units) {
+      if (
+        !u.canFight() ||
+        u.isAlive() ||
+        u.dyingTimer === null ||
+        u.dyingTimer <= 0 ||
+        u.isGarrisoned() ||
+        u.isInsideBuilding ||
+        this.seenDeadSoldierIds.has(u.id)
+      ) {
+        continue;
+      }
+      this.seenDeadSoldierIds.add(u.id);
+      const ut = this.loop.map.get(Math.round(u.x), Math.round(u.y));
+      const visible =
+        this.loop.state.showFullMap ||
+        (ut?.visibility ?? 0) > 0 ||
+        this.loop.diplomacy.areAllies(this.loop.localPlayerId, u.ownerId);
+      if (visible) {
+        this.deathMists.push({
+          x: u.x,
+          y: u.y,
+          ownerId: u.ownerId || 1,
+          age: 0,
+          duration: DEATH_MIST_DURATION,
+          seed: u.id,
+        });
+      }
+    }
+    if (this.seenDeadSoldierIds.size > 256) {
+      const activeIds = new Set(this.loop.unitManager.units.map((u) => u.id));
+      for (const id of this.seenDeadSoldierIds) {
+        if (!activeIds.has(id)) this.seenDeadSoldierIds.delete(id);
+      }
+    }
+
     // Age FX arrays smoothly with speed
     const fxDt = this.loop.state.isPaused
       ? 0
@@ -619,6 +666,10 @@ export class IsoGameSession {
       w.age += fxDt;
       return w.age < w.duration;
     });
+    this.deathMists = this.deathMists.filter((m) => {
+      m.age += fxDt;
+      return m.age < m.duration;
+    });
 
     this.renderer.render(dt, this.loop, this.wildlife, this.camera, {
       placingBuilding: this.store.state.placingBuilding,
@@ -634,6 +685,7 @@ export class IsoGameSession {
       fallingTrees: this.fallingTrees,
       plantedSaplings: this.plantedSaplings,
       workBursts: this.workBursts,
+      deathMists: this.deathMists,
     });
 
     this.uiSyncTimer += dt;
