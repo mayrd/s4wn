@@ -61,7 +61,7 @@ import {
   executeAllyResourceGift,
 } from '../game/CouchCoopActions';
 import { spriteNationKey } from './AssetManifest';
-import { inspectUnit } from '../game/UnitInspector';
+import { inspectUnit, isPlayerCommandableUnit } from '../game/UnitInspector';
 import { buildingSpriteKey, getBuildingSilhouette } from '../iso/BuildingSilhouettes';
 import { BASE_ANIM_PACE, DEATH_MIST_DURATION } from '../iso/IsoAnimationMath';
 import { IsoCamera } from '../iso/IsoCamera';
@@ -856,62 +856,24 @@ export class IsoGameSession {
         }
         break;
       }
-      case 'move_units':
-      case 'attack_move': {
+      case 'attack_move':
+        // Soldiers attack exclusively via S2 launch_tower_assault; free-map attack-move is disabled.
+        break;
+      case 'move_units': {
         const ids = (p.ids as number[]) ?? [];
         const tx = Number(p.x);
         const ty = Number(p.y);
-        const isAttack = cmd.type === 'attack_move';
         const validIds = ids.filter((id) => {
           const u = this.loop.unitManager.getUnit(id);
-          return Boolean(u && u.ownerId === ownerId && u.isAlive() && !u.isGarrisoned());
+          return Boolean(
+            u &&
+              u.ownerId === ownerId &&
+              u.isAlive() &&
+              !u.isGarrisoned() &&
+              isPlayerCommandableUnit(u),
+          );
         });
-
-        if (isAttack) {
-          const explicitIdx = typeof p.buildingIndex === 'number' ? p.buildingIndex : null;
-          let targetBuilding =
-            explicitIdx !== null ? this.loop.economy.getBuilding(explicitIdx) : undefined;
-          if (
-            !targetBuilding ||
-            targetBuilding.hp <= 0 ||
-            targetBuilding.destructionTimer !== null ||
-            !this.loop.diplomacy.isHostile(ownerId, targetBuilding.ownerId)
-          ) {
-            targetBuilding = this.findHostileBuildingNear(tx, ty, ownerId, 3.2) ?? undefined;
-          }
-
-          if (targetBuilding) {
-            this.loop.unitManager.attackBuildingUnits(
-              validIds,
-              targetBuilding.index,
-              targetBuilding.x,
-              targetBuilding.y,
-              this.loop.map,
-            );
-            if (ownerId === this.loop.localPlayerId) {
-              this.groundMarkers.push({
-                x: targetBuilding.x,
-                y: targetBuilding.y,
-                color: 0xff5a5a,
-                age: 0,
-                kind: 'attack',
-              });
-              this.sound.play('click', 0.45);
-            }
-            break;
-          }
-
-          this.loop.unitManager.attackMoveUnits(validIds, tx, ty, this.loop.map);
-          for (const id of validIds) {
-            const u = this.loop.unitManager.getUnit(id);
-            if (u) u.garrisonCooldownTicks = 30;
-          }
-          if (ownerId === this.loop.localPlayerId) {
-            this.groundMarkers.push({ x: tx, y: ty, color: 0xff5a5a, age: 0, kind: 'attack' });
-            this.sound.play('click', 0.45);
-          }
-          break;
-        }
+        if (validIds.length === 0) break;
 
         const formationOffsets: ReadonlyArray<readonly [number, number]> = [
           [0, 0],
@@ -951,7 +913,7 @@ export class IsoGameSession {
         const ids = (p.ids as number[]) ?? [];
         for (const id of ids) {
           const u = this.loop.unitManager.getUnit(id);
-          if (u && u.ownerId === ownerId) {
+          if (u && u.ownerId === ownerId && isPlayerCommandableUnit(u)) {
             u.path = null;
             u.attackTargetId = null;
             u.attackBuildingIndex = null;
@@ -1403,7 +1365,7 @@ export class IsoGameSession {
 
     const hit = this.hitTestWorldPoint(tx, ty, worldPt);
 
-    // 4. Smart Army / Specialist Tap Orders when commandable units are selected
+    // 4. Tap-to-send order only for player-commandable Geologists (soldiers move solely via garrisoning & S2 tower assaults)
     if (this.selectedUnitIds.size > 0) {
       const commandableIds: number[] = [];
       for (const id of this.selectedUnitIds) {
@@ -1413,57 +1375,13 @@ export class IsoGameSession {
           u.isAlive() &&
           u.ownerId === localId &&
           !u.isGarrisoned() &&
-          (u.canFight() || u.kind === UnitKind.Geologist)
+          isPlayerCommandableUnit(u)
         ) {
           commandableIds.push(u.id);
         }
       }
 
-      if (commandableIds.length > 0) {
-        if (hit?.kind === 'building') {
-          if (!hit.isHostile) {
-            this.selectedUnitIds.clear();
-            this.selectedBuildingIndex = hit.index;
-            this.selectedVeinCoord = null;
-            this.store.update({ activeTab: 'none' });
-            this.sound.play('select', 0.45);
-            this.syncStore();
-            return;
-          }
-          const tb = this.loop.economy.getBuilding(hit.index);
-          if (tb) {
-            this.dispatchCommand({
-              type: 'attack_move',
-              payload: {
-                ids: commandableIds,
-                x: tb.x,
-                y: tb.y,
-                buildingIndex: hit.index,
-              },
-            });
-            return;
-          }
-        }
-
-        if (hit?.kind === 'unit') {
-          if (hit.isHostile) {
-            const tu = this.loop.unitManager.getUnit(hit.id);
-            this.dispatchCommand({
-              type: 'attack_move',
-              payload: { ids: commandableIds, x: tu?.x ?? tx, y: tu?.y ?? ty },
-            });
-            return;
-          }
-          this.selectedBuildingIndex = null;
-          this.selectedVeinCoord = null;
-          this.selectedUnitIds.clear();
-          this.selectedUnitIds.add(hit.id);
-          this.store.update({ activeTab: 'none' });
-          this.sound.play('select', 0.45);
-          this.syncStore();
-          return;
-        }
-
+      if (commandableIds.length > 0 && hit?.kind !== 'building' && hit?.kind !== 'unit') {
         this.dispatchCommand({
           type: 'move_units',
           payload: { ids: commandableIds, x: tx, y: ty },
@@ -1627,21 +1545,6 @@ export class IsoGameSession {
     }
 
     return hitTestIsoWorld(pt, this.camera.zoom, { units, buildings, veins, portalGate });
-  }
-
-  private findHostileBuildingNear(tx: number, ty: number, ownerId: number, maxDist = 3.2) {
-    let best = null;
-    let bestDist = maxDist;
-    for (const b of this.loop.economy.buildings) {
-      if (b.hp <= 0 || b.destructionTimer !== null) continue;
-      if (!this.loop.diplomacy.isHostile(ownerId, b.ownerId)) continue;
-      const d = Math.hypot(b.x - tx, b.y - ty);
-      if (d < bestDist) {
-        bestDist = d;
-        best = b;
-      }
-    }
-    return best;
   }
 
   // ── Public UI Command API ──────────────────────────────────────────
@@ -1922,15 +1825,11 @@ export class IsoGameSession {
     this.dispatchCommand({ type: 'gift_resource', payload: { to: toPlayerId, resource, amount } });
   }
 
-  selectUnitGroup(group: 'all_army' | 'swordsmen' | 'archers' | 'geologists'): void {
+  selectUnitGroup(_group: 'geologists'): void {
     const localId = this.loop.localPlayerId;
-    const alive = this.loop.unitManager.getAliveUnits().filter((u) => u.ownerId === localId && !u.isGarrisoned());
-    const matched = alive.filter((u) => {
-      if (group === 'all_army') return u.canFight();
-      if (group === 'swordsmen') return u.kind === UnitKind.Swordsman || u.kind === UnitKind.SquadLeader;
-      if (group === 'archers') return u.kind === UnitKind.Bowman;
-      return u.kind === UnitKind.Geologist;
-    });
+    const matched = this.loop.unitManager
+      .getAliveUnits()
+      .filter((u) => u.ownerId === localId && !u.isGarrisoned() && u.kind === UnitKind.Geologist);
     this.selectedBuildingIndex = null;
     this.selectedVeinCoord = null;
     this.selectedUnitIds = new Set(matched.map((u) => u.id));
@@ -1948,95 +1847,42 @@ export class IsoGameSession {
     if (this.selectedBuildingIndex === null) return;
     const localId = this.loop.localPlayerId;
     const b = this.loop.economy.getBuilding(this.selectedBuildingIndex);
-    if (!b || b.hp <= 0 || b.destructionTimer !== null || !this.loop.diplomacy.isHostile(localId, b.ownerId)) {
+    if (
+      !b ||
+      b.hp <= 0 ||
+      b.destructionTimer !== null ||
+      !this.loop.diplomacy.isHostile(localId, b.ownerId) ||
+      !isMilitaryGarrisonBuilding(b.kind)
+    ) {
       return;
     }
 
-    if (isMilitaryGarrisonBuilding(b.kind)) {
-      const plan = planTowerAssault(
-        this.loop.economy,
-        this.loop.unitManager,
-        this.loop.diplomacy,
-        localId,
-        b.index,
-      );
-      if (plan.maxAttackers > 0) {
-        const count = Math.max(
-          1,
-          Math.min(plan.maxAttackers, Math.floor(attackerCount ?? plan.maxAttackers)),
-        );
-        this.dispatchCommand({
-          type: 'launch_tower_assault',
-          payload: { buildingIndex: b.index, count },
-        });
-        return;
-      }
-    }
-
-    const fighters = this.loop.unitManager
-      .getAliveUnits()
-      .filter((u) => u.ownerId === localId && u.canFight() && !u.isGarrisoned());
-    if (fighters.length === 0) {
-      this.sound.play('error', 0.55);
-      this.store.showToast(i18n.t(isMilitaryGarrisonBuilding(b.kind) ? 'm.toast.noAttackersInRange' : 'm.toast.noFreeSoldier'));
-      return;
-    }
-
-    const ids = fighters.map((u) => u.id);
-    this.selectedUnitIds = new Set(ids);
-    this.dispatchCommand({
-      type: 'attack_move',
-      payload: { ids, x: b.x, y: b.y, buildingIndex: b.index },
-    });
-    this.sound.play('select', 0.5);
-    this.store.showToast(
-      i18n.t('m.toast.attackingTarget', {
-        count: fighters.length,
-        building: tBuildingName(b.kind),
-      }),
+    const plan = planTowerAssault(
+      this.loop.economy,
+      this.loop.unitManager,
+      this.loop.diplomacy,
+      localId,
+      b.index,
     );
-    this.syncStore();
+    if (plan.maxAttackers <= 0) {
+      this.sound.play('error', 0.55);
+      this.store.showToast(i18n.t('m.toast.noAttackersInRange'));
+      return;
+    }
+
+    const count = Math.max(
+      1,
+      Math.min(plan.maxAttackers, Math.floor(attackerCount ?? plan.maxAttackers)),
+    );
+    this.dispatchCommand({
+      type: 'launch_tower_assault',
+      payload: { buildingIndex: b.index, count },
+    });
   }
 
-  issueUnitAction(action: 'stop' | 'attack_move_nearest'): void {
-    if (this.selectedUnitIds.size === 0) return;
-    if (action === 'stop') {
-      this.dispatchCommand({ type: 'stop_units', payload: { ids: Array.from(this.selectedUnitIds) } });
-      return;
-    }
-    const selUnits = Array.from(this.selectedUnitIds)
-      .map((id) => this.loop.unitManager.getUnit(id))
-      .filter((u): u is NonNullable<typeof u> => Boolean(u && u.isAlive()));
-    let cx = 0;
-    let cy = 0;
-    if (selUnits.length > 0) {
-      for (const u of selUnits) {
-        cx += u.x;
-        cy += u.y;
-      }
-      cx /= selUnits.length;
-      cy /= selUnits.length;
-    }
-    const hostileBuildings = this.loop.economy.buildings
-      .filter(
-        (b) =>
-          b.hp > 0 &&
-          b.destructionTimer === null &&
-          this.loop.diplomacy.isHostile(this.loop.localPlayerId, b.ownerId),
-      )
-      .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
-    const target = hostileBuildings[0];
-    if (target) {
-      this.dispatchCommand({
-        type: 'attack_move',
-        payload: {
-          ids: Array.from(this.selectedUnitIds),
-          x: target.x,
-          y: target.y,
-          buildingIndex: target.index,
-        },
-      });
-    }
+  issueUnitAction(action: 'stop'): void {
+    if (this.selectedUnitIds.size === 0 || action !== 'stop') return;
+    this.dispatchCommand({ type: 'stop_units', payload: { ids: Array.from(this.selectedUnitIds) } });
   }
 
   saveGame(slot = 0): void {
@@ -2245,9 +2091,7 @@ export class IsoGameSession {
       );
       if (sel.length > 0) {
         const hasCommandable = sel.some(
-          (u) =>
-            u.ownerId === localId &&
-            (u.canFight() || u.kind === UnitKind.Geologist),
+          (u) => u.ownerId === localId && isPlayerCommandableUnit(u),
         );
         selectedUnits = {
           count: sel.length,

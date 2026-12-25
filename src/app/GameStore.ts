@@ -254,8 +254,8 @@ export interface GameCommands {
   clearSelection: () => void;
 
   // Settlers & Army actions
-  selectUnitGroup: (group: 'all_army' | 'swordsmen' | 'archers' | 'geologists') => void;
-  issueUnitStanceOrStop: (action: 'stop' | 'attack_move_nearest') => void;
+  selectUnitGroup: (group: 'geologists') => void;
+  issueUnitStanceOrStop: (action: 'stop') => void;
   recruitQuickUnit: (kind: 'geologist') => void;
 
   // Economy Distribution & Ally Gifts
