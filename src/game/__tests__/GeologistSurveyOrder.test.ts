@@ -158,4 +158,53 @@ describe('GeologistSystem & Mountain Exploration', () => {
     expect(mineKindForMineral(ResourceType.Gold)).toBe(BuildingType.GoldMine);
     expect(mineKindForMineral(ResourceType.Sulfur)).toBe(BuildingType.SulfurMine);
   });
+
+  test('procedural mountain seeding favors Coal (>= 40%) and spawns zero Sulfur veins', () => {
+    const map = new GameMap(48, 48);
+    for (let y = 0; y < 48; y++) {
+      for (let x = 0; x < 48; x++) {
+        map.get(x, y)!.terrain = Terrain.Mountain;
+      }
+    }
+    const sys = new GeologistSystem(map);
+    const veins = sys.getAllVeins();
+    expect(veins.length).toBeGreaterThan(100);
+    const coalCount = veins.filter((v) => v.resource === ResourceType.Coal).length;
+    const ironCount = veins.filter((v) => v.resource === ResourceType.IronOre).length;
+    const goldCount = veins.filter((v) => v.resource === ResourceType.Gold).length;
+    const sulfurCount = veins.filter((v) => v.resource === ResourceType.Sulfur).length;
+
+    expect(sulfurCount).toBe(0);
+    expect(coalCount / veins.length).toBeGreaterThanOrEqual(0.4);
+    expect(ironCount).toBeGreaterThan(0);
+    expect(goldCount).toBeGreaterThan(0);
+  });
+
+  test('createCouchMatch guarantees at least 2 Coal, 1 Iron Ore, and 1 Gold vein on each seat ridge', () => {
+    const { createCouchMatch, getSeatAnchors } = require('../CouchMatchSetup');
+    const loop = createCouchMatch({
+      width: 72,
+      height: 72,
+      seats: [
+        { playerId: 1, kind: 'human', nation: 'romans', team: 1 },
+        { playerId: 2, kind: 'ai', nation: 'vikings', team: 2, difficulty: 'normal' },
+      ],
+      localPlayerId: 1,
+    });
+    const anchors = getSeatAnchors(72, 72);
+    const cx = 36;
+    const cy = 36;
+    const allVeins = loop.geologist.getAllVeins();
+    expect(allVeins.filter((v: { resource: ResourceType }) => v.resource === ResourceType.Sulfur)).toHaveLength(0);
+
+    for (const pid of [1, 2] as const) {
+      const a = anchors[pid];
+      const mx = a.x + (a.x < cx ? 10 : -10);
+      const my = a.y + (a.y < cy ? -3 : 3);
+      const near = allVeins.filter((v: { x: number; y: number }) => Math.hypot(v.x - mx, v.y - my) <= 3);
+      expect(near.filter((v: { resource: ResourceType }) => v.resource === ResourceType.Coal).length).toBeGreaterThanOrEqual(2);
+      expect(near.filter((v: { resource: ResourceType }) => v.resource === ResourceType.IronOre).length).toBeGreaterThanOrEqual(1);
+      expect(near.filter((v: { resource: ResourceType }) => v.resource === ResourceType.Gold).length).toBeGreaterThanOrEqual(1);
+    }
+  });
 });

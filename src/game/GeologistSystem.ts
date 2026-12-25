@@ -74,6 +74,18 @@ export function mineKindForMineral(resource: MineralType): BuildingType {
   }
 }
 
+/**
+ * Pick a procedural mountain mineral using Settlers IV-balanced weights:
+ * 50% Coal (needed by both smelters & smithies), 30% Iron Ore, 20% Gold.
+ * Sulfur is intentionally omitted from procedural generation because no Sulfur
+ * Mine is exposed in the build menu; `ensureVein()` still supports it.
+ */
+export function pickProceduralMineral(roll: number): MineralType {
+  if (roll < 0.5) return ResourceType.Coal;
+  if (roll < 0.8) return ResourceType.IronOre;
+  return ResourceType.Gold;
+}
+
 export class GeologistSystem {
   private veins: MineralVein[] = [];
   private surveyedTiles = new Set<string>();
@@ -84,25 +96,19 @@ export class GeologistSystem {
 
   private seedMountainVeins(map: GameMap): void {
     if (!map || typeof map.get !== 'function') return;
-    const types: MineralType[] = [
-      ResourceType.Coal,
-      ResourceType.IronOre,
-      ResourceType.Gold,
-      ResourceType.Sulfur,
-    ];
     for (let y = 2; y < map.height - 2; y += 2) {
       for (let x = 2; x < map.width - 2; x += 2) {
         const tile = map.get(x, y);
         if (!tile || !isMountainTerrain(tile.terrain)) continue;
         const r = hash2(x, y, 42);
-        if (r > 0.58) {
-          const typeIdx = Math.floor(hash2(x, y, 77) * types.length);
+        if (r > 0.5) {
+          const resource = pickProceduralMineral(hash2(x, y, 77));
           const richness = 1 + Math.floor(hash2(x, y, 91) * 3);
           const maxAmount = richness * 20;
           this.veins.push({
             x,
             y,
-            resource: types[typeIdx],
+            resource,
             richness,
             remaining: maxAmount,
             maxAmount,

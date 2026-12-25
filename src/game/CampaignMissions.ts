@@ -495,6 +495,7 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
 
   if (isCh1) {
     // Guaranteed mineral veins on the central ridge (28, 22)
+    loop.geologist.ensureVein(26, 22, ResourceType.Coal, 3);
     loop.geologist.ensureVein(27, 22, ResourceType.Coal, 2);
     loop.geologist.ensureVein(29, 22, ResourceType.IronOre, 2);
     loop.geologist.ensureVein(28, 24, ResourceType.Gold, 2);
@@ -521,6 +522,7 @@ export function createCampaignMatch(missionId: CampaignMissionId): GameLoop {
     loop.aiControllers = [];
   } else {
     // Guaranteed mineral veins on the central-west ridge (28, 24)
+    loop.geologist.ensureVein(26, 24, ResourceType.Coal, 3);
     loop.geologist.ensureVein(27, 24, ResourceType.Coal, 2);
     loop.geologist.ensureVein(29, 24, ResourceType.IronOre, 2);
     loop.geologist.ensureVein(28, 26, ResourceType.Gold, 2);
