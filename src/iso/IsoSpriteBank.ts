@@ -65,8 +65,6 @@ export class IsoSpriteBank {
         return `water_${wf}`;
       case Terrain.DeepWater:
         return `deep_water_${wf}`;
-      case Terrain.Forest:
-        return `forest_${m(ty, 3) * 3 + m(tx, 3)}`;
       case Terrain.Mountain:
         return `mountain_${m(ty, 3) * 3 + m(tx, 3)}`;
       case Terrain.Desert:

@@ -239,7 +239,7 @@ export interface GameCommands {
   getMinimapData: () => {
     width: number;
     height: number;
-    tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean }>;
+    tiles: Array<{ terrain: Terrain; territory: number; explored: boolean; visible: boolean; hasTree?: boolean }>;
     buildings: Array<{ x: number; y: number; ownerId: number; isCastle: boolean }>;
     units: Array<{ x: number; y: number; ownerId: number }>;
     pings: Array<{ x: number; y: number; color: string; age: number }>;
