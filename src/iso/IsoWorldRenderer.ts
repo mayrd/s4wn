@@ -59,7 +59,9 @@ import {
 } from './IsoAnimationMath';
 import { IsoCamera } from './IsoCamera';
 import { getRoundedTerritoryBorders } from './IsoBorderStones';
+import { ISO_CIRCLE_RX_PER_TILE, ISO_CIRCLE_RY_PER_TILE } from './IsoFogMath';
 import { IsoFogOverlay } from './IsoFogOverlay';
+import { GEOLOGIST_MISSION_RADIUS, SCOUT_EXPLORE_RADIUS } from '../game/HQSpecialists';
 import {
   PORTAL_ANCHOR_Y,
   PORTAL_GATE_LAYOUT,
@@ -174,6 +176,8 @@ export interface RenderOverlayState {
   selectedBuildingIndex: number | null;
   selectedUnitIds: ReadonlySet<number>;
   selectedVein?: { x: number; y: number } | null;
+  selectedMountain?: { x: number; y: number } | null;
+  selectedBorderStone?: { x: number; y: number; wx: number; wy: number } | null;
   settingWorkArea: boolean;
   pings: ActiveMapPing[];
   groundMarkers: GroundMarkerFx[];
@@ -756,6 +760,31 @@ export class IsoWorldRenderer {
       sp.zIndex = isoDepth(tile.x, tile.y, 11);
     }
 
+    // 2b. Selected Mountain (golden survey diamond + radius) & Border Stone (Guard-Tower scouting preview)
+    if (overlay.selectedMountain) {
+      const m = overlay.selectedMountain;
+      const mPos = tileToIso(m.x, m.y, hf.getTileElevation(m.x, m.y));
+      this.drawIsoDiamond(this.overlayGfx, mPos.x, mPos.y, 0xf4c44e, 0.30, 0xffe066, 2.4);
+      this.overlayGfx
+        .ellipse(
+          mPos.x,
+          mPos.y,
+          GEOLOGIST_MISSION_RADIUS * ISO_CIRCLE_RX_PER_TILE,
+          GEOLOGIST_MISSION_RADIUS * ISO_CIRCLE_RY_PER_TILE,
+        )
+        .stroke({ color: 0xf4c44e, width: 1.6, alpha: 0.38 });
+    }
+    if (overlay.selectedBorderStone) {
+      const bs = overlay.selectedBorderStone;
+      const pCol = getPlayerColor(localPlayerId).num;
+      const sPos = tileToIso(bs.wx, bs.wy, hf.getElevationAt(bs.wx, bs.wy));
+      const rx = SCOUT_EXPLORE_RADIUS * ISO_CIRCLE_RX_PER_TILE;
+      const ry = SCOUT_EXPLORE_RADIUS * ISO_CIRCLE_RY_PER_TILE;
+      this.overlayGfx.ellipse(sPos.x, sPos.y, rx, ry).fill({ color: pCol, alpha: 0.06 });
+      this.overlayGfx.ellipse(sPos.x, sPos.y, rx, ry).stroke({ color: pCol, width: 2.2, alpha: 0.68 });
+      this.overlayGfx.ellipse(sPos.x, sPos.y - 3, 12, 7).stroke({ color: pCol, width: 2.4, alpha: 0.95 });
+    }
+
     // Collect active building sites currently being leveled or hammered by assigned diggers/builders
     const activeBuildingSites = new Set<number>();
     for (const u of loop.unitManager.getAliveUnits()) {
@@ -1221,6 +1250,8 @@ export class IsoWorldRenderer {
       if (!isDying) {
         if (overlay.selectedUnitIds.has(u.id)) {
           this.overlayGfx.ellipse(pos.x, pos.y + 1, 10, 5).stroke({ color: 0xffe066, width: 2.0 });
+        } else if (u.kind === UnitKind.Scout) {
+          this.overlayGfx.ellipse(pos.x, pos.y + 1, 9.5, 4.8).stroke({ color: pCol, width: 1.8, alpha: 0.85 });
         } else if (u.canFight() || (u.ownerId && u.ownerId !== localPlayerId)) {
           this.overlayGfx.ellipse(pos.x, pos.y + 1, 6.8, 3.4).stroke({ color: pCol, width: 1.1, alpha: 0.45 });
         } else {

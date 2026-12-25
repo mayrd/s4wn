@@ -133,6 +133,15 @@ const UNIT_STATS: Record<UnitKind, UnitStats> = {
     canWork: true,
     canFight: false,
   },
+  [UnitKind.Scout]: {
+    maxHp: 90,
+    speed: 0.58,
+    attackDamage: 0,
+    attackRange: 0,
+    attackInterval: 0,
+    canWork: true,
+    canFight: false,
+  },
 };
 
 export type WorkPhase =
@@ -214,6 +223,15 @@ export class Unit {
   expandTimer: number = 0;
   /** Tick accumulator for Geologist mountain ore surveying (~35 ticks per tap). */
   geologistSurveyTimer: number = 0;
+  /** Home Castle building index for HQ-stationed Geologist & Scout. */
+  specialistHomeCastleIndex: number | null = null;
+  /** Active Settlers-II HQ specialist mission lifecycle state. */
+  specialistMission: 'idle_in_castle' | 'outbound' | 'working' | 'returning' | null = null;
+  /** Target anchor coordinate (mountain tile for Geologist, border stone for Scout). */
+  specialistAnchorX: number | null = null;
+  specialistAnchorY: number | null = null;
+  /** Brief calm pause counter between Scout exploration steps. */
+  scoutPauseTimer: number = 0;
 
   /** True while the worker is inside their assigned hut (hidden outside, window light ON). */
   isInsideBuilding: boolean = false;

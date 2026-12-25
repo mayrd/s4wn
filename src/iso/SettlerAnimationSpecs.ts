@@ -278,7 +278,7 @@ export function resolveSettlerRole(
 ): SettlerSpriteRole {
   if (kind === UnitKind.Swordsman || kind === UnitKind.SquadLeader) return 'swordsman';
   if (kind === UnitKind.Bowman) return 'archer';
-  if (kind === UnitKind.Geologist) return 'geologist';
+  if (kind === UnitKind.Geologist || kind === UnitKind.Scout) return 'geologist';
   if (carrying) return 'settler_carry';
   if (kind === UnitKind.Worker || Boolean(workTool)) {
     if (workTool === 'axe') return 'woodcutter';
