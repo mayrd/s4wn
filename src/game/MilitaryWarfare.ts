@@ -17,9 +17,16 @@ import { Unit } from './Unit';
 import { UnitManager } from './UnitManager';
 import { UnitKind, UnitState } from './types';
 
+import {
+  MAX_SOLDIER_RANK,
+  getNextRankPromotionCost,
+} from './SoldierRanks';
+
+export { MAX_SOLDIER_RANK };
+
 export interface PromotionCost {
   gold: number;
-  weapons: number;
+  beer: number;
 }
 
 export interface PromotionResult {
@@ -31,7 +38,6 @@ export interface PromotionResult {
 export const SQUAD_LEADER_AURA_RADIUS = 5.5;
 export const SQUAD_LEADER_DAMAGE_MULT = 1.2;
 export const SIEGE_BUILDING_DAMAGE_MULT = 2.2;
-export const MAX_SOLDIER_RANK = 3;
 
 export function getWarMachineLabel(nation: PlayableNation): string {
   switch (nation) {
@@ -49,11 +55,7 @@ export function getWarMachineLabel(nation: PlayableNation): string {
 }
 
 export function getPromotionCost(currentRank: number): PromotionCost | null {
-  if (currentRank >= MAX_SOLDIER_RANK) return null;
-  return {
-    gold: currentRank + 1, // Lv1->2: 1 Gold, Lv2->3: 2 Gold, Lv3->Max: 3 Gold
-    weapons: 1,
-  };
+  return getNextRankPromotionCost(currentRank);
 }
 
 export function canPromoteUnit(unit: Unit): boolean {
@@ -66,7 +68,7 @@ export function canPromoteUnit(unit: Unit): boolean {
   );
 }
 
-/** Promote a soldier by 1 veteran level (Settlers IV Lv 1 -> 2 -> 3) using Gold + Weapons. */
+/** Promote a soldier by 1 rank (Stufe 1 -> 5) using Gold + Beer. */
 export function promoteSoldier(unit: Unit, economy: Economy): PromotionResult {
   if (!canPromoteUnit(unit)) {
     return { ok: false, newRank: unit.rank, reason: 'Already max level or non-promotable unit' };
@@ -75,19 +77,20 @@ export function promoteSoldier(unit: Unit, economy: Economy): PromotionResult {
   if (!cost) {
     return { ok: false, newRank: unit.rank, reason: 'Already max rank' };
   }
+  const owner = unit.ownerId || 1;
   if (
-    economy.getResource(ResourceType.Gold) < cost.gold ||
-    economy.getResource(ResourceType.Weapons) < cost.weapons
+    economy.getResource(ResourceType.Gold, owner) < cost.gold ||
+    economy.getResource(ResourceType.Beer, owner) < cost.beer
   ) {
     return {
       ok: false,
       newRank: unit.rank,
-      reason: `Needs ${cost.gold} Gold & ${cost.weapons} Weapon`,
+      reason: `Needs ${cost.gold} Gold & ${cost.beer} Beer`,
     };
   }
 
-  economy.removeResource(ResourceType.Gold, cost.gold);
-  economy.removeResource(ResourceType.Weapons, cost.weapons);
+  economy.removeResource(ResourceType.Gold, cost.gold, owner);
+  economy.removeResource(ResourceType.Beer, cost.beer, owner);
   unit.rank++;
   unit.hp = unit.getMaxHp();
   return { ok: true, newRank: unit.rank };

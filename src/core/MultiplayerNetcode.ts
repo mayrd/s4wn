@@ -28,6 +28,9 @@ export interface ReplayCommand {
     | 'demolish_building'
     | 'garrison_tower'
     | 'ungarrison_tower'
+    | 'set_tower_garrison_target'
+    | 'launch_tower_assault'
+    | 'promote_castle_soldier'
     | 'gift_resource'
     | 'ping_map';
   payload: Record<string, unknown>;

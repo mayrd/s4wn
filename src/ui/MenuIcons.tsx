@@ -301,3 +301,54 @@ export function CompassMapIcon({ size = 20 }: IconProps) {
     </svg>
   );
 }
+
+/** 5-tier heraldic soldier rank badge (Stufe 1..5: Iron -> Bronze -> Silver -> Gold -> Royal Crown). */
+export function RankBadge({ rank, size = 18 }: { rank: number; size?: number }) {
+  const r = Math.max(0, Math.min(4, Math.floor(rank)));
+  if (r === 0) {
+    return (
+      <svg class={`m-rank-badge is-r${r}`} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 3 L19 6 V12 C19 16.5 16 19.6 12 21.5 C8 19.6 5 16.5 5 12 V6 Z" fill="#6b7684" stroke="#252c33" stroke-width="1.6" stroke-linejoin="round" />
+        <path d="M12 5.4 L16.8 7.5 V11.9 C16.8 15 14.7 17.3 12 18.8 C9.3 17.3 7.2 15 7.2 11.9 V7.5 Z" fill="#8f9aa8" opacity="0.55" />
+      </svg>
+    );
+  }
+  if (r === 1) {
+    return (
+      <svg class={`m-rank-badge is-r${r}`} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 3 L19 6 V12 C19 16.5 16 19.6 12 21.5 C8 19.6 5 16.5 5 12 V6 Z" fill="#8a5526" stroke="#2c1a0a" stroke-width="1.6" stroke-linejoin="round" />
+        <path d="M8.5 14 L12 10 L15.5 14" stroke="#f0be7a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    );
+  }
+  if (r === 2) {
+    return (
+      <svg class={`m-rank-badge is-r${r}`} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 3 L19 6 V12 C19 16.5 16 19.6 12 21.5 C8 19.6 5 16.5 5 12 V6 Z" fill="#4b647e" stroke="#1b2632" stroke-width="1.6" stroke-linejoin="round" />
+        <circle cx="9.2" cy="11.5" r="2.2" fill="#edf4fc" stroke="#2c3e50" stroke-width="0.6" />
+        <circle cx="14.8" cy="11.5" r="2.2" fill="#edf4fc" stroke="#2c3e50" stroke-width="0.6" />
+        <path d="M8.8 16.2 L12 14.2 L15.2 16.2" stroke="#dce8f5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    );
+  }
+  if (r === 3) {
+    return (
+      <svg class={`m-rank-badge is-r${r}`} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 2.8 L19.4 5.8 V12 C19.4 16.7 16.2 19.8 12 21.8 C7.8 19.8 4.6 16.7 4.6 12 V5.8 Z" fill="#9a2c24" stroke="#f5c654" stroke-width="1.8" stroke-linejoin="round" />
+        <circle cx="12" cy="8.5" r="1.9" fill="#ffea92" />
+        <circle cx="8.6" cy="13.2" r="1.75" fill="#ffd447" />
+        <circle cx="15.4" cy="13.2" r="1.75" fill="#ffd447" />
+        <path d="M8.6 17 L15.4 17" stroke="#ffea92" stroke-width="1.4" stroke-linecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg class={`m-rank-badge is-r${r}`} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="10.5" fill="#4f3308" stroke="#ffe072" stroke-width="1.6" />
+      <path d="M5.6 16 L6.8 8.8 L9.8 12 L12 6.8 L14.2 12 L17.2 8.8 L18.4 16 Z" fill="#ffd740" stroke="#7d4f00" stroke-width="1.1" stroke-linejoin="round" />
+      <rect x="5.8" y="16" width="12.4" height="2.2" rx="0.9" fill="#fff0a8" stroke="#7d4f00" stroke-width="0.8" />
+      <circle cx="12" cy="5.6" r="1.1" fill="#fff7c4" />
+    </svg>
+  );
+}
+

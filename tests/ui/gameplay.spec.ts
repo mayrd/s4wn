@@ -124,104 +124,160 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('btn-cancel-mode').click();
     await expect(page.getByTestId('placement-bar')).not.toBeVisible();
 
-    // 5b. Select Player Castle -> starts garrisoned (2/6); Deploy -1 drops to 1/6 and Garrison +1 restores 2/6
+    // 5b. Select Player Castle -> 5/40 stationed, 0 loose soldiers, Castle Gold+Beer Promotion Card works
+    const looseStartCount = await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            unitManager: { getAliveUnits: () => Array<{ canFight: () => boolean; isGarrisoned: () => boolean }> };
+          };
+        };
+      }).s4wnSession!;
+      return s.loop.unitManager.getAliveUnits().filter((u) => u.canFight() && !u.isGarrisoned()).length;
+    });
+    expect(looseStartCount).toBe(0);
+
     await page.mouse.click(195, 422);
     await expect(page.getByTestId('selection-sheet')).toBeVisible();
-    await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
-    await page.getByTestId('btn-ungarrison').click();
-    await expect(page.getByTestId('selection-sheet')).toContainText('1/6');
-    await page.getByTestId('btn-garrison').click();
-    await expect(page.getByTestId('selection-sheet')).toContainText('2/6');
-    await page.getByTestId('btn-close-selection').click();
-    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
-    await page.waitForTimeout(600);
-    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
+    await expect(page.getByTestId('selection-sheet')).toContainText('5/40');
+    await expect(page.getByTestId('castle-promotion-card')).toBeVisible();
+    await page.getByTestId('btn-promote-swordsman-0').click();
+    await expect(page.getByTestId('btn-promote-swordsman-1')).toBeVisible();
 
-    // 5c. Select hostile enemy GuardTower -> Attack button appears, dispatches soldiers & deals real siege damage
-    const targetTowerHpBefore = await page.evaluate(() => {
+    // 5c. Add friendly GuardTower near enemy GuardTower -> test 3/2 role staffing UI & S2 Attack Planner
+    await page.evaluate(() => {
       const s = (window as unknown as {
         s4wnSession?: {
           selectedBuildingIndex: number | null;
           selectedUnitIds: Set<number>;
           syncStore: () => void;
           loop: {
-            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number; x: number; y: number }> };
+            economy: {
+              nextBuildingIndex: number;
+              buildings: Array<{
+                index: number;
+                kind: number;
+                x: number;
+                y: number;
+                hp: number;
+                maxHp: number;
+                constructionProgress: number;
+                isActive: boolean;
+                productionProgress: number;
+                productionCounter: number;
+                inputBuffer: number[];
+                outputBuffer: number[];
+                assignedSettlers: number[];
+                maxSettlers: number;
+                destructionTimer: number | null;
+                destructionProgress: number | null;
+                ownerId: number;
+                garrisonUnitIds: number[];
+                desiredSwordsmen?: number;
+                desiredBowmen?: number;
+              }>;
+              garrisonUnit: (bIdx: number, uId: number) => boolean;
+            };
+            unitManager: {
+              spawnUnit: (kind: number, x: number, y: number) => {
+                id: number;
+                ownerId: number;
+                garrison: (bIdx: number) => void;
+              };
+            };
           };
         };
-      }).s4wnSession;
-      if (!s) throw new Error('Missing window.s4wnSession');
-      const enemyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1 && b.hp > 0);
-      if (!enemyTower) throw new Error('Missing enemy GuardTower');
+      }).s4wnSession!;
+      const enemyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1 && b.hp > 0)!;
+      const friendlyTower = {
+        index: s.loop.economy.nextBuildingIndex++,
+        kind: 18,
+        x: Math.max(4, enemyTower.x - 10),
+        y: enemyTower.y,
+        hp: 300,
+        maxHp: 300,
+        constructionProgress: 1.0,
+        isActive: true,
+        productionProgress: 0,
+        productionCounter: 0,
+        inputBuffer: new Array(29).fill(0),
+        outputBuffer: new Array(29).fill(0),
+        assignedSettlers: [],
+        maxSettlers: 0,
+        destructionTimer: null,
+        destructionProgress: null,
+        ownerId: 1,
+        garrisonUnitIds: [] as number[],
+        desiredSwordsmen: 2,
+        desiredBowmen: 1,
+      };
+      s.loop.economy.buildings.push(friendlyTower);
+      for (let i = 0; i < 2; i++) {
+        const sw = s.loop.unitManager.spawnUnit(1, friendlyTower.x, friendlyTower.y);
+        sw.ownerId = 1;
+        s.loop.economy.garrisonUnit(friendlyTower.index, sw.id);
+        sw.garrison(friendlyTower.index);
+      }
+      const bw = s.loop.unitManager.spawnUnit(2, friendlyTower.x, friendlyTower.y);
+      bw.ownerId = 1;
+      s.loop.economy.garrisonUnit(friendlyTower.index, bw.id);
+      bw.garrison(friendlyTower.index);
+
+      s.selectedUnitIds.clear();
+      s.selectedBuildingIndex = friendlyTower.index;
+      s.syncStore();
+    });
+    await expect(page.getByTestId('tower-garrison-card')).toBeVisible();
+    await page.getByTestId('btn-tower-sword-plus').click();
+    await expect(page.getByTestId('tower-sword-target')).toHaveText('3');
+    await page.getByTestId('btn-tower-bow-plus').click();
+    await expect(page.getByTestId('tower-bow-target')).toHaveText('2');
+
+    // Select hostile enemy GuardTower -> S2 Tower Assault Planner dispatches spare Swordsmen (keeps >= 1 defender)
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          selectedBuildingIndex: number | null;
+          selectedUnitIds: Set<number>;
+          syncStore: () => void;
+          loop: {
+            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number }> };
+          };
+        };
+      }).s4wnSession!;
+      const enemyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1 && b.hp > 0)!;
       s.selectedUnitIds.clear();
       s.selectedBuildingIndex = enemyTower.index;
       s.syncStore();
-      return enemyTower.hp;
     });
-    await expect(page.getByTestId('selection-sheet')).toBeVisible();
+    await expect(page.getByTestId('tower-attack-card')).toBeVisible();
     await expect(page.getByTestId('btn-attack-building')).toBeVisible();
     await page.getByTestId('btn-attack-building').click();
 
-    const siegeResult = await page.evaluate(() => {
+    const assaultCheck = await page.evaluate(() => {
       const s = (window as unknown as {
         s4wnSession?: {
-          loop: {
-            state: { ticks: number };
-            update: (dt: number) => void;
-            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; hp: number; x: number; y: number }> };
-            unitManager: {
-              getAliveUnits: () => Array<{
-                id: number;
-                ownerId: number;
-                x: number;
-                y: number;
-                stance: number;
-                path: unknown;
-                attackBuildingIndex: number | null;
-                garrisonBuildingIndex: number | null;
-              }>;
-            };
-          };
           clearSelection: () => void;
+          loop: {
+            economy: { buildings: Array<{ index: number; kind: number; ownerId: number; garrisonUnitIds?: number[] }> };
+            unitManager: { getAliveUnits: () => Array<{ ownerId: number; assaultTargetBuildingIndex: number | null }> };
+          };
         };
       }).s4wnSession!;
-      const tower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1) ??
-        s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId === 1)!;
-      const aliveUnits = s.loop.unitManager.getAliveUnits();
-      const assigned = aliveUnits.filter(
-        (u) => u.ownerId === 1 && u.attackBuildingIndex === tower.index,
-      );
-      const aggressiveCount = assigned.filter((u) => u.stance === 0).length;
-
-      // Clear outdoor enemy guards within 9 tiles so the positioned attacker directly sieges the tower
-      for (const u of aliveUnits) {
-        if (
-          u.ownerId !== 1 &&
-          u.garrisonBuildingIndex === null &&
-          Math.hypot(u.x - tower.x, u.y - tower.y) <= 9
-        ) {
-          u.x = 1;
-          u.y = 1;
-          u.path = null;
-        }
-      }
-      if (assigned.length > 0) {
-        assigned[0].x = tower.x - 2;
-        assigned[0].y = tower.y;
-      }
-      for (let t = 0; t < 12; t++) {
-        s.loop.update(0.4);
-      }
+      const enemyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId !== 1)!;
+      const friendlyTower = s.loop.economy.buildings.find((b) => b.kind === 18 && b.ownerId === 1)!;
+      const marching = s.loop.unitManager
+        .getAliveUnits()
+        .filter((u) => u.ownerId === 1 && u.assaultTargetBuildingIndex === enemyTower.index).length;
       s.clearSelection();
       return {
-        assignedCount: assigned.length,
-        aggressiveCount,
-        hpAfter: tower.hp,
-        ownerAfter: tower.ownerId,
+        marching,
+        remainingInFriendlyTower: friendlyTower.garrisonUnitIds?.length ?? 0,
       };
     });
-    expect(siegeResult.assignedCount).toBeGreaterThan(0);
-    expect(siegeResult.aggressiveCount).toBe(siegeResult.assignedCount);
-    expect(siegeResult.hpAfter < targetTowerHpBefore || siegeResult.ownerAfter === 1).toBe(true);
+    expect(assaultCheck.marching).toBeGreaterThan(0);
+    expect(assaultCheck.remainingInFriendlyTower).toBeGreaterThanOrEqual(1);
+    await expect(page.getByTestId('selection-sheet')).not.toBeVisible();
 
     // 5d. Select a local Sawmill with inputs, output stack, and active worker -> production telemetry renders accurately
     await page.evaluate(() => {

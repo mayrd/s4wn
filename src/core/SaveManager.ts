@@ -102,6 +102,11 @@ export class SaveManager {
             experience: u.experience ?? 0,
             dyingTimer: u.dyingTimer,
             garrisonBuildingIndex: u.garrisonBuildingIndex ?? null,
+            assaultTargetBuildingIndex: u.assaultTargetBuildingIndex ?? null,
+            homeBuildingIndex: u.homeBuildingIndex ?? null,
+            duelPartnerId: u.duelPartnerId ?? null,
+            duelBuildingIndex: u.duelBuildingIndex ?? null,
+            isReturningToGarrison: u.isReturningToGarrison ?? false,
             carrying: u.carrying ? { ...u.carrying } : null,
             patrolRoute: u.patrolRoute ? { ...u.patrolRoute } : null,
             attackMoveTarget: u.attackMoveTarget ? { ...u.attackMoveTarget } : null,
@@ -182,6 +187,11 @@ export class SaveManager {
       unit.experience = typeof u.experience === 'number' ? u.experience : 0;
       unit.dyingTimer = typeof u.dyingTimer === 'number' ? u.dyingTimer : null;
       unit.garrisonBuildingIndex = typeof u.garrisonBuildingIndex === 'number' ? u.garrisonBuildingIndex : null;
+      unit.assaultTargetBuildingIndex = typeof u.assaultTargetBuildingIndex === 'number' ? u.assaultTargetBuildingIndex : null;
+      unit.homeBuildingIndex = typeof u.homeBuildingIndex === 'number' ? u.homeBuildingIndex : null;
+      unit.duelPartnerId = typeof u.duelPartnerId === 'number' ? u.duelPartnerId : null;
+      unit.duelBuildingIndex = typeof u.duelBuildingIndex === 'number' ? u.duelBuildingIndex : null;
+      unit.isReturningToGarrison = Boolean(u.isReturningToGarrison);
       unit.carrying = u.carrying && typeof u.carrying.resource === 'number'
         ? { resource: u.carrying.resource, amount: Number(u.carrying.amount) || 1 }
         : null;

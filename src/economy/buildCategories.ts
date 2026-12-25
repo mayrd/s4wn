@@ -56,6 +56,7 @@ export const BUILD_MENU_ITEMS: Record<Exclude<BuildSubTab, 'decor'>, ReadonlyArr
     { kind: BuildingType.Farm, icon: '🌾' },
     { kind: BuildingType.Mill, icon: '🌬️' },
     { kind: BuildingType.Bakery, icon: '🍞' },
+    { kind: BuildingType.Brewery, icon: '🍺' },
     { kind: BuildingType.SheepRanch, icon: '🐑' },
     { kind: BuildingType.Butcher, icon: '🥩' },
   ],

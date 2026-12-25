@@ -98,6 +98,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   eco.resources[ResourceType.IronIngots] = 4;
   eco.resources[ResourceType.Coal] = 4;
   eco.resources[ResourceType.Weapons] = 4;
+  eco.resources[ResourceType.Beer] = 2;
 
   if (nation === 'vikings') {
     eco.resources[ResourceType.Wood] = 32;
@@ -125,8 +126,14 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
   const py = Math.floor(map.height * 0.28);
   const p1Castle = addCompletedBuilding(eco, BuildingType.Castle, px, py, PLAYER_ID);
 
-  // Starting Castle garrison (1 Swordsman + 1 Bowman = 2/6) so Castle banner & defense start active
-  for (const kind of [UnitKind.Swordsman, UnitKind.Bowman]) {
+  // Starting Castle garrison (3 Swordsmen + 2 Bowmen = 5; 0 loose soldiers on meadow)
+  for (const kind of [
+    UnitKind.Swordsman,
+    UnitKind.Swordsman,
+    UnitKind.Swordsman,
+    UnitKind.Bowman,
+    UnitKind.Bowman,
+  ]) {
     const g = loop.unitManager.spawnUnit(kind, p1Castle.x, p1Castle.y);
     g.ownerId = PLAYER_ID;
     g.stance = UnitStance.Defensive;
@@ -140,7 +147,7 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     eco.logistics.spawnItem(ResourceType.Stone, px - 1, py - 2);
   }
 
-  // Starting settlers (19 Settlers + 4 Workers = 23 civilians) & small escort (+ 2 Castle garrison = 28)
+  // Starting settlers (19 Settlers + 4 Workers = 23 civilians + 5 Castle garrison = 28)
   const pUnits: Array<[UnitKind, number, number]> = [
     [UnitKind.Settler, px + 2, py + 1],
     [UnitKind.Settler, px + 3, py + 1],
@@ -165,23 +172,18 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     [UnitKind.Worker, px - 2, py + 2],
     [UnitKind.Worker, px - 3, py + 1],
     [UnitKind.Worker, px - 3, py + 2],
-    [UnitKind.Swordsman, px + 3, py + 4],
-    [UnitKind.Swordsman, px + 4, py + 4],
-    [UnitKind.Bowman, px + 2, py + 4],
   ];
   for (const [kind, ux, uy] of pUnits) {
     const u = loop.unitManager.spawnUnit(kind, ux, uy);
     u.ownerId = PLAYER_ID;
-    u.stance = kind === UnitKind.Swordsman || kind === UnitKind.Bowman
-      ? UnitStance.Aggressive
-      : UnitStance.Passive;
+    u.stance = UnitStance.Passive;
   }
 
   // ── Player 2 (Enemy Outpost) — NE quadrant ──────────────────────────
   const ex = Math.floor(map.width * 0.72);
   const ey = Math.floor(map.height * 0.72);
   const p2Castle = addCompletedBuilding(eco, BuildingType.Castle, ex, ey, ENEMY_ID);
-  for (const kind of [UnitKind.Swordsman, UnitKind.Bowman]) {
+  for (const kind of [UnitKind.Swordsman, UnitKind.Swordsman, UnitKind.Bowman]) {
     const g = loop.unitManager.spawnUnit(kind, p2Castle.x, p2Castle.y);
     g.ownerId = ENEMY_ID;
     g.stance = UnitStance.StandGround;
@@ -189,24 +191,15 @@ export function createRomanSkirmish(config: SkirmishConfig = DEFAULT_CONFIG): Ga
     g.garrison(p2Castle.index);
   }
   const enemyTower = addCompletedBuilding(eco, BuildingType.GuardTower, ex - 6, ey - 5, ENEMY_ID);
-
-  const eUnits: Array<[UnitKind, number, number]> = [
-    [UnitKind.Swordsman, ex - 4, ey - 4],
-    [UnitKind.Swordsman, ex - 3, ey - 5],
-    [UnitKind.Swordsman, ex - 2, ey - 2],
-    [UnitKind.Bowman, ex - 5, ey - 3],
-  ];
-  for (const [kind, ux, uy] of eUnits) {
-    const u = loop.unitManager.spawnUnit(kind, ux, uy);
-    u.ownerId = ENEMY_ID;
-    u.stance = UnitStance.StandGround;
+  enemyTower.desiredSwordsmen = 2;
+  enemyTower.desiredBowmen = 1;
+  for (const kind of [UnitKind.Swordsman, UnitKind.Swordsman, UnitKind.Bowman]) {
+    const tg = loop.unitManager.spawnUnit(kind, enemyTower.x, enemyTower.y);
+    tg.ownerId = ENEMY_ID;
+    tg.stance = UnitStance.StandGround;
+    eco.garrisonUnit(enemyTower.index, tg.id);
+    tg.garrison(enemyTower.index);
   }
-  // Garrison 1 starting defender inside the enemy GuardTower so it holds territory
-  const towerGuard = loop.unitManager.spawnUnit(UnitKind.Swordsman, enemyTower.x, enemyTower.y);
-  towerGuard.ownerId = ENEMY_ID;
-  towerGuard.stance = UnitStance.StandGround;
-  eco.garrisonUnit(enemyTower.index, towerGuard.id);
-  towerGuard.garrison(enemyTower.index);
 
   if (config.difficulty) {
     loop.enemyAI.setDifficulty(config.difficulty);
@@ -399,8 +392,16 @@ export function recruitPlayerUnit(
   if (kind === UnitKind.Geologist) {
     unit.workTool = 'hammer';
   }
-  // March newly recruited soldiers to the Barracks rally point if configured
+  // S2×S4 hybrid warfare: recruited Swordsmen & Bowmen march directly into Castle HQ
   if (
+    (kind === UnitKind.Swordsman || kind === UnitKind.Bowman) &&
+    castle
+  ) {
+    unit.homeBuildingIndex = castle.index;
+    unit.garrisonTargetBuildingIndex = castle.index;
+    unit.stance = UnitStance.Defensive;
+    loop.unitManager.moveUnitTo(unit.id, castle.x, castle.y, loop.map);
+  } else if (
     unit.canFight() &&
     spawnBuilding.kind === BuildingType.Barracks &&
     spawnBuilding.workCenterX !== undefined &&

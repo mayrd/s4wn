@@ -185,6 +185,16 @@ function renderResourceGlyph(resource: ResourceType) {
           <path d="M6.2 9.2 C5.8 10.4 6.2 11.6 7.2 12.2" stroke="#bce6ff" stroke-width="1.1" stroke-linecap="round" />
         </>
       );
+    case ResourceType.Beer:
+      return (
+        <>
+          <rect x="3.5" y="5" width="7.8" height="9" rx="1.3" fill="#d99428" stroke="#5e370a" stroke-width="1" />
+          <path d="M11.3 6.8 H13 C13.7 6.8 14.1 7.4 14.1 8.2 V10.6 C14.1 11.4 13.7 12 13 12 H11.3" stroke="#5e370a" stroke-width="1.1" fill="none" />
+          <path d="M3.2 5.2 C3 3.4 4.8 2.6 6.2 3.2 C7 2.2 8.8 2.2 9.6 3.2 C10.8 2.8 12 3.8 11.4 5.2 Z" fill="#fff7df" stroke="#b59457" stroke-width="0.7" />
+          <line x1="5.6" y1="6.8" x2="5.6" y2="12.2" stroke="#f7cb6a" stroke-width="1" stroke-linecap="round" />
+          <line x1="8.4" y1="7" x2="8.4" y2="12" stroke="#9e6212" stroke-width="0.8" stroke-linecap="round" />
+        </>
+      );
     case ResourceType.Honey:
       return (
         <>

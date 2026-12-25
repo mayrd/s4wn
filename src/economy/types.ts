@@ -28,10 +28,11 @@ export enum ResourceType {
   Mead = 17,
   Wine = 18,
   Livestock = 19,
+  Beer = 20,
 }
-export const RESOURCE_COUNT = 29; // max discriminant + 1 (20 valid + 9 gaps)
+export const RESOURCE_COUNT = 29; // max discriminant + 1 (21 valid + 8 gaps)
 
-/** All 20 valid resource types in logical economy display order. */
+/** All 21 valid resource types in logical economy display order. */
 export const ALL_RESOURCES: readonly ResourceType[] = [
   ResourceType.Wood,
   ResourceType.Planks,
@@ -48,6 +49,7 @@ export const ALL_RESOURCES: readonly ResourceType[] = [
   ResourceType.Livestock,
   ResourceType.Meat,
   ResourceType.Water,
+  ResourceType.Beer,
   ResourceType.Honey,
   ResourceType.Mead,
   ResourceType.Wine,
@@ -164,9 +166,10 @@ export enum BuildingType {
   SmallTemple = 85,
   LargeTemple = 86,
   SheepRanch = 87,
+  Brewery = 88,
 }
 
-export const BUILDING_COUNT = 88;
+export const BUILDING_COUNT = 89;
 
 // ── Valid Building Discriminants ────────────────────────────────────
 export const VALID_BUILDING_DISCRIMINANTS: number[] = [
@@ -174,7 +177,7 @@ export const VALID_BUILDING_DISCRIMINANTS: number[] = [
   18, 19, 20, 21, 22, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38, 39,
   40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56,
   57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
-  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87,
+  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
 ];
 
 // ── Building Names (indexed by discriminant) ───────────────────────
@@ -205,7 +208,7 @@ export const BUILDING_NAMES: string[] = [
   "Trojan Farm", "Marketplace", "Landing Dock", "Vineyard",
   "Storage Yard",
   "Small Residence", "Medium Residence", "Large Residence",
-  "Small Temple", "Large Temple", "Sheep Ranch",
+  "Small Temple", "Large Temple", "Sheep Ranch", "Brewery",
 ];
 
 // ── Utility Functions ──────────────────────────────────────────────
@@ -224,6 +227,7 @@ export function resourceName(r: ResourceType | number): string {
     5: "Sulfur", 6: "Fish", 7: "Grain", 8: "Meat", 9: "Water",
     10: "Honey", 11: "Planks", 12: "Tools", 13: "Weapons", 14: "Bread",
     15: "Flour", 16: "Iron Ingots", 17: "Mead", 18: "Wine", 19: "Livestock",
+    20: "Beer",
   };
   const disc = typeof r === 'number' ? r : (r as number);
   return names[disc] || `Resource#${disc}`;
@@ -288,6 +292,7 @@ export function buildCost(kind: BuildingType): CostItem[] {
     case BuildingType.MediumResidence: return [{ resource: ResourceType.Planks, amount: 7 }, { resource: ResourceType.Stone, amount: 4 }];
     case BuildingType.LargeResidence: return [{ resource: ResourceType.Planks, amount: 10 }, { resource: ResourceType.Stone, amount: 6 }];
     case BuildingType.StorageYard: return [{ resource: ResourceType.Planks, amount: 4 }, { resource: ResourceType.Stone, amount: 1 }];
+    case BuildingType.Brewery: return [{ resource: ResourceType.Planks, amount: 4 }, { resource: ResourceType.Stone, amount: 2 }];
     case BuildingType.Storehouse: return [{ resource: ResourceType.Planks, amount: 8 }, { resource: ResourceType.Stone, amount: 4 }];
     case BuildingType.Marketplace: return [{ resource: ResourceType.Planks, amount: 4 }, { resource: ResourceType.Stone, amount: 2 }];
     case BuildingType.Shipyard: return [{ resource: ResourceType.Planks, amount: 5 }, { resource: ResourceType.Stone, amount: 2 }];
@@ -352,6 +357,9 @@ export function buildingInputs(kind: BuildingType): ProdIO[] {
     // ── Food Production ──
     case BuildingType.Bakery: return [
       { resource: ResourceType.Flour, amount: 1 }, { resource: ResourceType.Water, amount: 1 },
+    ];
+    case BuildingType.Brewery: return [
+      { resource: ResourceType.Grain, amount: 1 }, { resource: ResourceType.Water, amount: 1 },
     ];
     case BuildingType.Mill: return [{ resource: ResourceType.Grain, amount: 3 }];
     case BuildingType.Butcher:
@@ -418,6 +426,7 @@ export function buildingOutputs(kind: BuildingType): ProdIO[] {
     case BuildingType.Toolsmith: return [{ resource: ResourceType.Tools, amount: 1 }];
     case BuildingType.Weaponsmith: return [{ resource: ResourceType.Weapons, amount: 1 }];
     case BuildingType.Bakery: return [{ resource: ResourceType.Bread, amount: 1 }];
+    case BuildingType.Brewery: return [{ resource: ResourceType.Beer, amount: 1 }];
     case BuildingType.Butcher: return [{ resource: ResourceType.Meat, amount: 2 }];
     case BuildingType.Mill: return [{ resource: ResourceType.Flour, amount: 1 }];
     case BuildingType.Farm: return [{ resource: ResourceType.Grain, amount: 2 }];
@@ -547,6 +556,7 @@ export function productionInterval(kind: BuildingType): number {
     case BuildingType.LargeTemple: return 30;
     case BuildingType.Apiary: return 25;
     case BuildingType.MeadMaker: return 35;
+    case BuildingType.Brewery: return 22;
     default: return 0;
   }
 }
@@ -572,6 +582,8 @@ export function buildTime(kind: BuildingType): number {
     case BuildingType.Toolsmith:
     case BuildingType.Bakery:
       return 35;
+    case BuildingType.Brewery:
+      return 32;
     case BuildingType.Butcher:
     case BuildingType.Mill:
     case BuildingType.SheepRanch:
@@ -651,7 +663,7 @@ export function requiredTool(kind: BuildingType): ToolKind | null {
 /** Building category for nation cost modifiers */
 export function buildingCategory(kind: BuildingType): BuildingCategory {
   switch (kind) {
-    case BuildingType.Farm: case BuildingType.Mill: case BuildingType.Bakery:
+    case BuildingType.Farm: case BuildingType.Mill: case BuildingType.Bakery: case BuildingType.Brewery:
     case BuildingType.Fisherman: case BuildingType.Butcher: case BuildingType.Slaughterhouse:
     case BuildingType.SheepRanch: case BuildingType.PigRanch: case BuildingType.GoatRanch:
     case BuildingType.GooseRanch: case BuildingType.DonkeyRanch:
@@ -669,22 +681,36 @@ export function buildingCategory(kind: BuildingType): BuildingCategory {
   }
 }
 
-/** Garrison capacity: max soldiers this building can hold */
-export function garrisonCapacity(kind: BuildingType): number {
+export interface GarrisonRoleLimits {
+  maxSwordsmen: number;
+  maxBowmen: number;
+  total: number;
+}
+
+/** Per-role garrison limits for Settlers II × IV hybrid military buildings. */
+export function garrisonRoleLimits(kind: BuildingType): GarrisonRoleLimits {
   switch (kind) {
-    case BuildingType.GuardTower: return 1;
+    case BuildingType.GuardTower:
+      return { maxSwordsmen: 3, maxBowmen: 2, total: 5 };
     case BuildingType.Fortress:
     case BuildingType.DarkFortress:
-      return 3;
-    case BuildingType.Castle: return 6;
+      return { maxSwordsmen: 5, maxBowmen: 3, total: 8 };
+    case BuildingType.Castle:
+      return { maxSwordsmen: 40, maxBowmen: 40, total: 40 };
     case BuildingType.Colosseum:
     case BuildingType.Amphitheater:
-      return 2;
+      return { maxSwordsmen: 2, maxBowmen: 0, total: 2 };
     case BuildingType.Runestone:
     case BuildingType.Observatory:
-      return 1;
-    default: return 0;
+      return { maxSwordsmen: 1, maxBowmen: 0, total: 1 };
+    default:
+      return { maxSwordsmen: 0, maxBowmen: 0, total: 0 };
   }
+}
+
+/** Garrison capacity: max soldiers this building can hold */
+export function garrisonCapacity(kind: BuildingType): number {
+  return garrisonRoleLimits(kind).total;
 }
 
 /** Maximum hit points */
@@ -730,6 +756,7 @@ export function maxHp(kind: BuildingType): number {
       return 100;
     case BuildingType.RoadLayer: return 80;
     case BuildingType.Distillery: return 120;
+    case BuildingType.Brewery: return 130;
     default: return 150;
   }
 }

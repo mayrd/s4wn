@@ -201,6 +201,7 @@ export type BuildingMechanismKind =
   | 'fisherman'
   | 'butcher'
   | 'ranch'
+  | 'brewery'
   | 'residence'
   | 'construction'
   | 'none';
@@ -859,6 +860,9 @@ export function classifyBuildingMechanism(kind: BuildingType): BuildingMechanism
     case BuildingType.SheepRanch:
     case BuildingType.DonkeyRanch:
       return 'ranch';
+    case BuildingType.Brewery:
+    case BuildingType.MeadMaker:
+      return 'brewery';
     case BuildingType.SmallResidence:
     case BuildingType.MediumResidence:
     case BuildingType.LargeResidence:
@@ -874,6 +878,7 @@ const INDOOR_WORKSHOP_KINDS = new Set<BuildingMechanismKind>([
   'bakery',
   'butcher',
   'ranch',
+  'brewery',
   'smelter',
   'forge',
   'mine',
@@ -992,6 +997,7 @@ export function pickAllowedBuildingIdleVariants(
     case 'smelter':
     case 'sawmill':
     case 'butcher':
+    case 'brewery':
     case 'residence':
       return ['chimney_wisp', 'ember_breathe', 'roof_bird', 'breeze_sway', 'courtyard_flutter'];
     case 'mill':

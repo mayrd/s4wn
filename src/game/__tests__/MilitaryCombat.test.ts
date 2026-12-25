@@ -33,29 +33,31 @@ describe('Military & Combat System', () => {
     test('Swordsman has correct base stats', () => {
       const um = new UnitManager();
       const s = um.spawnUnit(UnitKind.Swordsman, 0, 0);
-      expect(s.getMaxHp()).toBe(150);
-      expect(s.getAttackDamage()).toBe(25);
-      expect(s.getAttackRange()).toBe(1);
-      expect(s.getAttackInterval()).toBe(60);
+      expect(s.getMaxHp()).toBe(140);
+      expect(s.getAttackDamage()).toBe(22);
+      expect(s.getAttackRange()).toBe(1.15);
+      expect(s.getAttackInterval()).toBe(58);
     });
 
     test('Bowman has ranged attack', () => {
       const um = new UnitManager();
       const b = um.spawnUnit(UnitKind.Bowman, 0, 0);
-      expect(b.getAttackRange()).toBe(5);
-      expect(b.getAttackInterval()).toBe(45);
+      expect(b.getAttackRange()).toBe(7.5);
+      expect(b.getAttackInterval()).toBe(46);
     });
 
-    test('rank increases attack damage by 5 per rank', () => {
+    test('rank increases attack damage across all 5 tiers', () => {
       const um = new UnitManager();
       const s = um.spawnUnit(UnitKind.Swordsman, 0, 0);
-      expect(s.getAttackDamage()).toBe(25);
+      expect(s.getAttackDamage()).toBe(22);
       s.rank = 1;
-      expect(s.getAttackDamage()).toBe(30);
+      expect(s.getAttackDamage()).toBe(29);
       s.rank = 2;
-      expect(s.getAttackDamage()).toBe(35);
+      expect(s.getAttackDamage()).toBe(38);
       s.rank = 3;
-      expect(s.getAttackDamage()).toBe(40);
+      expect(s.getAttackDamage()).toBe(48);
+      s.rank = 4;
+      expect(s.getAttackDamage()).toBe(62);
     });
 
     test('addExperience promotes unit when threshold reached', () => {
@@ -176,8 +178,10 @@ describe('Military & Combat System', () => {
       economy.resources[ResourceType.Planks] = 50;
       economy.resources[ResourceType.Stone] = 50;
       const building = economy.tryPlaceBuilding(BuildingType.GuardTower, 5, 5, makeBuildableMap(10, 10, 1), 1)!;
-      expect(economy.garrisonUnit(building.index, 1)).toBe(true);
-      expect(economy.garrisonUnit(building.index, 2)).toBe(false); // capacity=1
+      for (let i = 1; i <= 5; i++) {
+        expect(economy.garrisonUnit(building.index, i)).toBe(true);
+      }
+      expect(economy.garrisonUnit(building.index, 6)).toBe(false); // capacity=5 (3 Swordsmen + 2 Bowmen)
     });
 
     test('Economy.ungarrisonUnit removes unit from garrison', () => {
@@ -206,13 +210,13 @@ describe('Military & Combat System', () => {
       expect(settler.isGarrisoned()).toBe(false);
     });
 
-    test('UnitManager.tickGarrisons makes units attack nearby enemies', () => {
+    test('UnitManager.tickGarrisons skips Swordsman/Bowman (handled by TowerWarfare) and targets enemies for SquadLeader', () => {
       const um = new UnitManager();
       const economy = new Economy();
       economy.resources[ResourceType.Planks] = 50;
       economy.resources[ResourceType.Stone] = 50;
       const tower = economy.tryPlaceBuilding(BuildingType.GuardTower, 5, 5, makeBuildableMap(10, 10, 1), 1)!;
-      const garrisoned = um.spawnUnit(UnitKind.Swordsman, 5, 5);
+      const garrisoned = um.spawnUnit(UnitKind.SquadLeader, 5, 5);
       um.garrisonUnit(garrisoned.id, tower.index);
       const enemy = um.spawnUnit(UnitKind.Swordsman, 8, 5); // within range
 

@@ -137,6 +137,17 @@ export const PRODUCTION_CHAINS: readonly ProductionChainDef[] = [
     ],
   },
   {
+    id: 'beer',
+    title: 'Beer & Soldier Promotions',
+    icon: '🍺',
+    accent: '#f5b963',
+    steps: [
+      { building: BuildingType.Farm, inputs: [], outputs: [ResourceType.Grain] },
+      { building: BuildingType.Waterworks, inputs: [], outputs: [ResourceType.Water] },
+      { building: BuildingType.Brewery, inputs: [ResourceType.Grain, ResourceType.Water], outputs: [ResourceType.Beer] },
+    ],
+  },
+  {
     id: 'divine_romans',
     title: 'Roman Wine & Mana',
     icon: '🍷',
