@@ -386,9 +386,11 @@ describe('maxSettlers', () => {
     expect(maxSettlers(BuildingType.Castle)).toBe(3);
   });
 
-  test('Sawmill/Farm/Mill/Bakery allow up to 2', () => {
-    expect(maxSettlers(BuildingType.Sawmill)).toBe(2);
-    expect(maxSettlers(BuildingType.Farm)).toBe(2);
+  test('production buildings allow 1 settler (Sawmill/Farm/Mill/Bakery)', () => {
+    expect(maxSettlers(BuildingType.Sawmill)).toBe(1);
+    expect(maxSettlers(BuildingType.Farm)).toBe(1);
+    expect(maxSettlers(BuildingType.Mill)).toBe(1);
+    expect(maxSettlers(BuildingType.Bakery)).toBe(1);
   });
 
   test('default is 1 settler', () => {

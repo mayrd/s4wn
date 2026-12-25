@@ -153,7 +153,7 @@
         "requiredTool": "saw",
         "garrisonCapacity": 0,
         "maxHp": 120,
-        "maxSettlers": 2
+        "maxSettlers": 1
       },
       "stonecutter": {
         "category": "basic",
@@ -233,7 +233,7 @@
         "requiredTool": "rolling_pin",
         "garrisonCapacity": 0,
         "maxHp": 120,
-        "maxSettlers": 2
+        "maxSettlers": 1
       },
       "butcher": {
         "category": "food",
@@ -265,7 +265,7 @@
         "requiredTool": "rolling_pin",
         "garrisonCapacity": 0,
         "maxHp": 120,
-        "maxSettlers": 2
+        "maxSettlers": 1
       },
       "farm": {
         "category": "food",
@@ -281,7 +281,7 @@
         "requiredTool": null,
         "garrisonCapacity": 0,
         "maxHp": 100,
-        "maxSettlers": 2
+        "maxSettlers": 1
       },
       "fisherman": {
         "category": "food",
