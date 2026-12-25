@@ -330,22 +330,80 @@ describe('Widelands-inspired gameplay systems', () => {
       expect(evaluateBuildingStatus({ ...base, inputBuffer: new Array(RESOURCE_COUNT).fill(0) }, 0)).toBe('no_inputs');
     });
 
-    it('enforces generous isometric and tile spacing between buildings & decorations', async () => {
+    it('enforces tighter isotropic spacing with walkable corridors between buildings & decorations', async () => {
       const {
         hasBuildingCorridorClearance,
         getMinBuildingCenterSpacing,
         hasDecorationBuildingClearance,
+        getBuildingFootprintRadius,
+        scanBuildSpotsInBounds,
       } = await import('../BuildCapabilities');
+      const { Pathfinder } = await import('../Pathfinder');
       const map = makeFlatMap(30, 30, 1);
       const castle = { kind: BuildingType.Castle, x: 15, y: 15, hp: 500, ownerId: 1 };
       const buildings = [castle];
 
-      expect(getMinBuildingCenterSpacing(BuildingType.Castle, BuildingType.Woodcutter)).toBeCloseTo(4.5, 5);
+      expect(getMinBuildingCenterSpacing(BuildingType.Castle, BuildingType.Woodcutter)).toBeCloseTo(3.05, 5);
       expect(evaluateTileCapability(map, buildings, 17, 15, 1, BuildingType.Woodcutter)).toBe('none');
-      expect(evaluateTileCapability(map, buildings, 18, 18, 1, BuildingType.Woodcutter)).toBe('none');
+      expect(evaluateTileCapability(map, buildings, 17, 17, 1, BuildingType.Woodcutter)).toBe('none');
+      expect(evaluateTileCapability(map, buildings, 18, 16, 1, BuildingType.Woodcutter)).toBe('flat');
       expect(hasBuildingCorridorClearance(20, 15, buildings, BuildingType.Woodcutter)).toBe(true);
       expect(hasDecorationBuildingClearance(17, 15, buildings)).toBe(false);
       expect(hasDecorationBuildingClearance(19, 15, buildings)).toBe(true);
+
+      // Strictly isotropic 8-direction symmetry around a Sawmill at (15, 15)
+      const sawmillCenter = [{ kind: BuildingType.Sawmill, x: 15, y: 15, hp: 150, ownerId: 1 }];
+      const axisPass = [
+        hasBuildingCorridorClearance(18, 15, sawmillCenter, BuildingType.Sawmill),
+        hasBuildingCorridorClearance(12, 15, sawmillCenter, BuildingType.Sawmill),
+        hasBuildingCorridorClearance(15, 18, sawmillCenter, BuildingType.Sawmill),
+        hasBuildingCorridorClearance(15, 12, sawmillCenter, BuildingType.Sawmill),
+      ];
+      expect(axisPass).toEqual([true, true, true, true]);
+      const diagSame = [
+        hasBuildingCorridorClearance(17, 17, sawmillCenter, BuildingType.Sawmill),
+        hasBuildingCorridorClearance(13, 17, sawmillCenter, BuildingType.Sawmill),
+        hasBuildingCorridorClearance(17, 13, sawmillCenter, BuildingType.Sawmill),
+        hasBuildingCorridorClearance(13, 13, sawmillCenter, BuildingType.Sawmill),
+      ];
+      expect(new Set(diagSame).size).toBe(1);
+
+      // Tightly placed village cluster must always leave a walkable corridor for settlers
+      const cluster = [
+        { kind: BuildingType.SmallResidence, x: 10, y: 10, hp: 100, ownerId: 1 },
+        { kind: BuildingType.SmallResidence, x: 13, y: 10, hp: 100, ownerId: 1 },
+        { kind: BuildingType.Sawmill, x: 10, y: 13, hp: 120, ownerId: 1 },
+        { kind: BuildingType.Sawmill, x: 13, y: 13, hp: 120, ownerId: 1 },
+      ];
+      expect(hasBuildingCorridorClearance(13, 10, [cluster[0]], BuildingType.SmallResidence)).toBe(true);
+      expect(hasBuildingCorridorClearance(13, 13, [cluster[2]], BuildingType.Sawmill)).toBe(true);
+      map.syncBuildingBlockers(cluster.map((b) => ({ x: b.x, y: b.y, hp: b.hp, radius: getBuildingFootprintRadius(b.kind) })));
+      const northToSouth = Pathfinder.findPath(map, { x: 11, y: 8 }, { x: 11, y: 15 });
+      expect(northToSouth).toBeDefined();
+      expect(northToSouth!.getTiles().every((t) => !map.isBlockedByBuilding(t.x, t.y))).toBe(true);
+      const westToEast = Pathfinder.findPath(map, { x: 8, y: 11 }, { x: 15, y: 11 });
+      expect(westToEast).toBeDefined();
+      expect(westToEast!.getTiles().every((t) => !map.isBlockedByBuilding(t.x, t.y))).toBe(true);
+
+      // Uniform Bau-Raster: step=1 matches isBuildingCompatibleWithTile 1:1 on every tile
+      const exactSpots = scanBuildSpotsInBounds(map, cluster, BuildingType.SmallResidence, 6, 18, 6, 18, 1, 1);
+      const exactSet = new Set(exactSpots.map((s) => `${s.x},${s.y}`));
+      for (let y = 6; y <= 18; y++) {
+        for (let x = 6; x <= 18; x++) {
+          const ok = isBuildingCompatibleWithTile(BuildingType.SmallResidence, map, cluster, x, y, 1);
+          expect(exactSet.has(`${x},${y}`)).toBe(ok);
+        }
+      }
+
+      // Uniform Bau-Raster: step=2 NEVER zigzags off-lattice (even next to forests, mountains, or buildings)
+      map.get(17, 17)!.terrain = Terrain.Forest;
+      map.get(18, 17)!.terrain = Terrain.Mountain;
+      const latticeSpots = scanBuildSpotsInBounds(map, cluster, BuildingType.SmallResidence, 4, 24, 4, 24, 1, 2);
+      expect(latticeSpots.length).toBeGreaterThan(20);
+      for (const s of latticeSpots) {
+        expect(s.x % 2).toBe(0);
+        expect(s.y % 2).toBe(0);
+      }
 
       const spot = findBestPlacement(map, buildings, BuildingType.Sawmill, { x: 15, y: 15 }, 14, 1);
       expect(spot).not.toBeNull();
@@ -360,7 +418,7 @@ describe('Widelands-inspired gameplay systems', () => {
       } = await import('../BuildCapabilities');
 
       expect(getMinBuildingCenterSpacing(BuildingType.CoalMine, BuildingType.IronOreMine)).toBeCloseTo(2.0, 5);
-      expect(getMinBuildingCenterSpacing(BuildingType.Woodcutter, BuildingType.Woodcutter)).toBeCloseTo(3.8, 5);
+      expect(getMinBuildingCenterSpacing(BuildingType.Woodcutter, BuildingType.Woodcutter)).toBeCloseTo(2.3, 5);
 
       const map = makeFlatMap(28, 28, 1);
       for (let dy = -3; dy <= 3; dy++) {
@@ -406,7 +464,7 @@ describe('Widelands-inspired gameplay systems', () => {
         9,
         15,
         1,
-        2,
+        1,
       );
       expect(remainingSpots.length).toBeGreaterThanOrEqual(2);
 
