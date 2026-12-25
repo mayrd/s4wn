@@ -63,6 +63,42 @@ export interface ConstructionSite {
 
   /** High-priority construction sites claim Diggers, Builders, and Planks/Stone first */
   highPriority?: boolean;
+  /** True when the player paused construction (unused materials are released for other sites). */
+  paused?: boolean;
+}
+
+export interface PauseConstructionResult {
+  ok: boolean;
+  paused: boolean;
+  /** Delivered, not-yet-built-in materials physically released from the site. */
+  releasedFromSite: CostItem[];
+  /** Count of in-flight / reserved crates redirected away from this site. */
+  releasedInFlight: number;
+  /** Total material crates freed for other construction sites. */
+  totalFreed: number;
+}
+
+/**
+ * Pure helper computing delivered materials that have not yet been built into the structure.
+ * At 0% progress, 100% of delivered crates are releasable. At partial progress (e.g. 50%),
+ * only the unbuilt remainder is released so the already built-in share stays accounted for.
+ */
+export function computeUnbuiltMaterials(
+  requiredMaterials: ReadonlyArray<CostItem>,
+  inputBuffer: ReadonlyArray<number>,
+  constructionProgress: number,
+): CostItem[] {
+  const progress = Math.max(0, Math.min(1, constructionProgress));
+  const out: CostItem[] = [];
+  for (const cost of requiredMaterials) {
+    const delivered = Math.min(cost.amount, Math.max(0, inputBuffer[cost.resource as number] ?? 0));
+    const builtIn = progress > 0 ? Math.min(delivered, Math.ceil(cost.amount * progress)) : 0;
+    const releasable = Math.max(0, delivered - builtIn);
+    if (releasable > 0) {
+      out.push({ resource: cost.resource, amount: releasable });
+    }
+  }
+  return out;
 }
 
 // ── ConstructionManager ──────────────────────────────────────────────
@@ -110,6 +146,7 @@ export class ConstructionManager {
       dropoffTile,
       phase: needsDigging ? 'digging' : 'materials',
       highPriority: false,
+      paused: false,
     };
 
     this.sites.set(buildingIndex, site);
@@ -129,15 +166,150 @@ export class ConstructionManager {
     return Boolean(this.sites.get(buildingIndex)?.highPriority);
   }
 
+  /** Check whether an active construction site is currently paused. */
+  isSitePaused(buildingIndex: number): boolean {
+    return Boolean(this.sites.get(buildingIndex)?.paused);
+  }
+
   /**
-   * Remove a construction site (e.g., building destroyed during construction).
+   * Pause an incomplete construction site, freeing assigned diggers/builders,
+   * redirecting in-flight carriers, and releasing unbuilt delivered materials
+   * back to the stockpile as physical crates for other sites.
    */
-  removeSite(buildingIndex: number): void {
+  pauseSite(
+    buildingIndex: number,
+    economy: Economy,
+    unitManager: UnitManager,
+  ): PauseConstructionResult {
+    const building = economy.getBuilding(buildingIndex);
+    const site = this.sites.get(buildingIndex);
+    if (!building || building.constructionProgress >= 1.0) {
+      return { ok: false, paused: false, releasedFromSite: [], releasedInFlight: 0, totalFreed: 0 };
+    }
+    if (site?.paused && building.constructionPaused) {
+      return { ok: true, paused: true, releasedFromSite: [], releasedInFlight: 0, totalFreed: 0 };
+    }
+
+    building.constructionPaused = true;
+    if (site) {
+      site.paused = true;
+    }
+
+    economy.logistics.removeDemand(buildingIndex);
+
+    if (site) {
+      this.freeAssignedUnits(site, unitManager);
+    }
+
+    const releasedInFlight = this.releaseInFlightCarriers(buildingIndex, economy, unitManager);
+
+    const required = site ? site.requiredMaterials : economy.getBuildingCost(building.kind);
+    const releasedFromSite = computeUnbuiltMaterials(
+      required,
+      building.inputBuffer,
+      building.constructionProgress,
+    );
+    const dropX = site?.dropoffTile ? site.dropoffTile.x : building.x;
+    const dropY = site?.dropoffTile ? site.dropoffTile.y : building.y;
+
+    for (const item of releasedFromSite) {
+      const disc = item.resource as number;
+      building.inputBuffer[disc] = Math.max(0, (building.inputBuffer[disc] ?? 0) - item.amount);
+      if (site) {
+        site.deliveredMaterials[disc] = building.inputBuffer[disc];
+      }
+      economy.addResource(item.resource, item.amount, building.ownerId);
+      for (let i = 0; i < item.amount; i++) {
+        if (!economy.logistics.spawnItem(item.resource, dropX, dropY)) {
+          economy.logistics.spawnItem(item.resource, dropX, dropY, true);
+        }
+      }
+    }
+
+    if (releasedFromSite.length > 0) {
+      // Ensure re-delivery deducts exact re-delivered crates cleanly (no double-charge/duplication).
+      building.constructionDeferredPayment = true;
+    }
+
+    if (site && site.phase === 'building') {
+      const missingAny = site.requiredMaterials.some(
+        (cost) => (site.deliveredMaterials[cost.resource as number] || 0) < cost.amount,
+      );
+      if (missingAny) {
+        site.phase = site.needsDigging && site.diggingProgress < 1.0 ? 'digging' : 'materials';
+      }
+    }
+
+    const siteReleasedCount = releasedFromSite.reduce((sum, c) => sum + c.amount, 0);
+    return {
+      ok: true,
+      paused: true,
+      releasedFromSite,
+      releasedInFlight,
+      totalFreed: siteReleasedCount + releasedInFlight,
+    };
+  }
+
+  /** Resume a previously paused incomplete construction site. */
+  resumeSite(buildingIndex: number, economy: Economy): PauseConstructionResult {
+    const building = economy.getBuilding(buildingIndex);
+    const site = this.sites.get(buildingIndex);
+    if (!building || building.constructionProgress >= 1.0) {
+      return { ok: false, paused: false, releasedFromSite: [], releasedInFlight: 0, totalFreed: 0 };
+    }
+
+    building.constructionPaused = false;
+    if (site) {
+      site.paused = false;
+      for (const cost of site.requiredMaterials) {
+        const disc = cost.resource as number;
+        site.deliveredMaterials[disc] = building.inputBuffer[disc] || 0;
+      }
+      if (site.needsDigging && site.diggingProgress < 1.0) {
+        site.phase = 'digging';
+      } else if (
+        site.requiredMaterials.every(
+          (cost) => (site.deliveredMaterials[cost.resource as number] || 0) >= cost.amount,
+        )
+      ) {
+        site.phase = 'building';
+      } else {
+        site.phase = 'materials';
+      }
+    }
+
+    return { ok: true, paused: false, releasedFromSite: [], releasedInFlight: 0, totalFreed: 0 };
+  }
+
+  /** Toggle pause/resume on an incomplete construction site. */
+  toggleSitePause(
+    buildingIndex: number,
+    economy: Economy,
+    unitManager: UnitManager,
+  ): PauseConstructionResult {
+    const building = economy.getBuilding(buildingIndex);
+    const site = this.sites.get(buildingIndex);
+    if (!building || building.constructionProgress >= 1.0) {
+      return { ok: false, paused: false, releasedFromSite: [], releasedInFlight: 0, totalFreed: 0 };
+    }
+    const currentlyPaused = Boolean(site?.paused || building.constructionPaused);
+    return currentlyPaused
+      ? this.resumeSite(buildingIndex, economy)
+      : this.pauseSite(buildingIndex, economy, unitManager);
+  }
+
+  /**
+   * Remove a construction site (e.g., building destroyed or demolished during construction).
+   */
+  removeSite(buildingIndex: number, unitManager?: UnitManager, economy?: Economy): void {
     const site = this.sites.get(buildingIndex);
     if (!site) return;
 
+    if (economy && unitManager) {
+      this.releaseInFlightCarriers(buildingIndex, economy, unitManager);
+    }
     // Free any assigned digger/builder
-    this.freeAssignedUnits(site);
+    this.freeAssignedUnits(site, unitManager);
     this.sites.delete(buildingIndex);
   }
 
@@ -195,7 +367,14 @@ export class ConstructionManager {
       const building = economy.getBuilding(buildingIndex);
       if (!building) {
         // Building was removed — clean up site
-        this.removeSite(buildingIndex);
+        this.removeSite(buildingIndex, unitManager, economy);
+        continue;
+      }
+
+      if (site.paused || building.constructionPaused) {
+        site.paused = true;
+        building.constructionPaused = true;
+        economy.logistics.removeDemand(buildingIndex);
         continue;
       }
 
@@ -659,12 +838,64 @@ export class ConstructionManager {
   }
 
   /**
+   * Redirect in-flight carriers heading toward `buildingIndex` so reserved crates
+   * and carried materials become immediately available to other sites.
+   */
+  private releaseInFlightCarriers(
+    buildingIndex: number,
+    economy: Economy,
+    unitManager: UnitManager,
+  ): number {
+    let released = 0;
+    const items = economy.logistics.getItems();
+    for (const u of unitManager.units) {
+      if (!u.isAlive() || u.logisticsTargetBuildingIndex !== buildingIndex) continue;
+      if (u.carrying !== null) {
+        const dx = Math.round(u.x);
+        const dy = Math.round(u.y);
+        if (!economy.logistics.spawnItem(u.carrying.resource, dx, dy)) {
+          economy.logistics.spawnItem(u.carrying.resource, dx, dy, true);
+        }
+        released += u.carrying.amount;
+        u.carrying = null;
+        u.logisticsTargetBuildingIndex = null;
+        u.logisticsTargetItemId = null;
+        u.state = UnitState.Idle;
+        u.path = null;
+      } else if (u.logisticsTargetItemId !== null) {
+        const item = items.find((it) => it.id === u.logisticsTargetItemId);
+        if (item) {
+          item.isReserved = false;
+        }
+        released += 1;
+        u.logisticsTargetItemId = null;
+        u.logisticsTargetBuildingIndex = null;
+        u.state = UnitState.Idle;
+        u.path = null;
+      } else {
+        u.logisticsTargetBuildingIndex = null;
+        u.state = UnitState.Idle;
+        u.path = null;
+      }
+    }
+    return released;
+  }
+
+  /**
    * Free any units assigned to a construction site (digger/builder).
    */
-  private freeAssignedUnits(site: ConstructionSite): void {
-    // Note: unitManager access would need to be passed in, but for cleanup
-    // we just null out the references. The units will be freed naturally
-    // when they next check their constructionTargetSite.
+  private freeAssignedUnits(site: ConstructionSite, unitManager?: UnitManager): void {
+    if (unitManager) {
+      for (const id of [site.diggerAssigned, site.builderAssigned]) {
+        if (id === null) continue;
+        const unit = unitManager.getUnit(id);
+        if (!unit) continue;
+        unit.constructionRole = null;
+        unit.constructionTargetSite = null;
+        unit.state = UnitState.Idle;
+        unit.path = null;
+      }
+    }
     site.diggerAssigned = null;
     site.builderAssigned = null;
   }
@@ -684,6 +915,7 @@ export class ConstructionManager {
         diggingProgress: s.diggingProgress,
         phase: s.phase,
         highPriority: Boolean(s.highPriority),
+        paused: Boolean(s.paused),
       });
     }
     return out;
@@ -713,6 +945,7 @@ export class ConstructionManager {
         site.phase = raw.phase;
       }
       site.highPriority = Boolean(raw.highPriority);
+      site.paused = Boolean(raw.paused);
     }
   }
 }
@@ -728,4 +961,5 @@ export interface SerializedConstructionSite {
   diggingProgress: number;
   phase: ConstructionPhase;
   highPriority?: boolean;
+  paused?: boolean;
 }
