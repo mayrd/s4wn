@@ -58,6 +58,8 @@ export interface BuildingData {
    * Materials are instead deducted from the owner's stockpile as carriers physically deliver them.
    */
   constructionDeferredPayment?: boolean;
+  /** True when the player paused construction on this incomplete building site. */
+  constructionPaused?: boolean;
 }
 
 /** All food types accepted by mines (Settlers IV flexible mine food rule). */
@@ -323,6 +325,7 @@ export class Economy {
       ownerId,
       garrisonUnitIds: [],
       constructionDeferredPayment: true,
+      constructionPaused: false,
     };
 
     this.buildings.push(building);
@@ -640,8 +643,11 @@ export class Economy {
     this.logistics.clearDemands();
 
     for (const building of this.buildings) {
-      // Construction progress — skip buildings managed by ConstructionManager
+      // Construction progress — skip buildings managed by ConstructionManager or paused by player
       if (building.constructionProgress < 1.0) {
+        if (building.constructionPaused) {
+          continue;
+        }
         if (skipConstructionIndices && skipConstructionIndices.has(building.index)) {
           // ConstructionManager handles this building's progress via digger/materials/builder phases
           continue;
@@ -997,6 +1003,7 @@ export class Economy {
         desiredBowmen: b.desiredBowmen,
         storageAllowed: b.storageAllowed ? { ...b.storageAllowed } : undefined,
         constructionDeferredPayment: b.constructionDeferredPayment,
+        constructionPaused: Boolean(b.constructionPaused),
         workCenterX: b.workCenterX,
         workCenterY: b.workCenterY,
       })),
@@ -1109,6 +1116,7 @@ export class Economy {
           constructionDeferredPayment: typeof b.constructionDeferredPayment === 'boolean'
             ? b.constructionDeferredPayment
             : undefined,
+          constructionPaused: Boolean(b.constructionPaused),
         };
       });
 

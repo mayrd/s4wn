@@ -965,7 +965,25 @@ export class IsoGameSession {
       case 'toggle_pause_building': {
         const b = this.loop.economy.getBuilding(Number(p.buildingIndex));
         if (b && b.ownerId === ownerId) {
-          b.isActive = !b.isActive;
+          if (b.constructionProgress < 1.0) {
+            const res = this.loop.toggleConstructionPause(b.index);
+            if (res.ok && ownerId === this.loop.localPlayerId) {
+              this.sound.play('click', 0.5);
+              if (res.paused && res.totalFreed > 0) {
+                this.store.showToast(i18n.t('m.toast.buildPausedReleased', { count: res.totalFreed }));
+              } else if (res.paused) {
+                this.store.showToast(i18n.t('m.toast.buildPaused'));
+              } else {
+                this.store.showToast(i18n.t('m.toast.buildResumed'));
+              }
+              this.syncStore();
+            }
+          } else {
+            b.isActive = !b.isActive;
+            if (ownerId === this.loop.localPlayerId) {
+              this.syncStore();
+            }
+          }
         }
         break;
       }
@@ -995,6 +1013,7 @@ export class IsoGameSession {
         const dropOriginY = target?.y ?? 0;
         const res = this.loop.economy.demolishBuilding(buildingIndex);
         if (res.ok) {
+          this.loop.constructionManager.removeSite(buildingIndex, this.loop.unitManager, this.loop.economy);
           for (const unitId of res.releasedUnitIds) {
             const unit = this.loop.unitManager.getUnit(unitId);
             if (!unit || !unit.isAlive()) continue;
@@ -2239,7 +2258,7 @@ export class IsoGameSession {
           constructionProgress: b.constructionProgress,
           constructionMaterials,
           isActive: b.isActive,
-          isPaused: !b.isActive,
+          isPaused: b.constructionProgress < 1.0 ? Boolean(b.constructionPaused) : !b.isActive,
           settlers: b.assignedSettlers.length,
           maxSettlers: b.maxSettlers,
           garrisonCount: b.garrisonUnitIds?.length ?? 0,

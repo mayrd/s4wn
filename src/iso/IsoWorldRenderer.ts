@@ -3131,7 +3131,8 @@ export class IsoWorldRenderer {
     }
 
     // 6. Active site dust / hammer sparks + peak-aligned progress bar
-    if (animState.isProducing) {
+    const isBuildPaused = Boolean(b.constructionPaused);
+    if (!isBuildPaused && animState.isProducing) {
       const midActiveX = pos.x + (vis.activeLeftX + vis.activeRightX) * 0.5;
       if (vis.stage === 'digging') {
         this.drawWorkshopFleck(
@@ -3153,10 +3154,26 @@ export class IsoWorldRenderer {
     const barW = 36;
     const barX = pos.x - barW / 2;
     const barY = pos.y + Math.min(-34, vis.peakRelY - 8);
+    if (isBuildPaused) {
+      const pillW = 14;
+      const pillH = 12;
+      const pillX = pos.x - pillW / 2;
+      const pillY = barY - pillH - 2;
+      this.fxGfx
+        .roundRect(pillX, pillY, pillW, pillH, 3)
+        .fill({ color: 0x151a20, alpha: 0.9 })
+        .stroke({ color: 0x8e99a6, width: 1, alpha: 0.9 });
+      this.fxGfx
+        .roundRect(pillX + 4, pillY + 3, 2, 6, 0.8)
+        .fill({ color: 0xf4c44e });
+      this.fxGfx
+        .roundRect(pillX + 8, pillY + 3, 2, 6, 0.8)
+        .fill({ color: 0xf4c44e });
+    }
     this.fxGfx.roundRect(barX, barY, barW, 5, 2).fill({ color: 0x151a20, alpha: 0.85 });
     this.fxGfx
       .roundRect(barX + 1, barY + 1, Math.max(2, (barW - 2) * b.constructionProgress), 3, 1.5)
-      .fill({ color: 0xf4c44e });
+      .fill({ color: isBuildPaused ? 0x8e99a6 : 0xf4c44e });
   }
 
   private drawIsoDiamond(

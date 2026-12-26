@@ -82,7 +82,9 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 ? isMilitaryHeader
                   ? `🛡 ${b.garrisonCount}/${b.garrisonCap}`
                   : prodStateLabel ?? tBuildingStatus(b.status, locale)
-                : t('m.sel.buildingPct', { pct: Math.round(b.constructionProgress * 100) })}
+                : b.isPaused
+                  ? `⏸ ${t('m.sel.buildPausedPct', { pct: Math.round(b.constructionProgress * 100) })}`
+                  : t('m.sel.buildingPct', { pct: Math.round(b.constructionProgress * 100) })}
             </span>
           </div>
           <button
@@ -138,6 +140,11 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 );
               })}
             </div>
+            {b.isPaused && (
+              <div class="m-vein-hint" data-testid="construction-paused-hint">
+                {t('m.sel.buildPausedHint')}
+              </div>
+            )}
           </div>
         )}
 
@@ -456,15 +463,20 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
 
         {isOwn && (
           <div class="m-action-row">
-            {isComplete && (
-              <button
-                type="button"
-                class="m-action-btn"
-                onClick={() => store.commands.toggleSelectedBuildingPause()}
-              >
-                {b.isPaused ? `▶ ${t('m.sel.resume')}` : `⏸ ${t('m.sel.pause')}`}
-              </button>
-            )}
+            <button
+              type="button"
+              class={`m-action-btn ${!isComplete && b.isPaused ? 'primary' : ''}`}
+              data-testid="btn-toggle-building-pause"
+              onClick={() => store.commands.toggleSelectedBuildingPause()}
+            >
+              {isComplete
+                ? b.isPaused
+                  ? `▶ ${t('m.sel.resume')}`
+                  : `⏸ ${t('m.sel.pause')}`
+                : b.isPaused
+                  ? `▶ ${t('m.sel.resumeBuild')}`
+                  : `⏸ ${t('m.sel.pauseBuild')}`}
+            </button>
             {hasWorkArea && (
               <button
                 type="button"

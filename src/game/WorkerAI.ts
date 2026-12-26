@@ -67,6 +67,19 @@ export class WorkerAI {
 
       // Case A: Moving to pick up an item
       if (unit.logisticsTargetItemId !== null) {
+        const targetB =
+          unit.logisticsTargetBuildingIndex !== null
+            ? this.economy.getBuilding(unit.logisticsTargetBuildingIndex)
+            : undefined;
+        if (targetB && targetB.constructionProgress < 1.0 && targetB.constructionPaused) {
+          const reservedItem = this.economy.logistics.getItems().find(i => i.id === unit.logisticsTargetItemId);
+          if (reservedItem) reservedItem.isReserved = false;
+          unit.logisticsTargetItemId = null;
+          unit.logisticsTargetBuildingIndex = null;
+          unit.state = UnitState.Idle;
+          unit.path = null;
+          continue;
+        }
         const items = this.economy.logistics.getItems();
         const item = items.find(i => i.id === unit.logisticsTargetItemId);
         if (!item) {
@@ -116,13 +129,17 @@ export class WorkerAI {
       // Case B: Carrying item to a building
       if (unit.carrying && unit.logisticsTargetBuildingIndex !== null) {
         const building = this.economy.getBuilding(unit.logisticsTargetBuildingIndex);
-        if (!building || building.hp <= 0) {
-          // Building was destroyed: drop carried good cleanly onto the ground and free carrier
-          this.economy.logistics.spawnItem(
-            unit.carrying.resource,
-            Math.floor(unit.x),
-            Math.floor(unit.y),
-          );
+        if (
+          !building ||
+          building.hp <= 0 ||
+          (building.constructionProgress < 1.0 && building.constructionPaused)
+        ) {
+          // Building destroyed or construction paused: drop carried good unreserved and free carrier
+          const dx = Math.round(unit.x);
+          const dy = Math.round(unit.y);
+          if (!this.economy.logistics.spawnItem(unit.carrying.resource, dx, dy)) {
+            this.economy.logistics.spawnItem(unit.carrying.resource, dx, dy, true);
+          }
           unit.carrying = null;
           unit.logisticsTargetBuildingIndex = null;
           unit.state = UnitState.Idle;
@@ -227,6 +244,7 @@ export class WorkerAI {
         const match = this.economy.logistics.matchDemand((d) => {
           const b = this.economy.getBuilding(d.buildingIndex);
           if (!b || b.ownerId !== ownerId) return false;
+          if (b.constructionProgress < 1.0 && b.constructionPaused) return false;
           const key = `${d.buildingIndex}:${d.type as number}`;
           const alreadyEnRoute = inFlightCounts.get(key) ?? 0;
           return alreadyEnRoute < d.amount;
