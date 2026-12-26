@@ -212,22 +212,153 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
         desiredBowmen: 1,
       };
       s.loop.economy.buildings.push(friendlyTower);
+      const swIds: number[] = [];
       for (let i = 0; i < 2; i++) {
         const sw = s.loop.unitManager.spawnUnit(1, friendlyTower.x, friendlyTower.y);
         sw.ownerId = 1;
+        sw.rank = i === 0 ? 3 : 0;
+        sw.hp = sw.getMaxHp();
         s.loop.economy.garrisonUnit(friendlyTower.index, sw.id);
         sw.garrison(friendlyTower.index);
+        swIds.push(sw.id);
       }
       const bw = s.loop.unitManager.spawnUnit(2, friendlyTower.x, friendlyTower.y);
       bw.ownerId = 1;
       s.loop.economy.garrisonUnit(friendlyTower.index, bw.id);
       bw.garrison(friendlyTower.index);
 
+      const castle = s.loop.economy.buildings.find((b) => b.kind === 0 && b.ownerId === 1)!;
+      const castleHigh = s.loop.unitManager.spawnUnit(1, castle.x, castle.y);
+      castleHigh.ownerId = 1;
+      castleHigh.rank = 4;
+      castleHigh.hp = castleHigh.getMaxHp();
+      s.loop.economy.garrisonUnit(castle.index, castleHigh.id);
+      castleHigh.garrison(castle.index);
+
+      const castleLow = s.loop.unitManager.spawnUnit(1, castle.x, castle.y);
+      castleLow.ownerId = 1;
+      castleLow.rank = 1;
+      castleLow.hp = castleLow.getMaxHp();
+      s.loop.economy.garrisonUnit(castle.index, castleLow.id);
+      castleLow.garrison(castle.index);
+
+      (window as unknown as {
+        __exactTransferTestIds?: {
+          towerSendId: number;
+          towerStayId: number;
+          castleStayId: number;
+          castleCallId: number;
+          castleIndex: number;
+          towerIndex: number;
+        };
+      }).__exactTransferTestIds = {
+        towerSendId: swIds[0],
+        towerStayId: swIds[1],
+        castleStayId: castleHigh.id,
+        castleCallId: castleLow.id,
+        castleIndex: castle.index,
+        towerIndex: friendlyTower.index,
+      };
+
       s.selectedUnitIds.clear();
       s.selectedBuildingIndex = friendlyTower.index;
       s.syncStore();
     });
+    const exactIds = await page.evaluate(
+      () =>
+        (window as unknown as {
+          __exactTransferTestIds: {
+            towerSendId: number;
+            towerStayId: number;
+            castleStayId: number;
+            castleCallId: number;
+            castleIndex: number;
+            towerIndex: number;
+          };
+        }).__exactTransferTestIds,
+    );
     await expect(page.getByTestId('tower-garrison-card')).toBeVisible();
+    await expect(page.getByTestId('tower-stationed-list')).toBeVisible();
+    await expect(page.getByTestId('tower-castle-reserve-list')).toBeVisible();
+    await expect(page.getByTestId(`tower-soldier-row-${exactIds.towerSendId}`)).toBeVisible();
+    await expect(page.getByTestId(`castle-reserve-row-${exactIds.castleCallId}`)).toBeVisible();
+
+    // Send exact Rank 3 Swordsman from tower to Castle (keep Rank 0 in tower)
+    await page.getByTestId(`btn-tower-send-castle-${exactIds.towerSendId}`).click();
+    const afterSend = await page.evaluate((ids) => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            economy: { buildings: Array<{ index: number; garrisonUnitIds?: number[] }> };
+            unitManager: { getUnit: (id: number) => { garrisonTargetBuildingIndex: number | null; garrisonBuildingIndex: number | null } | undefined };
+          };
+        };
+      }).s4wnSession!;
+      const tw = s.loop.economy.buildings.find((b) => b.index === ids.towerIndex)!;
+      const sent = s.loop.unitManager.getUnit(ids.towerSendId)!;
+      return {
+        sentTarget: sent.garrisonTargetBuildingIndex,
+        sentGarrison: sent.garrisonBuildingIndex,
+        stayInTower: Boolean(tw.garrisonUnitIds?.includes(ids.towerStayId)),
+        sentRemovedFromTower: !tw.garrisonUnitIds?.includes(ids.towerSendId),
+      };
+    }, exactIds);
+    expect(afterSend.sentTarget).toBe(exactIds.castleIndex);
+    expect(afterSend.sentGarrison).toBeNull();
+    expect(afterSend.stayInTower).toBe(true);
+    expect(afterSend.sentRemovedFromTower).toBe(true);
+
+    // Call exact Rank 1 Swordsman from Castle to tower (keep Rank 4 in Castle)
+    await page.getByTestId(`btn-tower-call-soldier-${exactIds.castleCallId}`).click();
+    const afterCall = await page.evaluate((ids) => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            economy: { buildings: Array<{ index: number; garrisonUnitIds?: number[] }> };
+            unitManager: { getUnit: (id: number) => { garrisonTargetBuildingIndex: number | null; garrisonBuildingIndex: number | null } | undefined };
+          };
+        };
+      }).s4wnSession!;
+      const castle = s.loop.economy.buildings.find((b) => b.index === ids.castleIndex)!;
+      const called = s.loop.unitManager.getUnit(ids.castleCallId)!;
+      return {
+        calledTarget: called.garrisonTargetBuildingIndex,
+        calledGarrison: called.garrisonBuildingIndex,
+        highStaysInCastle: Boolean(castle.garrisonUnitIds?.includes(ids.castleStayId)),
+        lowLeftCastle: !castle.garrisonUnitIds?.includes(ids.castleCallId),
+      };
+    }, exactIds);
+    expect(afterCall.calledTarget).toBe(exactIds.towerIndex);
+    expect(afterCall.calledGarrison).toBeNull();
+    expect(afterCall.highStaysInCastle).toBe(true);
+    expect(afterCall.lowLeftCastle).toBe(true);
+
+    // Ensure friendlyTower still has 2 stationed Swordsmen for the subsequent S2 assault test
+    await page.evaluate((ids) => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          syncStore: () => void;
+          loop: {
+            economy: {
+              buildings: Array<{ index: number; x: number; y: number; desiredSwordsmen?: number; desiredBowmen?: number }>;
+              garrisonUnit: (bIdx: number, uId: number) => boolean;
+            };
+            unitManager: {
+              spawnUnit: (kind: number, x: number, y: number) => { id: number; ownerId: number; garrison: (bIdx: number) => void };
+            };
+          };
+        };
+      }).s4wnSession!;
+      const tw = s.loop.economy.buildings.find((b) => b.index === ids.towerIndex)!;
+      const extra = s.loop.unitManager.spawnUnit(1, tw.x, tw.y);
+      extra.ownerId = 1;
+      s.loop.economy.garrisonUnit(tw.index, extra.id);
+      extra.garrison(tw.index);
+      tw.desiredSwordsmen = 2;
+      tw.desiredBowmen = 1;
+      s.syncStore();
+    }, exactIds);
+
     await page.getByTestId('btn-tower-sword-plus').click();
     await expect(page.getByTestId('tower-sword-target')).toHaveText('3');
     await page.getByTestId('btn-tower-bow-plus').click();

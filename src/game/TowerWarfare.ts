@@ -78,6 +78,37 @@ export interface TowerAssaultResult {
   sourceTowerCount: number;
 }
 
+export interface TowerSoldierItem {
+  id: number;
+  kind: 'swordsman' | 'bowman';
+  rank: number;
+  hp: number;
+  maxHp: number;
+  attack: number;
+  enRoute: boolean;
+}
+
+export interface TowerSoldierTransferLists {
+  towerSoldiers: TowerSoldierItem[];
+  castleReserveSoldiers: TowerSoldierItem[];
+  hasCastleSpace: boolean;
+}
+
+export interface TowerSoldierTransferResult {
+  ok: boolean;
+  reason?:
+    | 'invalid_building'
+    | 'no_castle'
+    | 'castle_full'
+    | 'tower_full'
+    | 'role_full'
+    | 'invalid_soldier'
+    | 'not_in_tower'
+    | 'not_in_castle';
+  unitId?: number;
+  territoryChanged?: boolean;
+}
+
 export function isMilitaryGarrisonBuilding(kind: BuildingType): boolean {
   return (
     kind === BuildingType.GuardTower ||
@@ -182,6 +213,205 @@ export function setTowerGarrisonTarget(
   b.desiredSwordsmen = Math.max(0, Math.min(limits.maxSwordsmen, Math.floor(desiredSwordsmen)));
   b.desiredBowmen = Math.max(0, Math.min(limits.maxBowmen, Math.floor(desiredBowmen)));
   return true;
+}
+
+function toTowerSoldierItem(u: Unit, enRoute: boolean): TowerSoldierItem {
+  return {
+    id: u.id,
+    kind: u.kind === UnitKind.Bowman ? 'bowman' : 'swordsman',
+    rank: u.rank,
+    hp: Math.max(0, Math.round(u.hp)),
+    maxHp: Math.max(1, Math.round(u.getMaxHp())),
+    attack: Math.round(u.getAttackDamage()),
+    enRoute,
+  };
+}
+
+function compareTowerSoldiers(a: TowerSoldierItem, c: TowerSoldierItem): number {
+  if (a.kind !== c.kind) return a.kind === 'swordsman' ? -1 : 1;
+  if (a.enRoute !== c.enRoute) return a.enRoute ? 1 : -1;
+  if (a.rank !== c.rank) return c.rank - a.rank;
+  if (a.hp !== c.hp) return c.hp - a.hp;
+  return a.id - c.id;
+}
+
+/** Return sorted stationed/en-route soldiers for a tower/fortress and available Castle HQ reserve soldiers. */
+export function getTowerSoldierTransferLists(
+  building: BuildingData,
+  economy: Economy,
+  unitManager: UnitManager,
+): TowerSoldierTransferLists {
+  const towerBr = getBuildingGarrisonBreakdown(building, unitManager);
+  const towerSoldiers: TowerSoldierItem[] = [
+    ...towerBr.swordsmen.map((u) => toTowerSoldierItem(u, false)),
+    ...towerBr.bowmen.map((u) => toTowerSoldierItem(u, false)),
+  ];
+
+  for (const u of unitManager.getAliveUnits()) {
+    if (u.ownerId !== building.ownerId || u.isGarrisoned()) continue;
+    if (u.garrisonTargetBuildingIndex !== building.index) continue;
+    if (u.kind !== UnitKind.Swordsman && u.kind !== UnitKind.Bowman) continue;
+    towerSoldiers.push(toTowerSoldierItem(u, true));
+  }
+  towerSoldiers.sort(compareTowerSoldiers);
+
+  const castle = findOwnerCastle(economy, building.ownerId);
+  const castleReserveSoldiers: TowerSoldierItem[] = [];
+  let hasCastleSpace = false;
+  if (castle) {
+    const castleBr = getBuildingGarrisonBreakdown(castle, unitManager);
+    hasCastleSpace = castleBr.total < castleBr.limits.total;
+    castleReserveSoldiers.push(
+      ...castleBr.swordsmen.map((u) => toTowerSoldierItem(u, false)),
+      ...castleBr.bowmen.map((u) => toTowerSoldierItem(u, false)),
+    );
+    castleReserveSoldiers.sort(compareTowerSoldiers);
+  }
+
+  return { towerSoldiers, castleReserveSoldiers, hasCastleSpace };
+}
+
+/** Send one exact soldier stationed in (or marching to) a GuardTower/Fortress back to the Castle HQ. */
+export function sendTowerSoldierToCastle(
+  economy: Economy,
+  unitManager: UnitManager,
+  map: GameMap,
+  buildingIndex: number,
+  ownerId: number,
+  unitId: number,
+): TowerSoldierTransferResult {
+  const b = economy.getBuilding(buildingIndex);
+  if (!b || b.ownerId !== ownerId || b.hp <= 0 || b.constructionProgress < 1.0 || !isTowerBuilding(b.kind)) {
+    return { ok: false, reason: 'invalid_building' };
+  }
+  const castle = findOwnerCastle(economy, ownerId);
+  if (!castle) {
+    return { ok: false, reason: 'no_castle' };
+  }
+  const soldier = unitManager.getUnit(unitId);
+  if (
+    !soldier ||
+    !soldier.isAlive() ||
+    soldier.ownerId !== ownerId ||
+    (soldier.kind !== UnitKind.Swordsman && soldier.kind !== UnitKind.Bowman)
+  ) {
+    return { ok: false, reason: 'invalid_soldier' };
+  }
+
+  const isGarrisonedInTower =
+    soldier.garrisonBuildingIndex === b.index && Boolean(b.garrisonUnitIds?.includes(soldier.id));
+  const isEnRouteToTower =
+    !soldier.isGarrisoned() && soldier.garrisonTargetBuildingIndex === b.index;
+  if (!isGarrisonedInTower && !isEnRouteToTower) {
+    return { ok: false, reason: 'not_in_tower' };
+  }
+  if (!canAcceptGarrisonSoldier(castle, soldier.kind, unitManager)) {
+    return { ok: false, reason: 'castle_full' };
+  }
+
+  // Capture breakdown before mutating so desired counts stay synchronized with remaining committed soldiers
+  const br = getBuildingGarrisonBreakdown(b, unitManager);
+  let territoryChanged = false;
+
+  if (isGarrisonedInTower) {
+    economy.ungarrisonUnit(b.index, soldier.id);
+    soldier.ungarrison();
+    const drop = resolveDoorwayDropTile(map, b.x, b.y);
+    soldier.x = drop.x;
+    soldier.y = drop.y;
+    territoryChanged = true;
+  }
+
+  soldier.homeBuildingIndex = castle.index;
+  soldier.garrisonTargetBuildingIndex = castle.index;
+  soldier.isReturningToGarrison = true;
+  unitManager.moveUnitTo(soldier.id, castle.x, castle.y, map);
+
+  if (soldier.kind === UnitKind.Swordsman) {
+    const rem = Math.max(0, br.swordsmen.length + br.enRouteSwordsmen - 1);
+    b.desiredSwordsmen = Math.min(br.desiredSwordsmen, rem);
+    b.desiredBowmen = br.desiredBowmen;
+  } else {
+    const rem = Math.max(0, br.bowmen.length + br.enRouteBowmen - 1);
+    b.desiredBowmen = Math.min(br.desiredBowmen, rem);
+    b.desiredSwordsmen = br.desiredSwordsmen;
+  }
+
+  return { ok: true, unitId: soldier.id, territoryChanged };
+}
+
+/** Summon one exact soldier from the owner's Castle HQ reserve into a GuardTower/Fortress. */
+export function callCastleSoldierToTower(
+  economy: Economy,
+  unitManager: UnitManager,
+  map: GameMap,
+  buildingIndex: number,
+  ownerId: number,
+  unitId: number,
+): TowerSoldierTransferResult {
+  const b = economy.getBuilding(buildingIndex);
+  if (!b || b.ownerId !== ownerId || b.hp <= 0 || b.constructionProgress < 1.0 || !isTowerBuilding(b.kind)) {
+    return { ok: false, reason: 'invalid_building' };
+  }
+  const castle = findOwnerCastle(economy, ownerId);
+  if (!castle) {
+    return { ok: false, reason: 'no_castle' };
+  }
+  const soldier = unitManager.getUnit(unitId);
+  if (
+    !soldier ||
+    !soldier.isAlive() ||
+    soldier.ownerId !== ownerId ||
+    (soldier.kind !== UnitKind.Swordsman && soldier.kind !== UnitKind.Bowman)
+  ) {
+    return { ok: false, reason: 'invalid_soldier' };
+  }
+
+  const isInCastle =
+    soldier.garrisonBuildingIndex === castle.index && Boolean(castle.garrisonUnitIds?.includes(soldier.id));
+  if (!isInCastle) {
+    return { ok: false, reason: 'not_in_castle' };
+  }
+
+  const br = getBuildingGarrisonBreakdown(b, unitManager);
+  if (br.total + br.enRouteSwordsmen + br.enRouteBowmen >= br.limits.total) {
+    return { ok: false, reason: 'tower_full' };
+  }
+  if (soldier.kind === UnitKind.Swordsman) {
+    if (br.swordsmen.length + br.enRouteSwordsmen >= br.limits.maxSwordsmen) {
+      return { ok: false, reason: 'role_full' };
+    }
+  } else {
+    if (br.bowmen.length + br.enRouteBowmen >= br.limits.maxBowmen) {
+      return { ok: false, reason: 'role_full' };
+    }
+  }
+
+  economy.ungarrisonUnit(castle.index, soldier.id);
+  soldier.ungarrison();
+  const drop = resolveDoorwayDropTile(map, castle.x, castle.y);
+  soldier.x = drop.x;
+  soldier.y = drop.y;
+  soldier.homeBuildingIndex = b.index;
+  soldier.garrisonTargetBuildingIndex = b.index;
+  soldier.isReturningToGarrison = false;
+  unitManager.moveUnitTo(soldier.id, b.x, b.y, map);
+
+  if (soldier.kind === UnitKind.Swordsman) {
+    b.desiredSwordsmen = Math.min(
+      br.limits.maxSwordsmen,
+      Math.max(br.desiredSwordsmen, br.swordsmen.length + br.enRouteSwordsmen + 1),
+    );
+    b.desiredBowmen = br.desiredBowmen;
+  } else {
+    b.desiredBowmen = Math.min(
+      br.limits.maxBowmen,
+      Math.max(br.desiredBowmen, br.bowmen.length + br.enRouteBowmen + 1),
+    );
+    b.desiredSwordsmen = br.desiredSwordsmen;
+  }
+
+  return { ok: true, unitId: soldier.id, territoryChanged: true };
 }
 
 /** Plan a Settlers II assault from nearby friendly towers/castles, always keeping >= 1 defender per source. */

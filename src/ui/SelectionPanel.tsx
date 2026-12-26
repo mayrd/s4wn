@@ -23,6 +23,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
   const { locale, t } = useTranslation();
   const [confirmDemolish, setConfirmDemolish] = useState(false);
   const [attackCount, setAttackCount] = useState(1);
+  const [reserveFilter, setReserveFilter] = useState<'all' | 'swordsman' | 'bowman'>('all');
 
   const b = state.selectedBuilding;
   const u = state.selectedUnits;
@@ -31,6 +32,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
   const stone = state.selectedBorderStone;
   useEffect(() => {
     setConfirmDemolish(false);
+    setReserveFilter('all');
     if (b?.assaultPlan && b.assaultPlan.maxAttackers > 0) {
       setAttackCount(b.assaultPlan.maxAttackers);
     } else {
@@ -73,7 +75,7 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
       : null;
 
     return (
-      <section class={`m-context-sheet ${storageInv ? 'is-storage' : ''}`} data-testid="selection-sheet">
+      <section class={`m-context-sheet ${storageInv ? 'is-storage' : ''} ${isTower ? 'is-tower' : ''}`} data-testid="selection-sheet">
         <div class="m-sheet-header">
           <div>
             <strong class="m-sheet-title">{tBuildingName(b.kind, locale)}</strong>
@@ -447,16 +449,156 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 </button>
               </div>
             </div>
-            {b.garrisonRoster.length > 0 && (
-              <div class="m-roster-pills">
-                {b.garrisonRoster.map((r) => (
-                  <span class="m-roster-pill" key={`${r.kind}-${r.rank}`}>
-                    <RankBadge rank={r.rank} size={14} />
-                    {r.kind === 'swordsman' ? '⚔️' : '🏹'} {tSoldierRank(r.rank, locale)} ×{r.count}
-                  </span>
-                ))}
-              </div>
-            )}
+            {(() => {
+              const totalCommitted =
+                b.garrisonSwordsmen + b.garrisonBowmen + b.enRouteSwordsmen + b.enRouteBowmen;
+              const maxTotal = b.maxSwordsmen + b.maxBowmen;
+              const canCallSword =
+                totalCommitted < maxTotal &&
+                b.garrisonSwordsmen + b.enRouteSwordsmen < b.maxSwordsmen;
+              const canCallBow =
+                totalCommitted < maxTotal &&
+                b.garrisonBowmen + b.enRouteBowmen < b.maxBowmen;
+              const hasReserveSword = b.castleReserveSoldiers.some((s) => s.kind === 'swordsman');
+              const hasReserveBow = b.castleReserveSoldiers.some((s) => s.kind === 'bowman');
+              const showRoleFilters = hasReserveSword && hasReserveBow;
+              const visibleReserve = showRoleFilters && reserveFilter !== 'all'
+                ? b.castleReserveSoldiers.filter((s) => s.kind === reserveFilter)
+                : b.castleReserveSoldiers;
+
+              return (
+                <>
+                  <div class="m-soldier-section" data-testid="tower-stationed-list">
+                    <div class="m-soldier-section-head">
+                      <span class="m-soldier-section-title">
+                        🛡 {t('m.tower.stationedSection')}
+                      </span>
+                      <span class="m-status-pill">{b.towerSoldiers.length}</span>
+                    </div>
+                    {b.towerSoldiers.length === 0 ? (
+                      <div class="m-vein-hint">{t('m.tower.noneStationed')}</div>
+                    ) : (
+                      <div class="m-soldier-pick-list">
+                        {b.towerSoldiers.map((s) => (
+                          <div
+                            class={`m-soldier-pick-row ${s.enRoute ? 'is-enroute' : ''}`}
+                            key={s.id}
+                            data-testid={`tower-soldier-row-${s.id}`}
+                          >
+                            <div class="m-promo-info">
+                              <RankBadge rank={s.rank} size={20} />
+                              <div style={{ minWidth: 0 }}>
+                                <div class="m-promo-title">
+                                  {s.kind === 'swordsman' ? '⚔️' : '🏹'} {tSoldierRank(s.rank, locale)}{' '}
+                                  <small class="m-muted">#{s.id}</small>
+                                  {s.enRoute && (
+                                    <span class="m-enroute-pill" style={{ marginLeft: '4px' }}>
+                                      {t('m.tower.enRoute')}
+                                    </span>
+                                  )}
+                                </div>
+                                <div class="m-promo-sub">
+                                  <span class={s.hp < s.maxHp ? 'm-hp-wounded' : ''}>
+                                    ♥ {s.hp}/{s.maxHp}
+                                  </span>{' '}
+                                  · ⚔ {s.attack}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              class="m-action-btn m-soldier-transfer-btn"
+                              data-testid={`btn-tower-send-castle-${s.id}`}
+                              disabled={!b.hasCastleSpace}
+                              onClick={() => store.commands.sendTowerSoldierToCastle(s.id)}
+                            >
+                              🏰 {t('m.tower.sendToCastle')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div class="m-soldier-section" data-testid="tower-castle-reserve-list">
+                    <div class="m-soldier-section-head">
+                      <span class="m-soldier-section-title">
+                        🏰 {t('m.tower.castleReserveSection')}
+                      </span>
+                      <div class="m-soldier-filter-group">
+                        {showRoleFilters && (
+                          <>
+                            <button
+                              type="button"
+                              class={`m-soldier-filter-btn ${reserveFilter === 'all' ? 'active' : ''}`}
+                              data-testid="btn-reserve-filter-all"
+                              onClick={() => setReserveFilter('all')}
+                            >
+                              {t('m.tower.filterAll')}
+                            </button>
+                            <button
+                              type="button"
+                              class={`m-soldier-filter-btn ${reserveFilter === 'swordsman' ? 'active' : ''}`}
+                              data-testid="btn-reserve-filter-swordsman"
+                              onClick={() => setReserveFilter('swordsman')}
+                            >
+                              ⚔️
+                            </button>
+                            <button
+                              type="button"
+                              class={`m-soldier-filter-btn ${reserveFilter === 'bowman' ? 'active' : ''}`}
+                              data-testid="btn-reserve-filter-bowman"
+                              onClick={() => setReserveFilter('bowman')}
+                            >
+                              🏹
+                            </button>
+                          </>
+                        )}
+                        <span class="m-status-pill">{b.castleReserveSoldiers.length}</span>
+                      </div>
+                    </div>
+                    {visibleReserve.length === 0 ? (
+                      <div class="m-vein-hint">{t('m.tower.noCastleReserve')}</div>
+                    ) : (
+                      <div class="m-soldier-pick-list">
+                        {visibleReserve.map((s) => (
+                          <div
+                            class="m-soldier-pick-row"
+                            key={s.id}
+                            data-testid={`castle-reserve-row-${s.id}`}
+                          >
+                            <div class="m-promo-info">
+                              <RankBadge rank={s.rank} size={20} />
+                              <div style={{ minWidth: 0 }}>
+                                <div class="m-promo-title">
+                                  {s.kind === 'swordsman' ? '⚔️' : '🏹'} {tSoldierRank(s.rank, locale)}{' '}
+                                  <small class="m-muted">#{s.id}</small>
+                                </div>
+                                <div class="m-promo-sub">
+                                  <span class={s.hp < s.maxHp ? 'm-hp-wounded' : ''}>
+                                    ♥ {s.hp}/{s.maxHp}
+                                  </span>{' '}
+                                  · ⚔ {s.attack}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              class="m-action-btn primary m-soldier-transfer-btn"
+                              data-testid={`btn-tower-call-soldier-${s.id}`}
+                              disabled={s.kind === 'swordsman' ? !canCallSword : !canCallBow}
+                              onClick={() => store.commands.callCastleSoldierToTower(s.id)}
+                            >
+                              🛡 {t('m.tower.callFromCastle')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
             <div class="m-vein-hint">{t('m.tower.autoStaffHint')}</div>
           </div>
         )}

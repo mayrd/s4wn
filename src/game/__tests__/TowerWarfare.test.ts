@@ -13,9 +13,12 @@ import {
 } from '../SoldierRanks';
 import { ENEMY_ID, PLAYER_ID, createRomanSkirmish } from '../SkirmishSetup';
 import {
+  callCastleSoldierToTower,
   getBuildingGarrisonBreakdown,
+  getTowerSoldierTransferLists,
   launchTowerAssault,
   planTowerAssault,
+  sendTowerSoldierToCastle,
   setTowerGarrisonTarget,
 } from '../TowerWarfare';
 import { Terrain, UnitKind, UnitStance } from '../types';
@@ -293,5 +296,128 @@ describe('Settlers II × IV Hybrid Tower Warfare', () => {
     expect(buildingOutputs(BuildingType.Brewery)).toEqual([
       { resource: ResourceType.Beer, amount: 1 },
     ]);
+  });
+
+  test('sendTowerSoldierToCastle sends only the exact selected soldier and prevents immediate auto-refill', () => {
+    const map = makeFlatMap(48, 48);
+    const loop = new GameLoop(map);
+    loop.state.isPaused = false;
+    loop.diplomacy.setTeam(1, 1);
+
+    const castle = addBuilding(loop, BuildingType.Castle, 10, 10, 1);
+    const reserve = stationSoldier(loop, castle, UnitKind.Swordsman, 0);
+
+    const tower = addBuilding(loop, BuildingType.GuardTower, 18, 10, 1);
+    tower.desiredSwordsmen = 3;
+    tower.desiredBowmen = 0;
+    const general = stationSoldier(loop, tower, UnitKind.Swordsman, 4);
+    const sergeant = stationSoldier(loop, tower, UnitKind.Swordsman, 2);
+    const recruit = stationSoldier(loop, tower, UnitKind.Swordsman, 0);
+
+    const listsBefore = getTowerSoldierTransferLists(tower, loop.economy, loop.unitManager);
+    expect(listsBefore.hasCastleSpace).toBe(true);
+    expect(listsBefore.towerSoldiers.map((s) => s.id)).toEqual([general.id, sergeant.id, recruit.id]);
+    expect(listsBefore.castleReserveSoldiers.map((s) => s.id)).toEqual([reserve.id]);
+
+    const res = sendTowerSoldierToCastle(loop.economy, loop.unitManager, map, tower.index, 1, sergeant.id);
+    expect(res.ok).toBe(true);
+    expect(res.unitId).toBe(sergeant.id);
+    expect(res.territoryChanged).toBe(true);
+    expect(tower.garrisonUnitIds).toEqual([general.id, recruit.id]);
+    expect(tower.desiredSwordsmen).toBe(2);
+    expect(tower.desiredBowmen).toBe(0);
+    expect(sergeant.garrisonTargetBuildingIndex).toBe(castle.index);
+
+    // Tick so sergeant reaches Castle — reserve must stay in Castle, no replacement dispatched
+    for (let t = 0; t < 200; t++) loop.update(GameLoop.BASE_TICK_INTERVAL);
+    expect(tower.garrisonUnitIds).toEqual(expect.arrayContaining([general.id, recruit.id]));
+    expect(tower.garrisonUnitIds).toHaveLength(2);
+    expect(castle.garrisonUnitIds).toEqual(expect.arrayContaining([reserve.id, sergeant.id]));
+    expect(castle.garrisonUnitIds).toHaveLength(2);
+  });
+
+  test('callCastleSoldierToTower summons exact soldier into GuardTower and Fortress and enforces role caps', () => {
+    const map = makeFlatMap(48, 48);
+    const loop = new GameLoop(map);
+    loop.state.isPaused = false;
+    loop.diplomacy.setTeam(1, 1);
+
+    const castle = addBuilding(loop, BuildingType.Castle, 10, 10, 1);
+    const castleGeneral = stationSoldier(loop, castle, UnitKind.Swordsman, 4);
+    const castlePrivate = stationSoldier(loop, castle, UnitKind.Swordsman, 1);
+    const castleBowman = stationSoldier(loop, castle, UnitKind.Bowman, 2);
+    const extraSwords = [0, 1, 2, 3, 4].map(() => stationSoldier(loop, castle, UnitKind.Swordsman, 0));
+
+    // GuardTower: summon exact lower-rank Private (NOT the General) + Bowman
+    const tower = addBuilding(loop, BuildingType.GuardTower, 18, 10, 1);
+    tower.desiredSwordsmen = 0;
+    tower.desiredBowmen = 0;
+
+    const callPriv = callCastleSoldierToTower(loop.economy, loop.unitManager, map, tower.index, 1, castlePrivate.id);
+    expect(callPriv.ok).toBe(true);
+    expect(callPriv.unitId).toBe(castlePrivate.id);
+    expect(tower.desiredSwordsmen).toBe(1);
+    expect(castle.garrisonUnitIds).toContain(castleGeneral.id);
+    expect(castle.garrisonUnitIds).not.toContain(castlePrivate.id);
+
+    const callBow = callCastleSoldierToTower(loop.economy, loop.unitManager, map, tower.index, 1, castleBowman.id);
+    expect(callBow.ok).toBe(true);
+    expect(tower.desiredBowmen).toBe(1);
+
+    const listsMid = getTowerSoldierTransferLists(tower, loop.economy, loop.unitManager);
+    expect(listsMid.towerSoldiers.map((s) => ({ id: s.id, enRoute: s.enRoute }))).toEqual([
+      { id: castlePrivate.id, enRoute: true },
+      { id: castleBowman.id, enRoute: true },
+    ]);
+
+    for (let t = 0; t < 200; t++) loop.update(GameLoop.BASE_TICK_INTERVAL);
+    expect(tower.garrisonUnitIds).toEqual(expect.arrayContaining([castlePrivate.id, castleBowman.id]));
+    expect(castle.garrisonUnitIds).toContain(castleGeneral.id);
+
+    // Fill GuardTower to 3 Swordsmen, reject 4th with role_full
+    expect(callCastleSoldierToTower(loop.economy, loop.unitManager, map, tower.index, 1, extraSwords[0].id).ok).toBe(true);
+    expect(callCastleSoldierToTower(loop.economy, loop.unitManager, map, tower.index, 1, extraSwords[1].id).ok).toBe(true);
+    const overTower = callCastleSoldierToTower(loop.economy, loop.unitManager, map, tower.index, 1, extraSwords[2].id);
+    expect(overTower.ok).toBe(false);
+    expect(overTower.reason).toBe('role_full');
+
+    // Fortress: allow up to 5 Swordsmen, reject 6th with role_full
+    const fortress = addBuilding(loop, BuildingType.Fortress, 18, 22, 1);
+    fortress.desiredSwordsmen = 0;
+    fortress.desiredBowmen = 0;
+    const fortRecruits = [0, 1, 2, 3, 4, 5].map(() => stationSoldier(loop, castle, UnitKind.Swordsman, 0));
+    for (let i = 0; i < 5; i++) {
+      expect(callCastleSoldierToTower(loop.economy, loop.unitManager, map, fortress.index, 1, fortRecruits[i].id).ok).toBe(true);
+    }
+    const overFort = callCastleSoldierToTower(loop.economy, loop.unitManager, map, fortress.index, 1, fortRecruits[5].id);
+    expect(overFort.ok).toBe(false);
+    expect(overFort.reason).toBe('role_full');
+  });
+
+  test('sendTowerSoldierToCastle redirects an en-route soldier back to Castle and lowers desired count', () => {
+    const map = makeFlatMap(48, 48);
+    const loop = new GameLoop(map);
+    loop.state.isPaused = false;
+    loop.diplomacy.setTeam(1, 1);
+
+    const castle = addBuilding(loop, BuildingType.Castle, 10, 10, 1);
+    const sw = stationSoldier(loop, castle, UnitKind.Swordsman, 1);
+    const tower = addBuilding(loop, BuildingType.GuardTower, 22, 10, 1);
+    tower.desiredSwordsmen = 0;
+    tower.desiredBowmen = 0;
+
+    expect(callCastleSoldierToTower(loop.economy, loop.unitManager, map, tower.index, 1, sw.id).ok).toBe(true);
+    expect(tower.desiredSwordsmen).toBe(1);
+    expect(sw.garrisonTargetBuildingIndex).toBe(tower.index);
+
+    const recall = sendTowerSoldierToCastle(loop.economy, loop.unitManager, map, tower.index, 1, sw.id);
+    expect(recall.ok).toBe(true);
+    expect(recall.territoryChanged).toBe(false);
+    expect(tower.desiredSwordsmen).toBe(0);
+    expect(sw.garrisonTargetBuildingIndex).toBe(castle.index);
+
+    for (let t = 0; t < 160; t++) loop.update(GameLoop.BASE_TICK_INTERVAL);
+    expect(castle.garrisonUnitIds).toContain(sw.id);
+    expect(tower.garrisonUnitIds).toHaveLength(0);
   });
 });
