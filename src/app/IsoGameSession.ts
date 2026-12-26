@@ -125,11 +125,14 @@ import {
   promoteCastleSoldier,
 } from '../game/SoldierRanks';
 import {
+  callCastleSoldierToTower,
   getBuildingGarrisonBreakdown,
+  getTowerSoldierTransferLists,
   isMilitaryGarrisonBuilding,
   isTowerBuilding,
   launchTowerAssault,
   planTowerAssault,
+  sendTowerSoldierToCastle,
   setTowerGarrisonTarget,
 } from '../game/TowerWarfare';
 
@@ -1237,6 +1240,62 @@ export class IsoGameSession {
         }
         break;
       }
+      case 'send_tower_soldier_to_castle': {
+        const res = sendTowerSoldierToCastle(
+          this.loop.economy,
+          this.loop.unitManager,
+          this.loop.map,
+          Number(p.buildingIndex),
+          ownerId,
+          Number(p.unitId),
+        );
+        if (res.ok) {
+          if (res.territoryChanged) {
+            this.loop.territoryManager.updateTerritory();
+            this.loop.refreshVisibility();
+          }
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('select', 0.45);
+            this.store.showToast(i18n.t('m.toast.soldierSentToCastle'));
+            this.syncStore();
+          }
+        } else if (ownerId === this.loop.localPlayerId) {
+          this.sound.play('error', 0.5);
+          if (res.reason === 'no_castle' || res.reason === 'castle_full') {
+            this.store.showToast(i18n.t('m.toast.noCastleSpace'));
+          }
+        }
+        break;
+      }
+      case 'call_castle_soldier_to_tower': {
+        const res = callCastleSoldierToTower(
+          this.loop.economy,
+          this.loop.unitManager,
+          this.loop.map,
+          Number(p.buildingIndex),
+          ownerId,
+          Number(p.unitId),
+        );
+        if (res.ok) {
+          if (res.territoryChanged) {
+            this.loop.territoryManager.updateTerritory();
+            this.loop.refreshVisibility();
+          }
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('select', 0.45);
+            this.store.showToast(i18n.t('m.toast.soldierCalledToTower'));
+            this.syncStore();
+          }
+        } else if (ownerId === this.loop.localPlayerId) {
+          this.sound.play('error', 0.5);
+          if (res.reason === 'tower_full' || res.reason === 'role_full') {
+            this.store.showToast(i18n.t('m.toast.towerRoleFull'));
+          } else if (res.reason === 'no_castle') {
+            this.store.showToast(i18n.t('m.toast.noCastleSpace'));
+          }
+        }
+        break;
+      }
       case 'promote_castle_soldier': {
         const castleIdx = Number(p.buildingIndex);
         const kind = p.kind === 'bowman' ? UnitKind.Bowman : UnitKind.Swordsman;
@@ -2111,6 +2170,28 @@ export class IsoGameSession {
     });
   }
 
+  sendTowerSoldierToCastle(unitId: number): void {
+    if (this.selectedBuildingIndex === null) return;
+    this.dispatchCommand({
+      type: 'send_tower_soldier_to_castle',
+      payload: {
+        buildingIndex: this.selectedBuildingIndex,
+        unitId,
+      },
+    });
+  }
+
+  callCastleSoldierToTower(unitId: number): void {
+    if (this.selectedBuildingIndex === null) return;
+    this.dispatchCommand({
+      type: 'call_castle_soldier_to_tower',
+      payload: {
+        buildingIndex: this.selectedBuildingIndex,
+        unitId,
+      },
+    });
+  }
+
   promoteCastleSoldier(kind: 'swordsman' | 'bowman', fromRank: number): void {
     if (this.selectedBuildingIndex === null) return;
     this.dispatchCommand({
@@ -2466,6 +2547,10 @@ export class IsoGameSession {
           isHostileB && isMilitaryGarrisonBuilding(b.kind)
             ? planTowerAssault(this.loop.economy, this.loop.unitManager, this.loop.diplomacy, localId, b.index)
             : null;
+        const transferLists =
+          b.ownerId === localId && b.constructionProgress >= 1.0 && isTowerBuilding(b.kind)
+            ? getTowerSoldierTransferLists(b, this.loop.economy, this.loop.unitManager)
+            : { towerSoldiers: [], castleReserveSoldiers: [], hasCastleSpace: false };
         selectedBuilding = {
           index: b.index,
           kind: b.kind,
@@ -2492,6 +2577,9 @@ export class IsoGameSession {
           enRouteSwordsmen: gb.enRouteSwordsmen,
           enRouteBowmen: gb.enRouteBowmen,
           garrisonRoster,
+          towerSoldiers: transferLists.towerSoldiers,
+          castleReserveSoldiers: transferLists.castleReserveSoldiers,
+          hasCastleSpace: transferLists.hasCastleSpace,
           castlePromotionGroups,
           assaultPlan: rawPlan
             ? { sourceTowerCount: rawPlan.sourceTowerCount, maxAttackers: rawPlan.maxAttackers }

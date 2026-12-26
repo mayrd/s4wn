@@ -24,6 +24,9 @@ import type { BuildSubTab } from '../economy/buildCategories';
 import type { MineralType } from '../game/GeologistSystem';
 import type { SelectedUnitDetail } from '../game/UnitInspector';
 import type { HQSpecialistStatus } from '../game/HQSpecialists';
+import type { TowerSoldierItem } from '../game/TowerWarfare';
+
+export type { TowerSoldierItem };
 
 export interface LatestPingInfo {
   id: number;
@@ -98,6 +101,9 @@ export interface SelectedBuildingSnapshot {
   enRouteSwordsmen: number;
   enRouteBowmen: number;
   garrisonRoster: GarrisonRosterEntry[];
+  towerSoldiers: TowerSoldierItem[];
+  castleReserveSoldiers: TowerSoldierItem[];
+  hasCastleSpace: boolean;
   castlePromotionGroups: CastlePromotionGroup[];
   assaultPlan: TowerAssaultSummary | null;
   workArea: { x: number; y: number } | null;
@@ -269,6 +275,8 @@ export interface GameCommands {
   garrisonSelectedTower: () => void;
   ungarrisonSelectedTower: () => void;
   setTowerGarrisonTarget: (desiredSwordsmen: number, desiredBowmen: number) => void;
+  sendTowerSoldierToCastle: (unitId: number) => void;
+  callCastleSoldierToTower: (unitId: number) => void;
   promoteCastleSoldier: (kind: 'swordsman' | 'bowman', fromRank: number) => void;
   demolishSelectedBuilding: () => void;
   attackSelectedBuilding: (attackerCount?: number) => void;

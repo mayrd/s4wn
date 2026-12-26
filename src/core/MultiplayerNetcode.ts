@@ -30,6 +30,8 @@ export interface ReplayCommand {
     | 'garrison_tower'
     | 'ungarrison_tower'
     | 'set_tower_garrison_target'
+    | 'send_tower_soldier_to_castle'
+    | 'call_castle_soldier_to_tower'
     | 'launch_tower_assault'
     | 'promote_castle_soldier'
     | 'send_geologist'
