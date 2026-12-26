@@ -14,6 +14,7 @@ import { UnitManager } from './UnitManager';
 import { UnitKind, UnitState } from './types';
 import { Map as GameMap } from './Map';
 import { Pathfinder } from './Pathfinder';
+import { getBuildingFootprintRadius, isMineBuilding } from './BuildCapabilities';
 
 // ── Constants ────────────────────────────────────────────────────────
 
@@ -91,8 +92,9 @@ export class ConstructionManager {
     // Check if terrain is uneven within the building footprint
     const needsDigging = this.checkTerrainNeedsDigging(x, y, map);
 
-    // Compute dropoff tile (nearest free adjacent tile)
-    const dropoffTile = this.findDropoffTile(x, y, map);
+    // Compute dropoff tile (nearest free adjacent tile, mountain fallback for mines)
+    const allowMountain = this.siteAllowsMountain({ kind, x, y }, map);
+    const dropoffTile = this.findDropoffTile(x, y, map, allowMountain);
 
     const site: ConstructionSite = {
       buildingIndex,
@@ -132,12 +134,24 @@ export class ConstructionManager {
   /**
    * Remove a construction site (e.g., building destroyed during construction).
    */
-  removeSite(buildingIndex: number): void {
+  removeSite(buildingIndex: number, unitManager?: UnitManager): void {
     const site = this.sites.get(buildingIndex);
-    if (!site) return;
+    if (!site) {
+      if (unitManager) {
+        for (const u of unitManager.getAliveUnits()) {
+          if (u.constructionTargetSite === buildingIndex) {
+            u.constructionRole = null;
+            u.constructionTargetSite = null;
+            u.path = null;
+            u.state = UnitState.Idle;
+          }
+        }
+      }
+      return;
+    }
 
     // Free any assigned digger/builder
-    this.freeAssignedUnits(site);
+    this.freeAssignedUnits(site, unitManager);
     this.sites.delete(buildingIndex);
   }
 
@@ -188,14 +202,25 @@ export class ConstructionManager {
    * through their phase state machine.
    */
   tick(unitManager: UnitManager, economy: Economy, map: GameMap): void {
+    // Defensive cleanup: release any living unit orphaned with a stale construction role
+    for (const u of unitManager.getAliveUnits()) {
+      if (u.constructionRole === null) continue;
+      if (u.constructionTargetSite === null || !this.sites.has(u.constructionTargetSite)) {
+        u.constructionRole = null;
+        u.constructionTargetSite = null;
+        u.path = null;
+        u.state = UnitState.Idle;
+      }
+    }
+
     const orderedSites = Array.from(this.sites.entries()).sort(
       ([, a], [, b]) => (b.highPriority ? 1 : 0) - (a.highPriority ? 1 : 0),
     );
     for (const [buildingIndex, site] of orderedSites) {
       const building = economy.getBuilding(buildingIndex);
       if (!building) {
-        // Building was removed — clean up site
-        this.removeSite(buildingIndex);
+        // Building was removed — clean up site and release assigned units
+        this.removeSite(buildingIndex, unitManager);
         continue;
       }
 
@@ -225,7 +250,7 @@ export class ConstructionManager {
   ): void {
     // 1. Assign digger if not yet assigned
     if (site.diggerAssigned === null) {
-      this.findAndAssignDigger(site, unitManager);
+      this.findAndAssignDigger(site, unitManager, map);
       return; // Wait for next tick to check arrival
     }
 
@@ -238,24 +263,40 @@ export class ConstructionManager {
     }
 
     // 3. Check if digger has arrived at site
+    const allowMountain = this.siteAllowsMountain(site, map);
+    const canClimb = allowMountain || Pathfinder.isMountainTile(map, digger.x, digger.y);
+    const digArrivalDist = Math.max(ARRIVAL_DIST, getBuildingFootprintRadius(site.kind) > 0 ? 2.95 : 1.9);
     const dist = Math.sqrt(
       (digger.x - site.x) ** 2 + (digger.y - site.y) ** 2
     );
 
-    if (dist > ARRIVAL_DIST) {
+    if (dist > digArrivalDist) {
       // Still moving — ensure pathfinding
       if (!digger.path || digger.path.len() === 0 || digger.state !== UnitState.Moving) {
         const path = Pathfinder.findPath(
           map,
           { x: Math.floor(digger.x), y: Math.floor(digger.y) },
-          { x: site.x, y: site.y }
+          { x: site.x, y: site.y },
+          canClimb,
         );
-        if (path) {
-          digger.moveAlong(path);
-          digger.state = UnitState.Moving;
+        if (!path) {
+          digger.constructionRole = null;
+          digger.constructionTargetSite = null;
+          digger.path = null;
+          digger.state = UnitState.Idle;
+          site.diggerAssigned = null;
+          return;
         }
+        if (path.len() <= 1 && dist <= 2.95) {
+          // Already standing at the snapped r=2 doorway tile
+        } else {
+          digger.moveAlong(Pathfinder.trimStart(path, digger.x, digger.y));
+          digger.state = UnitState.Moving;
+          return;
+        }
+      } else {
+        return;
       }
-      return;
     }
 
     // 4. Digger arrived — start digging
@@ -288,7 +329,7 @@ export class ConstructionManager {
     site: ConstructionSite,
     economy: Economy,
     unitManager: UnitManager,
-    _map: GameMap
+    map: GameMap
   ): void {
     const building = economy.getBuilding(site.buildingIndex);
     if (!building) return;
@@ -307,8 +348,9 @@ export class ConstructionManager {
     });
 
     if (allDelivered) {
-      // Transition to building phase
+      // Transition to building phase and claim a builder immediately on the same tick
       site.phase = 'building';
+      this.processBuildingPhase(site, economy, unitManager, map);
       return;
     }
 
@@ -340,12 +382,23 @@ export class ConstructionManager {
       return;
     }
 
-    // 3. Compute builder's target adjacent tile
-    const targetTile = site.builderAdjacentTile;
-    if (!targetTile) {
-      // Recompute adjacent tile
-      site.builderAdjacentTile = this.findAdjacentTile(site.x, site.y, map);
-      return;
+    const allowMountain = this.siteAllowsMountain(site, map);
+    const canClimb = allowMountain || Pathfinder.isMountainTile(map, builder.x, builder.y);
+    const builderStart = { x: Math.floor(builder.x), y: Math.floor(builder.y) };
+
+    // 3. Validate or recompute builder's target adjacent tile
+    let targetTile = site.builderAdjacentTile;
+    if (!targetTile || !Pathfinder.isPassableFor(map, targetTile.x, targetTile.y, null, allowMountain)) {
+      targetTile = this.findAdjacentTile(site.x, site.y, map, allowMountain, builderStart, canClimb);
+      site.builderAdjacentTile = targetTile;
+      builder.path = null;
+      if (!targetTile) {
+        builder.constructionRole = null;
+        builder.constructionTargetSite = null;
+        builder.state = UnitState.Idle;
+        site.builderAssigned = null;
+        return;
+      }
     }
 
     // 4. Check if builder has arrived at adjacent tile
@@ -356,17 +409,41 @@ export class ConstructionManager {
     if (dist > ARRIVAL_DIST) {
       // Still moving — ensure pathfinding
       if (!builder.path || builder.path.len() === 0 || builder.state !== UnitState.Moving) {
-        const path = Pathfinder.findPath(
-          map,
-          { x: Math.floor(builder.x), y: Math.floor(builder.y) },
-          { x: targetTile.x, y: targetTile.y }
-        );
-        if (path) {
-          builder.moveAlong(path);
-          builder.state = UnitState.Moving;
+        let path = Pathfinder.findPath(map, builderStart, targetTile, canClimb);
+        if (!path) {
+          const altTile = this.findAdjacentTile(site.x, site.y, map, allowMountain, builderStart, canClimb);
+          if (altTile) {
+            site.builderAdjacentTile = altTile;
+            targetTile = altTile;
+            const altDist = Math.hypot(builder.x - altTile.x, builder.y - altTile.y);
+            if (altDist <= ARRIVAL_DIST) {
+              // Already right next to the newly chosen valid tile
+            } else {
+              path = Pathfinder.findPath(map, builderStart, altTile, canClimb);
+            }
+          }
+          if (!path && Math.hypot(builder.x - targetTile.x, builder.y - targetTile.y) > ARRIVAL_DIST) {
+            builder.constructionRole = null;
+            builder.constructionTargetSite = null;
+            builder.path = null;
+            builder.state = UnitState.Idle;
+            site.builderAssigned = null;
+            site.builderAdjacentTile = null;
+            return;
+          }
         }
+        if (path) {
+          if (path.len() <= 1 && Math.hypot(builder.x - targetTile.x, builder.y - targetTile.y) <= 2.95) {
+            // Arrived at snapped doorway tile
+          } else {
+            builder.moveAlong(Pathfinder.trimStart(path, builder.x, builder.y));
+            builder.state = UnitState.Moving;
+            return;
+          }
+        }
+      } else {
+        return;
       }
-      return;
     }
 
     // 5. Builder arrived — start building
@@ -406,32 +483,56 @@ export class ConstructionManager {
 
   private findAndAssignDigger(
     site: ConstructionSite,
-    unitManager: UnitManager
+    unitManager: UnitManager,
+    map: GameMap
   ): boolean {
-    // Find an idle same-faction settler/worker not assigned to a building or logistics task
-    const idleSettler = unitManager.getAliveUnits().find(
-      u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
-           u.ownerId === site.ownerId &&
-           u.isIdle() &&
-           u.assignedBuilding === null &&
-           u.constructionRole === null &&
-           u.carrying === null &&
-           u.logisticsTargetItemId === null &&
-           u.logisticsTargetBuildingIndex === null
-    );
+    const candidates = unitManager.getAliveUnits()
+      .filter(
+        u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
+             u.ownerId === site.ownerId &&
+             u.isIdle() &&
+             u.assignedBuilding === null &&
+             u.constructionRole === null &&
+             u.carrying === null &&
+             u.logisticsTargetItemId === null &&
+             u.logisticsTargetBuildingIndex === null
+      )
+      .sort(
+        (a, b) =>
+          ((a.x - site.x) ** 2 + (a.y - site.y) ** 2) -
+          ((b.x - site.x) ** 2 + (b.y - site.y) ** 2),
+      );
 
-    if (!idleSettler) return false;
+    if (candidates.length === 0) return false;
 
-    // Tag settler as digger
-    idleSettler.constructionRole = 'digger';
-    idleSettler.constructionTargetSite = site.buildingIndex;
-    site.diggerAssigned = idleSettler.id;
+    const allowMountain = this.siteAllowsMountain(site, map);
+    const digArrivalDist = Math.max(ARRIVAL_DIST, getBuildingFootprintRadius(site.kind) > 0 ? 2.95 : 1.9);
 
-    // Pathfinding is handled by unitManager.tick() — the digger will be
-    // assigned to the site, and processDiggingPhase will pathfind each tick
-    // until the digger arrives. No immediate pathfinding needed here.
+    for (const candidate of candidates) {
+      const dist = Math.hypot(candidate.x - site.x, candidate.y - site.y);
+      const canClimb = allowMountain || Pathfinder.isMountainTile(map, candidate.x, candidate.y);
+      const path =
+        dist <= digArrivalDist
+          ? null
+          : Pathfinder.findPath(
+              map,
+              { x: Math.floor(candidate.x), y: Math.floor(candidate.y) },
+              { x: site.x, y: site.y },
+              canClimb,
+            );
+      if (dist > digArrivalDist && !path) continue;
 
-    return true;
+      candidate.constructionRole = 'digger';
+      candidate.constructionTargetSite = site.buildingIndex;
+      site.diggerAssigned = candidate.id;
+      if (path) {
+        candidate.moveAlong(Pathfinder.trimStart(path, candidate.x, candidate.y));
+        candidate.state = UnitState.Moving;
+      }
+      return true;
+    }
+
+    return false;
   }
 
   // ── Builder Assignment ─────────────────────────────────────────────
@@ -441,44 +542,52 @@ export class ConstructionManager {
     unitManager: UnitManager,
     map: GameMap
   ): boolean {
-    // Find an idle same-faction settler/worker not assigned to a building or logistics task
-    const idleSettler = unitManager.getAliveUnits().find(
-      u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
-           u.ownerId === site.ownerId &&
-           u.isIdle() &&
-           u.assignedBuilding === null &&
-           u.constructionRole === null &&
-           u.carrying === null &&
-           u.logisticsTargetItemId === null &&
-           u.logisticsTargetBuildingIndex === null
-    );
+    const candidates = unitManager.getAliveUnits()
+      .filter(
+        u => (u.kind === UnitKind.Settler || u.kind === UnitKind.Worker) &&
+             u.ownerId === site.ownerId &&
+             u.isIdle() &&
+             u.assignedBuilding === null &&
+             u.constructionRole === null &&
+             u.carrying === null &&
+             u.logisticsTargetItemId === null &&
+             u.logisticsTargetBuildingIndex === null
+      )
+      .sort(
+        (a, b) =>
+          ((a.x - site.x) ** 2 + (a.y - site.y) ** 2) -
+          ((b.x - site.x) ** 2 + (b.y - site.y) ** 2),
+      );
 
-    if (!idleSettler) return false;
+    if (candidates.length === 0) return false;
 
-    // Compute adjacent tile for builder to stand on
-    const adjTile = this.findAdjacentTile(site.x, site.y, map);
-    if (!adjTile) return false; // No free adjacent tile
+    const allowMountain = this.siteAllowsMountain(site, map);
 
-    site.builderAdjacentTile = adjTile;
+    for (const candidate of candidates) {
+      const start = { x: Math.floor(candidate.x), y: Math.floor(candidate.y) };
+      const canClimb = allowMountain || Pathfinder.isMountainTile(map, candidate.x, candidate.y);
+      const adjTile = this.findAdjacentTile(site.x, site.y, map, allowMountain, start, canClimb);
+      if (!adjTile) continue;
 
-    // Tag settler as builder
-    idleSettler.constructionRole = 'builder';
-    idleSettler.constructionTargetSite = site.buildingIndex;
-    site.builderAssigned = idleSettler.id;
+      const dist = Math.hypot(candidate.x - adjTile.x, candidate.y - adjTile.y);
+      const path =
+        dist <= ARRIVAL_DIST
+          ? null
+          : Pathfinder.findPath(map, start, adjTile, canClimb);
+      if (dist > ARRIVAL_DIST && !path) continue;
 
-    // Pathfind to adjacent tile
-    const path = Pathfinder.findPath(
-      map,
-      { x: Math.floor(idleSettler.x), y: Math.floor(idleSettler.y) },
-      { x: adjTile.x, y: adjTile.y }
-    );
-
-    if (path) {
-      idleSettler.moveAlong(path);
-      idleSettler.state = UnitState.Moving;
+      site.builderAdjacentTile = adjTile;
+      candidate.constructionRole = 'builder';
+      candidate.constructionTargetSite = site.buildingIndex;
+      site.builderAssigned = candidate.id;
+      if (path) {
+        candidate.moveAlong(Pathfinder.trimStart(path, candidate.x, candidate.y));
+        candidate.state = UnitState.Moving;
+      }
+      return true;
     }
 
-    return true;
+    return false;
   }
 
   // ── Material Delivery ──────────────────────────────────────────────
@@ -554,6 +663,10 @@ export class ConstructionManager {
 
   // ── Helpers ────────────────────────────────────────────────────────
 
+  private siteAllowsMountain(site: { kind: BuildingType; x: number; y: number }, map: GameMap): boolean {
+    return isMineBuilding(site.kind) || Pathfinder.isMountainTile(map, site.x, site.y);
+  }
+
   /**
    * Check if terrain at the building footprint needs leveling.
    * Returns true if elevation changes exceed the threshold.
@@ -608,24 +721,59 @@ export class ConstructionManager {
   }
 
   /**
-   * Find the nearest free tile adjacent to the building for material drop-off.
+   * Collect candidate tiles in rings 1 and 2 around (x, y) strictly rejecting
+   * Water/DeepWater/Snow/building blockers, prioritizing flat tiles before mountain tiles.
    */
-  private findDropoffTile(x: number, y: number, map: GameMap): { x: number; y: number } | null {
-    const candidates = [
-      { x: x - 1, y },
-      { x: x + 2, y },
-      { x, y: y - 1 },
-      { x, y: y + 2 },
-      { x: x - 1, y: y - 1 },
-      { x: x + 2, y: y + 2 },
-    ];
+  private collectAdjacentBuckets(
+    x: number,
+    y: number,
+    map: GameMap,
+    allowMountain: boolean,
+  ): Array<Array<{ x: number; y: number }>> {
+    const ring1Flat: Array<{ x: number; y: number }> = [];
+    const ring1Mountain: Array<{ x: number; y: number }> = [];
+    const ring2Flat: Array<{ x: number; y: number }> = [];
+    const ring2Mountain: Array<{ x: number; y: number }> = [];
 
-    for (const c of candidates) {
-      if (c.x >= 0 && c.x < map.width && c.y >= 0 && c.y < map.height) {
-        if (map.isPassable(c.x, c.y)) {
-          return c;
+    for (let r = 1; r <= 2; r++) {
+      const flatBucket = r === 1 ? ring1Flat : ring2Flat;
+      const mountainBucket = r === 1 ? ring1Mountain : ring2Mountain;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const cx = x + dx;
+          const cy = y + dy;
+          if (cx < 0 || cx >= map.width || cy < 0 || cy >= map.height) continue;
+          if (Pathfinder.isPassableFor(map, cx, cy, null, false)) {
+            flatBucket.push({ x: cx, y: cy });
+          } else if (
+            allowMountain &&
+            Pathfinder.isMountainTile(map, cx, cy) &&
+            Pathfinder.isPassableFor(map, cx, cy, null, true)
+          ) {
+            mountainBucket.push({ x: cx, y: cy });
+          }
         }
       }
+    }
+
+    return allowMountain
+      ? [ring1Flat, ring1Mountain, ring2Flat, ring2Mountain]
+      : [ring1Flat, ring2Flat];
+  }
+
+  /**
+   * Find the nearest free passable tile adjacent to the building for material drop-off.
+   */
+  private findDropoffTile(
+    x: number,
+    y: number,
+    map: GameMap,
+    allowMountain = false,
+  ): { x: number; y: number } | null {
+    const buckets = this.collectAdjacentBuckets(x, y, map, allowMountain);
+    for (const bucket of buckets) {
+      if (bucket.length > 0) return bucket[0];
     }
 
     // Fallback: return the building tile itself
@@ -633,23 +781,31 @@ export class ConstructionManager {
   }
 
   /**
-   * Find a free adjacent tile for the builder to stand on.
+   * Find a free passable adjacent tile for the builder to stand on (optionally reachable from `from`).
    */
-  private findAdjacentTile(x: number, y: number, map: GameMap): { x: number; y: number } | null {
-    const candidates = [
-      { x: x - 1, y },
-      { x: x + 2, y },
-      { x, y: y - 1 },
-      { x, y: y + 2 },
-      { x: x - 1, y: y - 1 },
-      { x: x + 2, y: y + 2 },
-      { x: x - 1, y: y + 1 },
-      { x: x + 2, y: y - 1 },
-    ];
-
-    for (const c of candidates) {
-      if (c.x >= 0 && c.x < map.width && c.y >= 0 && c.y < map.height) {
-        if (map.isPassable(c.x, c.y)) {
+  private findAdjacentTile(
+    x: number,
+    y: number,
+    map: GameMap,
+    allowMountain = false,
+    from?: { x: number; y: number },
+    canClimb?: boolean,
+  ): { x: number; y: number } | null {
+    const buckets = this.collectAdjacentBuckets(x, y, map, allowMountain);
+    const climb = canClimb ?? allowMountain;
+    for (const bucket of buckets) {
+      if (bucket.length === 0) continue;
+      if (!from) return bucket[0];
+      const sorted = [...bucket].sort(
+        (a, b) =>
+          ((a.x - from.x) ** 2 + (a.y - from.y) ** 2) -
+          ((b.x - from.x) ** 2 + (b.y - from.y) ** 2),
+      );
+      for (const c of sorted) {
+        if (Math.hypot(c.x - from.x, c.y - from.y) <= ARRIVAL_DIST) {
+          return c;
+        }
+        if (Pathfinder.findPath(map, from, c, climb)) {
           return c;
         }
       }
@@ -661,10 +817,29 @@ export class ConstructionManager {
   /**
    * Free any units assigned to a construction site (digger/builder).
    */
-  private freeAssignedUnits(site: ConstructionSite): void {
-    // Note: unitManager access would need to be passed in, but for cleanup
-    // we just null out the references. The units will be freed naturally
-    // when they next check their constructionTargetSite.
+  private freeAssignedUnits(site: ConstructionSite, unitManager?: UnitManager): void {
+    if (unitManager) {
+      const ids = new Set<number>();
+      if (site.diggerAssigned !== null) ids.add(site.diggerAssigned);
+      if (site.builderAssigned !== null) ids.add(site.builderAssigned);
+      for (const id of ids) {
+        const u = unitManager.getUnit(id);
+        if (u && u.isAlive() && u.constructionTargetSite === site.buildingIndex) {
+          u.constructionRole = null;
+          u.constructionTargetSite = null;
+          u.path = null;
+          u.state = UnitState.Idle;
+        }
+      }
+      for (const u of unitManager.getAliveUnits()) {
+        if (u.constructionTargetSite === site.buildingIndex) {
+          u.constructionRole = null;
+          u.constructionTargetSite = null;
+          u.path = null;
+          u.state = UnitState.Idle;
+        }
+      }
+    }
     site.diggerAssigned = null;
     site.builderAssigned = null;
   }

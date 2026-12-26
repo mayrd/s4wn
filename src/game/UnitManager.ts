@@ -326,7 +326,7 @@ export class UnitManager {
     this.combatCount = 0;
 
     for (const unit of this.units) {
-      // Skip off-screen idle units when culling (marching tower guards, attacking armies & surveying geologists keep moving)
+      // Skip off-screen idle units when culling (marching tower guards, attacking armies, surveying geologists & active economy/construction units keep moving)
       if (
         culler &&
         unit.garrisonTargetBuildingIndex === null &&
@@ -336,6 +336,11 @@ export class UnitManager {
         unit.attackTargetId === null &&
         unit.attackBuildingIndex === null &&
         unit.attackMoveTarget === null &&
+        unit.constructionRole === null &&
+        unit.logisticsTargetItemId === null &&
+        unit.logisticsTargetBuildingIndex === null &&
+        unit.carrying === null &&
+        !(unit.assignedBuilding !== null && (unit.path !== null || unit.workPhase === 'idle')) &&
         !(
           unit.kind === UnitKind.Geologist &&
           (unit.path !== null ||
