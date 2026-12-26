@@ -14,7 +14,7 @@ import { CombatAI } from './CombatAI';
 import { TerritoryManager } from './TerritoryManager';
 import { SaveData, SaveExtras, SaveManager } from '../core/SaveManager';
 import { ViewCuller } from '../core/ViewCuller';
-import { ConstructionManager } from './ConstructionManager';
+import { ConstructionManager, type PauseConstructionResult } from './ConstructionManager';
 import { DifficultyLevel, EnemyAI, type ProjectileEvent } from './EnemyAI';
 import { BuildingType, buildingName, ResourceType, resourceName } from '../economy/types';
 import { RoadNetwork } from './RoadNetwork';
@@ -259,9 +259,6 @@ export class GameLoop {
       this.map.syncBuildingBlockers(blockers);
     }
 
-    // Construction manager — handles digger, materials, builder phases
-    this.constructionManager.tick(this.unitManager, this.economy, this.map);
-
     // Notify external subscribers (UI panels, debug tools)
     for (const fn of this.tickSubscribers) {
       fn(this);
@@ -320,6 +317,10 @@ export class GameLoop {
     if (typeof this.unitManager.tickGarrisons === 'function') {
       this.unitManager.tickGarrisons(this.economy, (a, b) => this.diplomacy.isHostile(a, b));
     }
+
+    // Construction manager runs after unit movement (so newly-arrived settlers become Idle)
+    // and before WorkerAI logistics (so sites claim idle diggers/builders before carriers).
+    this.constructionManager.tick(this.unitManager, this.economy, this.map);
 
     // Record organic Settlers IV footpath/road wear under moving settlers
     for (const u of this.unitManager.getAliveUnits()) {
@@ -944,6 +945,15 @@ export class GameLoop {
     this.state.isPaused = !this.state.isPaused;
   }
 
+  toggleConstructionPause(buildingIndex: number): PauseConstructionResult {
+    const b = this.economy.getBuilding(buildingIndex);
+    if (b && b.constructionProgress < 1.0 && !this.constructionManager.sites.has(buildingIndex)) {
+      const site = this.constructionManager.registerSite(b.index, b.kind, b.x, b.y, b.ownerId, this.map);
+      site.paused = Boolean(b.constructionPaused);
+    }
+    return this.constructionManager.toggleSitePause(buildingIndex, this.economy, this.unitManager);
+  }
+
   setGameSpeed(speed: number): void {
     this.state.gameSpeed = Math.max(0.25, Math.min(8.0, speed));
   }
@@ -1106,6 +1116,13 @@ export class GameLoop {
     // Re-create AI & world subsystems bound to restored instances
     this.constructionManager = new ConstructionManager();
     this.constructionManager.deserialize(data.constructionSites, this.map);
+    for (const site of this.constructionManager.sites.values()) {
+      const b = this.economy.getBuilding(site.buildingIndex);
+      if (b && b.constructionProgress < 1.0) {
+        if (site.paused) b.constructionPaused = true;
+        else if (b.constructionPaused) site.paused = true;
+      }
+    }
     for (const b of this.economy.buildings) {
       if (
         b.hp > 0 &&
@@ -1113,7 +1130,8 @@ export class GameLoop {
         b.constructionProgress < 1.0 &&
         !this.constructionManager.sites.has(b.index)
       ) {
-        this.constructionManager.registerSite(b.index, b.kind, b.x, b.y, b.ownerId, this.map);
+        const site = this.constructionManager.registerSite(b.index, b.kind, b.x, b.y, b.ownerId, this.map);
+        site.paused = Boolean(b.constructionPaused);
       }
     }
 

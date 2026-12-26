@@ -11,6 +11,7 @@ import { Map as GameMap } from './Map';
 import { UnitKind, UnitState } from './types';
 import { BuildingType, ResourceType, buildingInputs, requiresSettler } from '../economy/types';
 import { Pathfinder } from './Pathfinder';
+import { isMineBuilding } from './BuildCapabilities';
 import {
   tickWorkerActivity,
   isWorkerActivityBuilding,
@@ -65,8 +66,34 @@ export class WorkerAI {
       // Skip units assigned to a building or active construction role (digger/builder)
       if (unit.assignedBuilding !== null || unit.constructionRole !== null) continue;
 
+      // Self-heal frozen free civilians left in a non-Idle state without a path or active job
+      if (
+        unit.logisticsTargetItemId === null &&
+        unit.logisticsTargetBuildingIndex === null &&
+        unit.carrying === null &&
+        unit.actionCueTimer === 0 &&
+        (!unit.path || unit.path.isEmpty()) &&
+        unit.state !== UnitState.Idle
+      ) {
+        unit.path = null;
+        unit.state = UnitState.Idle;
+      }
+
       // Case A: Moving to pick up an item
       if (unit.logisticsTargetItemId !== null) {
+        const targetB =
+          unit.logisticsTargetBuildingIndex !== null
+            ? this.economy.getBuilding(unit.logisticsTargetBuildingIndex)
+            : undefined;
+        if (targetB && targetB.constructionProgress < 1.0 && targetB.constructionPaused) {
+          const reservedItem = this.economy.logistics.getItems().find(i => i.id === unit.logisticsTargetItemId);
+          if (reservedItem) reservedItem.isReserved = false;
+          unit.logisticsTargetItemId = null;
+          unit.logisticsTargetBuildingIndex = null;
+          unit.state = UnitState.Idle;
+          unit.path = null;
+          continue;
+        }
         const items = this.economy.logistics.getItems();
         const item = items.find(i => i.id === unit.logisticsTargetItemId);
         if (!item) {
@@ -78,10 +105,18 @@ export class WorkerAI {
           continue;
         }
 
+        const ix = Math.round(item.x);
+        const iy = Math.round(item.y);
+        const allowMountain =
+          Pathfinder.isMountainTile(this.map, unit.x, unit.y) ||
+          Pathfinder.isMountainTile(this.map, item.x, item.y);
         const dist = Math.hypot(unit.x - item.x, unit.y - item.y);
         // Walk right up beside unblocked ground items before bending down to lift them;
-        // keep r=2 fallback only when the item itself sits inside a blocked building tile.
-        const pickupDist = this.map.isBlockedByBuilding(Math.round(item.x), Math.round(item.y)) ? 2.95 : 0.5;
+        // keep r=2 fallback when the item sits inside a blocked building tile or impassable edge.
+        const pickupDist =
+          this.map.isBlockedByBuilding(ix, iy) || !Pathfinder.isPassableFor(this.map, ix, iy, null, allowMountain)
+            ? 2.95
+            : 0.5;
         if (dist <= pickupDist) {
           // Pick up item and trigger smooth crouch-and-lift choreography before striding away
           this.economy.logistics.removeItem(item.id);
@@ -95,7 +130,8 @@ export class WorkerAI {
             const path = Pathfinder.findPath(
               this.map,
               { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-              { x: Math.round(item.x), y: Math.round(item.y) }
+              { x: ix, y: iy },
+              allowMountain,
             );
             if (path) {
               unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
@@ -116,13 +152,17 @@ export class WorkerAI {
       // Case B: Carrying item to a building
       if (unit.carrying && unit.logisticsTargetBuildingIndex !== null) {
         const building = this.economy.getBuilding(unit.logisticsTargetBuildingIndex);
-        if (!building || building.hp <= 0) {
-          // Building was destroyed: drop carried good cleanly onto the ground and free carrier
-          this.economy.logistics.spawnItem(
-            unit.carrying.resource,
-            Math.floor(unit.x),
-            Math.floor(unit.y),
-          );
+        if (
+          !building ||
+          building.hp <= 0 ||
+          (building.constructionProgress < 1.0 && building.constructionPaused)
+        ) {
+          // Building destroyed or construction paused: drop carried good unreserved and free carrier
+          const dx = Math.round(unit.x);
+          const dy = Math.round(unit.y);
+          if (!this.economy.logistics.spawnItem(unit.carrying.resource, dx, dy)) {
+            this.economy.logistics.spawnItem(unit.carrying.resource, dx, dy, true);
+          }
           unit.carrying = null;
           unit.logisticsTargetBuildingIndex = null;
           unit.state = UnitState.Idle;
@@ -154,10 +194,15 @@ export class WorkerAI {
         } else {
           // Continue moving/pathfinding to building
           if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
+            const allowMountain =
+              Pathfinder.isMountainTile(this.map, unit.x, unit.y) ||
+              isMineBuilding(building.kind) ||
+              Pathfinder.isMountainTile(this.map, building.x, building.y);
             const path = Pathfinder.findPath(
               this.map,
               { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-              { x: Math.floor(building.x), y: Math.floor(building.y) }
+              { x: Math.floor(building.x), y: Math.floor(building.y) },
+              allowMountain,
             );
             if (path) {
               unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
@@ -227,6 +272,7 @@ export class WorkerAI {
         const match = this.economy.logistics.matchDemand((d) => {
           const b = this.economy.getBuilding(d.buildingIndex);
           if (!b || b.ownerId !== ownerId) return false;
+          if (b.constructionProgress < 1.0 && b.constructionPaused) return false;
           const key = `${d.buildingIndex}:${d.type as number}`;
           const alreadyEnRoute = inFlightCounts.get(key) ?? 0;
           return alreadyEnRoute < d.amount;
@@ -253,15 +299,24 @@ export class WorkerAI {
         }
         const carrier = pool[bestIdx];
 
+        const ix = Math.round(item.x);
+        const iy = Math.round(item.y);
+        const allowMountain =
+          Pathfinder.isMountainTile(this.map, carrier.x, carrier.y) ||
+          Pathfinder.isMountainTile(this.map, item.x, item.y);
         const distToItem = Math.sqrt(bestDistSq);
-        const pickupDist = this.map.isBlockedByBuilding(Math.round(item.x), Math.round(item.y)) ? 2.95 : 0.5;
+        const pickupDist =
+          this.map.isBlockedByBuilding(ix, iy) || !Pathfinder.isPassableFor(this.map, ix, iy, null, allowMountain)
+            ? 2.95
+            : 0.5;
         const path =
           distToItem <= pickupDist
             ? null
             : Pathfinder.findPath(
                 this.map,
                 { x: Math.floor(carrier.x), y: Math.floor(carrier.y) },
-                { x: Math.round(item.x), y: Math.round(item.y) },
+                { x: ix, y: iy },
+                allowMountain,
               );
 
         if (distToItem > pickupDist && !path) {
@@ -362,10 +417,15 @@ export class WorkerAI {
       unit.state = UnitState.Idle;
     } else {
       // Move to building
+      const allowMountain =
+        Pathfinder.isMountainTile(this.map, unit.x, unit.y) ||
+        isMineBuilding(building.kind) ||
+        Pathfinder.isMountainTile(this.map, building.x, building.y);
       const path = Pathfinder.findPath(
         this.map,
         { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-        { x: building.x, y: building.y }
+        { x: building.x, y: building.y },
+        allowMountain,
       );
       if (path) {
         unit.moveAlong(path);
@@ -493,10 +553,15 @@ export class WorkerAI {
       );
 
       if (dist > 1.5) {
+        const allowMountain =
+          Pathfinder.isMountainTile(this.map, unit.x, unit.y) ||
+          isMineBuilding(building.kind) ||
+          Pathfinder.isMountainTile(this.map, building.x, building.y);
         const path = Pathfinder.findPath(
           this.map,
           { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-          { x: building.x, y: building.y }
+          { x: building.x, y: building.y },
+          allowMountain,
         );
         if (path) {
           unit.moveAlong(path);

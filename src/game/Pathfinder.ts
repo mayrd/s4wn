@@ -59,6 +59,14 @@ const MOUNTAIN_TRAVERSABLE_UNITS = new Set<UnitKind>([UnitKind.Geologist]);
 
 export class Pathfinder {
   /**
+   * Check whether the given tile coordinate is Mountain terrain.
+   */
+  static isMountainTile(map: GameMap, x: number, y: number): boolean {
+    const tile = map.get(Math.floor(x), Math.floor(y));
+    return tile !== undefined && tile.terrain === Terrain.Mountain;
+  }
+
+  /**
    * Remove redundant starting tile `tiles[0]` when the unit is already inside or past it
    * so starting a path never makes a settler snap/turn backwards toward `Math.floor(x, y)`.
    */
@@ -82,19 +90,25 @@ export class Pathfinder {
    * Movement cost is derived from map.speedMultiplier() — difficult
    * terrain (swamp, desert, forest) costs more to traverse.
    */
-  static findPath(map: GameMap, start: PathPoint, goal: PathPoint): Path | undefined {
-    return Pathfinder.findPathForUnit(map, start, goal, null);
+  static findPath(
+    map: GameMap,
+    start: PathPoint,
+    goal: PathPoint,
+    allowMountain = false,
+  ): Path | undefined {
+    return Pathfinder.findPathForUnit(map, start, goal, null, allowMountain);
   }
 
   /**
    * Find path for a specific unit kind. Units that can traverse mountains
-   * (geologists, miners) will path through mountain terrain.
+   * (geologists) or callers opting into `allowMountain` will path through mountain terrain.
    */
   static findPathForUnit(
     map: GameMap,
     start: PathPoint,
     goal: PathPoint,
-    unitKind: UnitKind | null
+    unitKind: UnitKind | null,
+    allowMountain = false,
   ): Path | undefined {
     // Normalize fractional coordinates to integer tile indices so 2D tile lookups never fail
     start = { x: Math.floor(start.x), y: Math.floor(start.y) };
@@ -112,7 +126,7 @@ export class Pathfinder {
             if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
             const nx = goal.x + dx;
             const ny = goal.y + dy;
-            if (!Pathfinder.isPassableFor(map, nx, ny, unitKind)) continue;
+            if (!Pathfinder.isPassableFor(map, nx, ny, unitKind, allowMountain)) continue;
             const d = Math.hypot(nx - start.x, ny - start.y);
             if (d < bestScore) {
               bestScore = d;
@@ -126,8 +140,10 @@ export class Pathfinder {
     }
 
     // Check if start/goal are valid (allow leaving a tile if a building was just placed on top of start)
-    const startOk = Pathfinder.isPassableFor(map, start.x, start.y, unitKind) || map.isBlockedByBuilding(start.x, start.y);
-    if (!startOk || !Pathfinder.isPassableFor(map, resolvedGoal.x, resolvedGoal.y, unitKind)) {
+    const startOk =
+      Pathfinder.isPassableFor(map, start.x, start.y, unitKind, allowMountain) ||
+      map.isBlockedByBuilding(start.x, start.y);
+    if (!startOk || !Pathfinder.isPassableFor(map, resolvedGoal.x, resolvedGoal.y, unitKind, allowMountain)) {
       return undefined;
     }
 
@@ -190,7 +206,7 @@ export class Pathfinder {
         const neighborIdx = neighbor.y * width + neighbor.x;
 
         if (closedSet[neighborIdx]) continue;
-        if (!Pathfinder.isPassableFor(map, neighbor.x, neighbor.y, unitKind)) continue;
+        if (!Pathfinder.isPassableFor(map, neighbor.x, neighbor.y, unitKind, allowMountain)) continue;
 
         // Terrain traversal cost: speedMultiplier gives 0.5-1.0 for difficult terrain.
         // Cost = 1 / (terrainSpeed * roadPreference), gently drawing settlers onto beaten paths.
@@ -198,6 +214,10 @@ export class Pathfinder {
           map.speedMultiplier(neighbor.x, neighbor.y) *
           map.getRoadSpeedMultiplier(neighbor.x, neighbor.y);
         let terrainCost = 1.0 / Math.max(speedMult, 0.1);
+        const neighborTile = map.get(neighbor.x, neighbor.y);
+        if (allowMountain && neighborTile?.terrain === Terrain.Mountain) {
+          terrainCost *= 1.8;
+        }
         if (neighborIdx !== goalIdx && map.isNearBuildingEaves(neighbor.x, neighbor.y)) {
           terrainCost *= 1.45;
         }
@@ -227,15 +247,22 @@ export class Pathfinder {
 
   /**
    * Check if a tile is passable for a given unit kind.
-   * Geologists/miners can traverse mountains; other units cannot.
+   * Geologists (or explicit `allowMountain = true`) can traverse mountains; other units cannot.
    */
-  static isPassableFor(map: GameMap, x: number, y: number, unitKind: UnitKind | null): boolean {
+  static isPassableFor(
+    map: GameMap,
+    x: number,
+    y: number,
+    unitKind: UnitKind | null,
+    allowMountain = false,
+  ): boolean {
     const tile = map.get(x, y);
     if (!tile) return false;
     if (map.isBlockedByBuilding(x, y)) return false;
 
-    // Mountains are impassable for most units, but traversable for specialists
+    // Mountains are impassable for most units, except specialists or explicit mine-access opt-in
     if (tile.terrain === Terrain.Mountain) {
+      if (allowMountain) return true;
       if (unitKind === null) return false;
       return MOUNTAIN_TRAVERSABLE_UNITS.has(unitKind);
     }

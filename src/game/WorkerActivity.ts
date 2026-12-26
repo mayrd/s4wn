@@ -889,6 +889,7 @@ export function resolveDoorwayDropTile(
   map: GameMap,
   buildingX: number,
   buildingY: number,
+  allowMountain = false,
 ): { x: number; y: number } {
   const bx = Math.floor(buildingX);
   const by = Math.floor(buildingY);
@@ -924,6 +925,15 @@ export function resolveDoorwayDropTile(
       return { x: nx, y: ny };
     }
   }
+  if (allowMountain) {
+    for (const [dx, dy] of offsets) {
+      const nx = bx + dx;
+      const ny = by + dy;
+      if (Pathfinder.isPassableFor(map, nx, ny, null, true)) {
+        return { x: nx, y: ny };
+      }
+    }
+  }
   return { x: bx, y: by };
 }
 
@@ -949,13 +959,54 @@ function setDoorOpenProgress(building: BuildingData, progress: number): void {
   building.doorOpenTimer = clamped > 0.01 ? Math.ceil(clamped * 4) : 0;
 }
 
-function findPassableStartNear(map: GameMap, fx: number, fy: number, buildingX: number, buildingY: number): { x: number; y: number } {
+function findPassableStartNear(
+  map: GameMap,
+  fx: number,
+  fy: number,
+  buildingX: number,
+  buildingY: number,
+  allowMountain = false,
+): { x: number; y: number } {
   const rx = Math.round(fx);
   const ry = Math.round(fy);
-  if (Pathfinder.isPassable(map, rx, ry)) {
+  if (Pathfinder.isPassableFor(map, rx, ry, null, allowMountain)) {
     return { x: rx, y: ry };
   }
-  return resolveDoorwayDropTile(map, buildingX, buildingY);
+  let best: { x: number; y: number } | null = null;
+  let bestDist = Infinity;
+  const scanRing = (includeMountain: boolean): { x: number; y: number } | null => {
+    best = null;
+    bestDist = Infinity;
+    for (let radius = 1; radius <= 2; radius++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+          const cx = rx + dx;
+          const cy = ry + dy;
+          if (!Pathfinder.isPassableFor(map, cx, cy, null, includeMountain)) continue;
+          const d = Math.hypot(cx - fx, cy - fy);
+          if (
+            d < bestDist - 1e-6 ||
+            (Math.abs(d - bestDist) <= 1e-6 &&
+              best !== null &&
+              (cx + cy < best.x + best.y || (cx + cy === best.x + best.y && cx < best.x)))
+          ) {
+            best = { x: cx, y: cy };
+            bestDist = d;
+          }
+        }
+      }
+      if (best !== null) {
+        return best;
+      }
+    }
+    return null;
+  };
+  return (
+    scanRing(false) ??
+    (allowMountain ? scanRing(true) : null) ??
+    resolveDoorwayDropTile(map, buildingX, buildingY, allowMountain)
+  );
 }
 
 interface WorkshopPlan {
@@ -1029,7 +1080,8 @@ function depositProductionLoot(
   map: GameMap,
   events: WorkerVisualEvent[],
 ): boolean {
-  const drop = resolveDoorwayDropTile(map, building.x, building.y);
+  const allowMountain = isFoodMine(building.kind) || Pathfinder.isMountainTile(map, building.x, building.y);
+  const drop = resolveDoorwayDropTile(map, building.x, building.y, allowMountain);
   let deposited = false;
 
   if (unit.pendingWorkshopOutputs && unit.pendingWorkshopOutputs.length > 0) {
@@ -1037,7 +1089,7 @@ function depositProductionLoot(
       const disc = out.resource as number;
       building.outputBuffer[disc] += out.amount;
       while (building.outputBuffer[disc] > 0) {
-        const transferred = economy.addResource(out.resource, 1);
+        const transferred = economy.addResource(out.resource, 1, building.ownerId);
         if (transferred > 0) {
           building.outputBuffer[disc]--;
           economy.logistics.spawnItem(out.resource, drop.x, drop.y);
@@ -1052,7 +1104,7 @@ function depositProductionLoot(
     unit.carrying = null;
   } else if (unit.carrying) {
     const res = unit.carrying.resource;
-    economy.addResource(res, unit.carrying.amount);
+    economy.addResource(res, unit.carrying.amount, building.ownerId);
     economy.logistics.spawnItem(res, drop.x, drop.y);
     unit.carrying = null;
     deposited = true;
@@ -1107,6 +1159,7 @@ export function tickWorkerActivity(
   building.workerDriven = true;
   building.productionCounter = 0;
 
+  const allowMountain = isFoodMine(building.kind) || Pathfinder.isMountainTile(map, building.x, building.y);
   const layout = getBuildingWorkLayout(building.kind, nation);
   const slotIdx = Math.max(0, building.assignedSettlers.indexOf(unit.id));
   const slotOffX = slotIdx * 0.14;
@@ -1117,12 +1170,15 @@ export function tickWorkerActivity(
   const doorFrontY = building.y + layout.doorFront.dy;
   const inputX = building.x + layout.inputPile.dx + slotOffX;
   const inputY = building.y + layout.inputPile.dy + slotOffY;
-  const dropTile = resolveDoorwayDropTile(map, building.x, building.y);
+  const dropTile = resolveDoorwayDropTile(map, building.x, building.y, allowMountain);
 
   const outputs = economy.getBuildingOutputs(building.kind);
   const outputPileFull =
     outputs.length > 0 &&
-    economy.logistics.getStackCountNear(building.x, building.y, 2.5) >= Economy.BUILDING_OUTPUT_LIMIT;
+    !job?.plantsTree &&
+    (isFoodMine(building.kind)
+      ? economy.logistics.getStackCountNear(dropTile.x, dropTile.y, 1.1)
+      : economy.logistics.getStackCountNear(building.x, building.y, 2.5)) >= Economy.BUILDING_OUTPUT_LIMIT;
 
   const enterWorkshopStationOrIndoor = (): void => {
     if (layout.station !== null) {
@@ -1145,23 +1201,39 @@ export function tickWorkerActivity(
       setDoorOpenProgress(building, 0);
       building.activelyProducing = false;
     }
+    const goalNode = findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y, allowMountain);
     const dist = Math.hypot(unit.x - doorFrontX, unit.y - doorFrontY);
-    if (dist <= 1.8) {
+    const arrivedAtGoal =
+      Math.hypot(unit.x - goalNode.x, unit.y - goalNode.y) <= 0.65 &&
+      (!allowMountain || Math.hypot(unit.x - building.x, unit.y - building.y) <= 2.95);
+    if (dist <= 1.8 || arrivedAtGoal) {
       unit.path = null;
       unit.carrying = null;
       unit.workTool = null;
       unit.workPhase = 'walking_to_door';
       unit.workTimer = DOOR_ANIM_TICKS;
     } else if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
-      const startNode = findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
-      const path = Pathfinder.findPath(
-        map,
-        { x: Math.floor(unit.x), y: Math.floor(unit.y) },
-        startNode,
-      );
-      if (path) {
-        unit.moveAlong(path);
-        unit.state = UnitState.Moving;
+      const canClimb = allowMountain || Pathfinder.isMountainTile(map, unit.x, unit.y);
+      const startNode = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y), canClimb);
+      if (startNode.x === goalNode.x && startNode.y === goalNode.y) {
+        unit.path = null;
+        unit.carrying = null;
+        unit.workTool = null;
+        unit.workPhase = 'walking_to_door';
+        unit.workTimer = DOOR_ANIM_TICKS;
+      } else {
+        const path = Pathfinder.findPath(map, startNode, goalNode, canClimb);
+        const trimmed = path ? Pathfinder.trimStart(path, unit.x, unit.y) : null;
+        if (trimmed && trimmed.len() > 0) {
+          unit.moveAlong(trimmed);
+          unit.state = UnitState.Moving;
+        } else if (!allowMountain || Math.hypot(unit.x - building.x, unit.y - building.y) <= 2.95) {
+          unit.path = null;
+          unit.carrying = null;
+          unit.workTool = null;
+          unit.workPhase = 'walking_to_door';
+          unit.workTimer = DOOR_ANIM_TICKS;
+        }
       }
     }
     return true;
@@ -1669,11 +1741,14 @@ export function tickWorkerActivity(
     building.workerInside = false;
     unit.workTool = null;
 
-    if (unit.carrying) {
-      const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
-      const dist = Math.hypot(unit.x - dropStand.x, unit.y - dropStand.y);
-      if (dist <= 1.25) {
-        unit.path = null;
+    const goalNode = unit.carrying
+      ? dropTile
+      : findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
+
+    const handleArrival = (): void => {
+      unit.path = null;
+      if (unit.carrying) {
+        const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
         const arrived = stepTowardLocal(unit, dropStand.x, dropStand.y);
         if (arrived) {
           const dropRes = unit.carrying.resource;
@@ -1685,38 +1760,42 @@ export function tickWorkerActivity(
           unit.targetX = dropTile.x;
           unit.targetY = dropTile.y;
         }
+      } else {
+        unit.workPhase = 'walking_to_door';
+        unit.workTimer = DOOR_ANIM_TICKS;
+      }
+    };
+
+    if (unit.carrying) {
+      const dropStand = computeDepositStandPos(dropTile.x, dropTile.y, unit.x, unit.y);
+      const dist = Math.hypot(unit.x - dropStand.x, unit.y - dropStand.y);
+      const goalDist = Math.hypot(unit.x - goalNode.x, unit.y - goalNode.y);
+      if (dist <= 1.25 || goalDist <= 0.65) {
+        handleArrival();
         return true;
       }
     } else {
       const dist = Math.hypot(unit.x - doorFrontX, unit.y - doorFrontY);
-      if (dist <= 1.25) {
-        unit.path = null;
-        unit.workPhase = 'walking_to_door';
-        unit.workTimer = DOOR_ANIM_TICKS;
+      const goalDist = Math.hypot(unit.x - goalNode.x, unit.y - goalNode.y);
+      if (dist <= 1.35 || goalDist <= 0.65) {
+        handleArrival();
         return true;
       }
     }
 
     if (!unit.path || unit.path.len() === 0 || unit.state !== UnitState.Moving) {
-      const goalNode = unit.carrying
-        ? dropTile
-        : findPassableStartNear(map, doorFrontX, doorFrontY, building.x, building.y);
       const startNode = findPassableStartNear(map, unit.x, unit.y, Math.round(unit.x), Math.round(unit.y));
-      const path = Pathfinder.findPath(
-        map,
-        startNode,
-        goalNode,
-      );
-      if (path) {
-        unit.moveAlong(Pathfinder.trimStart(path, unit.x, unit.y));
+      if (startNode.x === goalNode.x && startNode.y === goalNode.y) {
+        handleArrival();
+        return true;
+      }
+      const path = Pathfinder.findPath(map, startNode, goalNode);
+      const trimmed = path ? Pathfinder.trimStart(path, unit.x, unit.y) : null;
+      if (trimmed && trimmed.len() > 0) {
+        unit.moveAlong(trimmed);
         unit.state = UnitState.Moving;
-      } else if (unit.carrying) {
-        unit.workPhase = 'depositing';
-        unit.workTimer = DEPOSIT_PAUSE_TICKS - 1;
-        unit.startActionCue('put_down', DEPOSIT_PAUSE_TICKS, unit.carrying.resource, dropTile.x, dropTile.y);
       } else {
-        unit.workPhase = 'walking_to_door';
-        unit.workTimer = DOOR_ANIM_TICKS;
+        handleArrival();
       }
     }
     return true;
@@ -1928,12 +2007,18 @@ export function computeBuildingProductionInfo(
     }
   }
 
-  // Build output storage slots (front ground items within 2.5 tiles + buffered output)
+  const allowMountain = isFoodMine(building.kind) || Pathfinder.isMountainTile(map, building.x, building.y);
+  const dropTile = resolveDoorwayDropTile(map, building.x, building.y, allowMountain);
+
+  // Build output storage slots (front ground items near drop tile for mines, 2.5 tiles for others)
   const allItems = economy.logistics.getItems();
   const outputs: ProductionSlotInfo[] = reqOutputs.map((out) => {
     let nearCount = 0;
+    const countX = isFoodMine(building.kind) ? dropTile.x : building.x;
+    const countY = isFoodMine(building.kind) ? dropTile.y : building.y;
+    const countRadius = isFoodMine(building.kind) ? 1.1 : 2.5;
     for (const it of allItems) {
-      if (it.type === out.resource && Math.hypot(it.x - building.x, it.y - building.y) <= 2.5) {
+      if (it.type === out.resource && Math.hypot(it.x - countX, it.y - countY) <= countRadius) {
         nearCount++;
       }
     }
@@ -1998,7 +2083,6 @@ export function computeBuildingProductionInfo(
   const doorFrontY = building.y + layout.doorFront.dy;
   const inputX = building.x + layout.inputPile.dx + slotOffX;
   const inputY = building.y + layout.inputPile.dy + slotOffY;
-  const dropTile = resolveDoorwayDropTile(map, building.x, building.y);
 
   const safeSecPerTick = Math.max(0.05, secondsPerTick);
   const toSeconds = (ticks: number): number | null =>

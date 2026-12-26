@@ -9,7 +9,7 @@ import { Map as GameMap } from '../game/Map';
 import { Economy } from '../game/Economy';
 import { UnitManager } from '../game/UnitManager';
 import { Unit } from '../game/Unit';
-import { UnitKind } from '../game/types';
+import { UnitKind, UnitState } from '../game/types';
 import { GameState } from '../game/GameLoop';
 import { SerializedGeologistState } from '../game/GeologistSystem';
 import { SerializedRoadState } from '../game/RoadNetwork';
@@ -216,6 +216,19 @@ export class SaveManager {
       unit.specialistAnchorX = typeof u.specialistAnchorX === 'number' ? u.specialistAnchorX : null;
       unit.specialistAnchorY = typeof u.specialistAnchorY === 'number' ? u.specialistAnchorY : null;
       unit.scoutPauseTimer = typeof u.scoutPauseTimer === 'number' ? u.scoutPauseTimer : 0;
+      if (
+        (unit.kind === UnitKind.Settler || unit.kind === UnitKind.Worker) &&
+        !unit.isGarrisoned() &&
+        unit.specialistMission === null
+      ) {
+        if (unit.assignedBuilding === null) {
+          unit.state = UnitState.Idle;
+          unit.isInsideBuilding = false;
+          unit.carrying = null;
+        } else if (unit.state === UnitState.Moving) {
+          unit.state = UnitState.Idle;
+        }
+      }
       um.units.push(unit);
     }
     um.nextUnitId = Math.max(um.nextUnitId, maxId);

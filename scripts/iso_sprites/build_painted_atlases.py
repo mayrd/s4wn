@@ -758,6 +758,7 @@ def build_terrain_atlas() -> Dict[str, Image.Image]:
         frames[f"deep_water_{f}"] = add_water_glints(dw_tile, f)
 
     sand_arr, sand_s = loaded["sand"]
+    frames["sand_0"] = render_diamond_variant(sand_arr, sand_s, 0, 0, 1)
     for_arr, for_s = loaded["forest"]
     for side in ("n", "e", "s", "w"):
         frames[f"shore_sand_{side}"] = make_textured_edge_blend(side, sand_arr, sand_s, width_px=21)

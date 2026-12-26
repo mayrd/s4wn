@@ -61,6 +61,17 @@ import { IsoCamera } from './IsoCamera';
 import { getRoundedTerritoryBorders } from './IsoBorderStones';
 import { ISO_CIRCLE_RX_PER_TILE, ISO_CIRCLE_RY_PER_TILE } from './IsoFogMath';
 import { IsoFogOverlay } from './IsoFogOverlay';
+import { IsoRoundedTileCache } from './IsoRoundedTileCache';
+import {
+  biomePrefixForTerrain,
+  isFullInteriorShape,
+  needsRoundedBiomeOverlay,
+  needsRoundedDeepOverlay,
+  needsRoundedWaterOverlay,
+  resolveFlatBiomeVertexInfo,
+  resolveWaterVertexInfo,
+  type RoundedBiomePrefix,
+} from './IsoTerrainShapes';
 import { GEOLOGIST_MISSION_RADIUS, SCOUT_EXPLORE_RADIUS } from '../game/HQSpecialists';
 import {
   PORTAL_ANCHOR_Y,
@@ -291,6 +302,7 @@ export class IsoWorldRenderer {
   private cloudGfx = new Graphics();
   private fxGfx = new Graphics();
   private fogOverlay: IsoFogOverlay | null = null;
+  private roundedTiles = new IsoRoundedTileCache();
 
   private terrainPool: SpritePool;
   private blendPool: SpritePool;
@@ -429,10 +441,6 @@ export class IsoWorldRenderer {
     const waterFrame = Math.floor(waterPos) % 6;
     const waterNextFrame = (waterFrame + 1) % 6;
     const waterBlend = waterPos - Math.floor(waterPos);
-    const foamPos = this.wallElapsed * 2.8;
-    const foamFrame = Math.floor(foamPos) % 3;
-    const foamNextFrame = (foamFrame + 1) % 3;
-    const foamBlend = foamPos - Math.floor(foamPos);
     const windWt = this.wallElapsed;
 
     this.terrainPool.beginFrame();
@@ -458,7 +466,162 @@ export class IsoWorldRenderer {
       plantedSaplingTiles.add(`${Math.round(sap.x)},${Math.round(sap.y)}`);
     }
 
-    // ── 1. Seamless Terrain, Shoreline Blends, Roads & Swaying Nature ──
+    const getTerrain = (x: number, y: number): Terrain | undefined => map.get(x, y)?.terrain;
+
+    const renderBaseTerrainTile = (
+      tx: number,
+      ty: number,
+      terrain: Terrain,
+      tileInfo: ReturnType<typeof hf.getTileInfo>,
+      tilePos: { x: number; y: number },
+      animateCrossfade: boolean,
+    ): void => {
+      const zBase = tx + ty;
+      const wInfo = resolveWaterVertexInfo(getTerrain, tx, ty);
+
+      if (isWater(terrain)) {
+        if (isFullInteriorShape(wInfo.water)) {
+          const wSp = this.terrainPool.acquire(this.sprites.get(`water_${waterFrame}`));
+          wSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          wSp.position.set(tilePos.x, tilePos.y);
+          wSp.zIndex = zBase;
+          if (animateCrossfade && waterBlend > 0.03) {
+            const wNextSp = this.blendPool.acquire(this.sprites.get(`water_${waterNextFrame}`));
+            wNextSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+            wNextSp.position.set(tilePos.x, tilePos.y);
+            wNextSp.alpha = waterBlend;
+            wNextSp.zIndex = -1000 + zBase;
+          }
+        } else if (needsRoundedWaterOverlay(wInfo.water)) {
+          const uKey = resolveTerrainSpriteKey(
+            wInfo.underlayTerrain,
+            tx,
+            ty,
+            waterFrame,
+            FLAT_ZERO_SLOPE_INFO,
+          );
+          const uSp = this.terrainPool.acquire(this.sprites.get(uKey));
+          uSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          uSp.position.set(tilePos.x, tilePos.y);
+          uSp.zIndex = zBase;
+          if (isMeadow(wInfo.underlayTerrain)) {
+            uSp.tint = macroMeadowTint(tx, ty);
+          }
+
+          const wsSp = this.blendPool.acquire(
+            this.roundedTiles.getWaterTile(this.sprites, wInfo.water, waterFrame),
+          );
+          wsSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          wsSp.position.set(tilePos.x, tilePos.y);
+          wsSp.zIndex = -1200 + zBase;
+          if (animateCrossfade && waterBlend > 0.03) {
+            const wsNextSp = this.blendPool.acquire(
+              this.roundedTiles.getWaterTile(this.sprites, wInfo.water, waterNextFrame),
+            );
+            wsNextSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+            wsNextSp.position.set(tilePos.x, tilePos.y);
+            wsNextSp.alpha = waterBlend;
+            wsNextSp.zIndex = -1100 + zBase;
+          }
+        } else {
+          const wSp = this.terrainPool.acquire(this.sprites.get(`water_${waterFrame}`));
+          wSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          wSp.position.set(tilePos.x, tilePos.y);
+          wSp.zIndex = zBase;
+        }
+
+        if (isFullInteriorShape(wInfo.deep) || needsRoundedDeepOverlay(wInfo.deep)) {
+          const dsSp = this.blendPool.acquire(
+            this.roundedTiles.getDeepWaterTile(this.sprites, wInfo.deep, waterFrame),
+          );
+          dsSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          dsSp.position.set(tilePos.x, tilePos.y);
+          dsSp.zIndex = -400 + zBase;
+        }
+        return;
+      }
+
+      const ownPrefix =
+        !tileInfo.isSloped && tileInfo.baseElev === 0 ? biomePrefixForTerrain(terrain) : null;
+      if (ownPrefix) {
+        const bSpec = resolveFlatBiomeVertexInfo(getTerrain, tx, ty, ownPrefix);
+        if (isFullInteriorShape(bSpec)) {
+          const tKey = resolveTerrainSpriteKey(terrain, tx, ty, waterFrame, tileInfo);
+          const tSp = this.terrainPool.acquire(this.sprites.get(tKey));
+          tSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          tSp.position.set(tilePos.x, tilePos.y);
+          tSp.zIndex = zBase;
+        } else {
+          const gKey = resolveTerrainSpriteKey(Terrain.Grass, tx, ty, waterFrame, FLAT_ZERO_SLOPE_INFO);
+          const gSp = this.terrainPool.acquire(this.sprites.get(gKey));
+          gSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          gSp.position.set(tilePos.x, tilePos.y);
+          gSp.zIndex = zBase;
+          gSp.tint = macroMeadowTint(tx, ty);
+          const bsSp = this.blendPool.acquire(
+            this.roundedTiles.getBiomeTile(this.sprites, ownPrefix, bSpec),
+          );
+          bsSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          bsSp.position.set(tilePos.x, tilePos.y);
+          bsSp.zIndex = -2000 + zBase;
+        }
+      } else {
+        const tKey = resolveTerrainSpriteKey(terrain, tx, ty, waterFrame, tileInfo);
+        const tSp = this.terrainPool.acquire(this.sprites.get(tKey));
+        tSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
+        tSp.position.set(tilePos.x, tilePos.y);
+        tSp.zIndex = zBase;
+        if (isMeadow(terrain) && !tileInfo.isSloped) {
+          tSp.tint = macroMeadowTint(tx, ty);
+          if (tileInfo.baseElev === 0) {
+            let adjBiomes: Set<RoundedBiomePrefix> | null = null;
+            for (let oy = -1; oy <= 1; oy++) {
+              for (let ox = -1; ox <= 1; ox++) {
+                if (ox === 0 && oy === 0) continue;
+                const nt = getTerrain(tx + ox, ty + oy);
+                if (!nt) continue;
+                const p = biomePrefixForTerrain(nt);
+                if (!p) continue;
+                if (adjBiomes === null) adjBiomes = new Set();
+                adjBiomes.add(p);
+              }
+            }
+            if (adjBiomes) {
+              for (const prefix of adjBiomes) {
+                const bSpec = resolveFlatBiomeVertexInfo(getTerrain, tx, ty, prefix);
+                if (!needsRoundedBiomeOverlay(bSpec)) continue;
+                const bsSp = this.blendPool.acquire(
+                  this.roundedTiles.getBiomeTile(this.sprites, prefix, bSpec),
+                );
+                bsSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+                bsSp.position.set(tilePos.x, tilePos.y);
+                bsSp.zIndex = -2000 + zBase;
+              }
+            }
+          }
+        }
+      }
+
+      if (!tileInfo.isSloped && tileInfo.baseElev === 0 && needsRoundedWaterOverlay(wInfo.water)) {
+        const shoreSp = this.blendPool.acquire(
+          this.roundedTiles.getWaterTile(this.sprites, wInfo.water, waterFrame),
+        );
+        shoreSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+        shoreSp.position.set(tilePos.x, tilePos.y);
+        shoreSp.zIndex = -1200 + zBase;
+        if (animateCrossfade && waterBlend > 0.03) {
+          const shoreNextSp = this.blendPool.acquire(
+            this.roundedTiles.getWaterTile(this.sprites, wInfo.water, waterNextFrame),
+          );
+          shoreNextSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
+          shoreNextSp.position.set(tilePos.x, tilePos.y);
+          shoreNextSp.alpha = waterBlend;
+          shoreNextSp.zIndex = -1100 + zBase;
+        }
+      }
+    };
+
+    // ── 1. Seamless Terrain, Rounded Sub-Tile Shores, Roads & Swaying Nature ──
     for (let ty = bounds.minY; ty <= bounds.maxY; ty++) {
       for (let tx = bounds.minX; tx <= bounds.maxX; tx++) {
         const tile = map.get(tx, ty);
@@ -473,36 +636,13 @@ export class IsoWorldRenderer {
         if (!explored) {
           const band = this.unexploredBand(map, tx, ty);
           if (band === 0) continue;
-          const bKey = resolveTerrainSpriteKey(tile.terrain, tx, ty, waterFrame, tileInfo);
-          const bSp = this.terrainPool.acquire(this.sprites.get(bKey));
-          bSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
-          bSp.position.set(tilePos.x, tilePos.y);
-          bSp.zIndex = tx + ty;
-          if (isMeadow(tile.terrain) && !tileInfo.isSloped) {
-            bSp.tint = macroMeadowTint(tx, ty);
-          }
+          renderBaseTerrainTile(tx, ty, tile.terrain, tileInfo, tilePos, false);
           continue;
         }
 
-        const tKey = resolveTerrainSpriteKey(tile.terrain, tx, ty, waterFrame, tileInfo);
-        const tTex = this.sprites.get(tKey);
-        const tSp = this.terrainPool.acquire(tTex);
-        tSp.anchor.set(0.5, tileInfo.isSloped ? SLOPE_TERRAIN_ANCHOR_Y : FLAT_TERRAIN_ANCHOR_Y);
-        tSp.position.set(tilePos.x, tilePos.y);
-        tSp.zIndex = tx + ty;
-        if (isMeadow(tile.terrain) && !tileInfo.isSloped) {
-          tSp.tint = macroMeadowTint(tx, ty);
-        }
-        if (curIsWater && waterBlend > 0.03) {
-          const wNextKey = resolveTerrainSpriteKey(tile.terrain, tx, ty, waterNextFrame, tileInfo);
-          const wNextSp = this.blendPool.acquire(this.sprites.get(wNextKey));
-          wNextSp.anchor.set(0.5, FLAT_TERRAIN_ANCHOR_Y);
-          wNextSp.position.set(tilePos.x, tilePos.y);
-          wNextSp.alpha = waterBlend;
-          wNextSp.zIndex = -1000 + tx + ty;
-        }
+        renderBaseTerrainTile(tx, ty, tile.terrain, tileInfo, tilePos, true);
 
-        // Cardinal biome transitions (Shoreline sand, crossfaded surf foam, deep-water & scree blends)
+        // Cardinal land/mountain checks (shore reed placement & flat scree edge blends)
         const nT = map.get(tx, ty - 1)?.terrain;
         const eT = map.get(tx + 1, ty)?.terrain;
         const sT = map.get(tx, ty + 1)?.terrain;
@@ -516,48 +656,25 @@ export class IsoWorldRenderer {
 
         let touchesWater = false;
 
-        for (const [side, nt, nx, ny] of neighbors) {
-          if (!nt) continue;
-          if (curIsWater && !isWater(nt)) {
-            // Smooth crossfaded scalloped white surf foam on water tiles touching land
-            const fSp = this.blendPool.acquire(this.sprites.get(`shore_foam_${side}_${foamFrame}`));
-            fSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            fSp.position.set(pos.x, pos.y);
-            fSp.zIndex = 20;
-            if (foamBlend > 0.04) {
-              const fNextSp = this.blendPool.acquire(this.sprites.get(`shore_foam_${side}_${foamNextFrame}`));
-              fNextSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-              fNextSp.position.set(pos.x, pos.y);
-              fNextSp.alpha = foamBlend;
-              fNextSp.zIndex = 21;
-            }
-          } else if (tile.terrain === Terrain.DeepWater && nt === Terrain.Water) {
-            // Soft turquoise-to-deep ocean feathering between shallow & deep water
-            const dSp = this.blendPool.acquire(this.sprites.get(`deep_edge_${side}`));
-            dSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            dSp.position.set(pos.x, pos.y);
-            dSp.alpha = 0.85;
-            dSp.zIndex = 10;
-          } else if (!curIsWater && isWater(nt)) {
-            touchesWater = true;
-            // Warm sunlit sandy beach edge on land tiles touching water
-            const sSp = this.blendPool.acquire(this.sprites.get(`shore_sand_${side}`));
-            sSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            sSp.position.set(pos.x, pos.y);
-            sSp.zIndex = 12;
-          } else if (
-            isMeadow(tile.terrain) &&
-            nt === Terrain.Mountain &&
-            !tileInfo.isSloped &&
-            tileInfo.baseElev === 0
-          ) {
-            const nInfo = hf.getTileInfo(nx, ny);
-            if (!nInfo.isSloped && nInfo.baseElev === 0) {
-              const mSp = this.blendPool.acquire(this.sprites.get(`scree_edge_${side}`));
-              mSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-              mSp.position.set(pos.x, pos.y);
-              mSp.alpha = 0.65;
-              mSp.zIndex = 10;
+        if (!curIsWater) {
+          for (const [side, nt, nx, ny] of neighbors) {
+            if (!nt) continue;
+            if (isWater(nt)) {
+              touchesWater = true;
+            } else if (
+              isMeadow(tile.terrain) &&
+              nt === Terrain.Mountain &&
+              !tileInfo.isSloped &&
+              tileInfo.baseElev === 0
+            ) {
+              const nInfo = hf.getTileInfo(nx, ny);
+              if (!nInfo.isSloped && nInfo.baseElev === 0) {
+                const mSp = this.blendPool.acquire(this.sprites.get(`scree_edge_${side}`));
+                mSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
+                mSp.position.set(pos.x, pos.y);
+                mSp.alpha = 0.65;
+                mSp.zIndex = 10;
+              }
             }
           }
         }
@@ -3014,7 +3131,8 @@ export class IsoWorldRenderer {
     }
 
     // 6. Active site dust / hammer sparks + peak-aligned progress bar
-    if (animState.isProducing) {
+    const isBuildPaused = Boolean(b.constructionPaused);
+    if (!isBuildPaused && animState.isProducing) {
       const midActiveX = pos.x + (vis.activeLeftX + vis.activeRightX) * 0.5;
       if (vis.stage === 'digging') {
         this.drawWorkshopFleck(
@@ -3036,10 +3154,26 @@ export class IsoWorldRenderer {
     const barW = 36;
     const barX = pos.x - barW / 2;
     const barY = pos.y + Math.min(-34, vis.peakRelY - 8);
+    if (isBuildPaused) {
+      const pillW = 14;
+      const pillH = 12;
+      const pillX = pos.x - pillW / 2;
+      const pillY = barY - pillH - 2;
+      this.fxGfx
+        .roundRect(pillX, pillY, pillW, pillH, 3)
+        .fill({ color: 0x151a20, alpha: 0.9 })
+        .stroke({ color: 0x8e99a6, width: 1, alpha: 0.9 });
+      this.fxGfx
+        .roundRect(pillX + 4, pillY + 3, 2, 6, 0.8)
+        .fill({ color: 0xf4c44e });
+      this.fxGfx
+        .roundRect(pillX + 8, pillY + 3, 2, 6, 0.8)
+        .fill({ color: 0xf4c44e });
+    }
     this.fxGfx.roundRect(barX, barY, barW, 5, 2).fill({ color: 0x151a20, alpha: 0.85 });
     this.fxGfx
       .roundRect(barX + 1, barY + 1, Math.max(2, (barW - 2) * b.constructionProgress), 3, 1.5)
-      .fill({ color: 0xf4c44e });
+      .fill({ color: isBuildPaused ? 0x8e99a6 : 0xf4c44e });
   }
 
   private drawIsoDiamond(
@@ -3169,6 +3303,7 @@ export class IsoWorldRenderer {
     this.initialized = false;
     this.fogOverlay?.dispose();
     this.fogOverlay = null;
+    this.roundedTiles.dispose();
     this.sprites.disposeSlices();
     this.destroyApp();
   }

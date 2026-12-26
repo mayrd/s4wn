@@ -366,7 +366,7 @@ export class Map {
           elevation = -1;
         }
         // Central lake
-        else if (dist < 3) {
+        else if (dist < 3.45) {
           terrain = Terrain.Water;
           elevation = -1;
         }

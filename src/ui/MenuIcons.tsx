@@ -352,3 +352,24 @@ export function RankBadge({ rank, size = 18 }: { rank: number; size?: number }) 
   );
 }
 
+export function DownloadIcon({ size = 15 }: IconProps) {
+  return (
+    <svg class="m-svg-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 4 V15" />
+      <path d="M7.5 10.5 L12 15 L16.5 10.5" />
+      <path d="M4.5 17.5 V19.2 C4.5 20 5.2 20.5 6 20.5 H18 C18.8 20.5 19.5 20 19.5 19.2 V17.5" />
+    </svg>
+  );
+}
+
+export function BugIcon({ size = 15 }: IconProps) {
+  return (
+    <svg class="m-svg-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="8" y="8" width="8" height="11" rx="4" fill="currentColor" fill-opacity="0.16" />
+      <path d="M9.5 8 V6.6 C9.5 5.2 10.6 4.2 12 4.2 C13.4 4.2 14.5 5.2 14.5 6.6 V8" />
+      <path d="M12 8 V19" />
+      <path d="M8 11.5 H4.5 M16 11.5 H19.5 M8.2 15.5 H5 M15.8 15.5 H19 M7.8 8.4 L5.5 6.6 M16.2 8.4 L18.5 6.6" />
+    </svg>
+  );
+}
+

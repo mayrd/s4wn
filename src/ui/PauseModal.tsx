@@ -2,7 +2,9 @@ import { GameStore, GameStoreState } from '../app/GameStore';
 import { useTranslation } from '../i18n/i18n';
 import { Locale } from '../i18n/types';
 import {
+  BugIcon,
   CloseIcon,
+  DownloadIcon,
   MusicNoteIcon,
   PlayIcon,
   SaveIcon,
@@ -155,6 +157,32 @@ export function PauseModal({ state, store }: { state: GameStoreState; store: Gam
         </div>
         <div class="m-bg-note" data-testid="bg-sim-note">
           ⏱ {t('m.pause.bgSimNote')}
+        </div>
+
+        <div class="m-debug-panel">
+          <div class="m-row-2">
+            <button
+              type="button"
+              class="m-secondary-btn"
+              data-testid="btn-download-debug-dump"
+              onClick={() => store.commands.downloadDebugDump()}
+            >
+              <DownloadIcon size={15} />
+              <span>{t('m.pause.debugDump')}</span>
+            </button>
+            <button
+              type="button"
+              class="m-secondary-btn"
+              data-testid="btn-report-github-issue"
+              onClick={() => store.commands.reportGitHubIssue()}
+            >
+              <BugIcon size={15} />
+              <span>{t('m.pause.reportIssue')}</span>
+            </button>
+          </div>
+          <div class="m-bg-note m-debug-note" data-testid="debug-dump-note">
+            {t('m.pause.debugNote')}
+          </div>
         </div>
 
         <div class="m-modal-actions">

@@ -415,6 +415,7 @@ export interface BuildingStatusSubject {
   constructionProgress: number;
   isActive: boolean;
   targetPaused?: boolean;
+  constructionPaused?: boolean;
   assignedSettlers: ReadonlyArray<number>;
   inputBuffer: ReadonlyArray<number>;
   garrisonUnitIds?: ReadonlyArray<number>;
@@ -462,7 +463,9 @@ export function evaluateBuildingStatus(
   outputLimit = 8,
   availableTools?: number,
 ): BuildingHealthStatus {
-  if (b.constructionProgress < 1.0) return 'building';
+  if (b.constructionProgress < 1.0) {
+    return b.constructionPaused ? 'paused' : 'building';
+  }
   if (!b.isActive) return 'paused';
   if (b.targetPaused) return 'target_met';
 
