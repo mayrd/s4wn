@@ -682,4 +682,111 @@ describe('Settlers-IV WorkerActivity woodcutter & workshop loops', () => {
     expect(fallEv!.y).toBeCloseTo(treeInfo.trunkY, 4);
     expect(fallEv!.fallDir === 1 || fallEv!.fallDir === -1).toBe(true);
   });
+
+  test.each<BuildingSpriteNation>(['romans', 'vikings', 'mayans'])(
+    '%s forester plants multiple saplings and returns cleanly through its door without getting stuck',
+    (nation) => {
+      const map = createFlatGrassMap(28);
+      const economy = new Economy();
+      economy.addResource(ResourceType.Planks, 20);
+      economy.addResource(ResourceType.Stone, 20);
+      const hut = economy.tryPlaceBuilding(BuildingType.Forester, 12, 12, map, 1)!;
+      expect(hut).not.toBeNull();
+      hut.constructionProgress = 1.0;
+      hut.isActive = true;
+
+      const um = new UnitManager();
+      const unit = um.spawnUnit(UnitKind.Settler, 13, 13);
+      unit.ownerId = 1;
+      unit.assignTo(hut.index);
+      hut.assignedSettlers.push(unit.id);
+
+      const events: WorkerVisualEvent[] = [];
+      let plantedEvents = 0;
+      let returnedInsideAfterPlant = 0;
+      let sawPlantBeforeInside = false;
+      let consecutiveReturningTicks = 0;
+      let maxReturningTicks = 0;
+
+      for (let t = 0; t < 720; t++) {
+        um.tick(map);
+        const beforeCount = events.length;
+        tickWorkerActivity(unit, hut, economy, map, events, t, nation);
+        for (let i = beforeCount; i < events.length; i++) {
+          if (events[i].type === 'tree_plant') {
+            plantedEvents++;
+            sawPlantBeforeInside = true;
+          }
+        }
+        if (unit.workPhase === 'returning') {
+          consecutiveReturningTicks++;
+          if (consecutiveReturningTicks > maxReturningTicks) {
+            maxReturningTicks = consecutiveReturningTicks;
+          }
+        } else {
+          consecutiveReturningTicks = 0;
+        }
+        if (sawPlantBeforeInside && unit.workPhase === 'inside' && unit.isInsideBuilding) {
+          returnedInsideAfterPlant++;
+          sawPlantBeforeInside = false;
+        }
+        if (plantedEvents >= 2 && returnedInsideAfterPlant >= 2) {
+          break;
+        }
+      }
+
+      expect(plantedEvents).toBeGreaterThanOrEqual(2);
+      expect(returnedInsideAfterPlant).toBeGreaterThanOrEqual(2);
+      expect(maxReturningTicks).toBeLessThan(120);
+    },
+  );
+
+  test('cramped forester surrounded on three sides still completes multiple planting and return cycles', () => {
+    const map = createFlatGrassMap(28);
+    const economy = new Economy();
+    economy.addResource(ResourceType.Planks, 20);
+    economy.addResource(ResourceType.Stone, 20);
+    const hut = economy.tryPlaceBuilding(BuildingType.Forester, 12, 12, map, 1)!;
+    expect(hut).not.toBeNull();
+    hut.constructionProgress = 1.0;
+    hut.isActive = true;
+
+    // Block N, E, and W around the Forester so return pathing must choose an offset door tile.
+    map.setTerrain(12, 11, Terrain.Water);
+    map.setTerrain(13, 12, Terrain.Water);
+    map.setTerrain(11, 12, Terrain.Water);
+
+    const um = new UnitManager();
+    const unit = um.spawnUnit(UnitKind.Settler, 12, 13);
+    unit.ownerId = 1;
+    unit.assignTo(hut.index);
+    hut.assignedSettlers.push(unit.id);
+
+    const events: WorkerVisualEvent[] = [];
+    let plantedEvents = 0;
+    let returnedInsideAfterPlant = 0;
+    let sawPlantBeforeInside = false;
+
+    for (let t = 0; t < 720; t++) {
+      um.tick(map);
+      const beforeCount = events.length;
+      tickWorkerActivity(unit, hut, economy, map, events, t, 'romans');
+      for (let i = beforeCount; i < events.length; i++) {
+        if (events[i].type === 'tree_plant') {
+          plantedEvents++;
+          sawPlantBeforeInside = true;
+        }
+      }
+      if (sawPlantBeforeInside && unit.workPhase === 'inside' && unit.isInsideBuilding) {
+        returnedInsideAfterPlant++;
+        sawPlantBeforeInside = false;
+      }
+      if (plantedEvents >= 2 && returnedInsideAfterPlant >= 2) {
+        break;
+      }
+    }
+
+    expect(plantedEvents).toBeGreaterThanOrEqual(2);
+    expect(returnedInsideAfterPlant).toBeGreaterThanOrEqual(2);
+  });
 });

@@ -777,6 +777,11 @@ export class Economy {
         continue;
       }
 
+      // Foresters plant saplings rather than passively spawning Wood crates
+      if (building.kind === BuildingType.Forester) {
+        continue;
+      }
+
       // Without required input materials, never advance passive production.
       if (!canProduce) {
         building.productionCounter = 0;
