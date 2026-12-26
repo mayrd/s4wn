@@ -108,8 +108,8 @@ import { DecorationTier } from '../game/Decorations';
 import {
   FOOTPATH_VISIBLE_WEAR,
   PACKED_ROAD_WEAR_THRESHOLD,
-  computeRoadConnections,
 } from '../game/RoadNetwork';
+import { buildFootpathGeometry, type FootpathSample } from './IsoFootpathMath';
 import { getSoldierRankSpec } from '../game/SoldierRanks';
 import { getBuildingGarrisonBreakdown } from '../game/TowerWarfare';
 
@@ -295,6 +295,7 @@ export class IsoWorldRenderer {
   private terrainLayer = new Container();
   private blendLayer = new Container();
   private roadLayer = new Container();
+  private roadGfx = new Graphics();
   private borderGfx = new Graphics();
   private overlayGfx = new Graphics();
   private helpLayer = new Container();
@@ -314,6 +315,11 @@ export class IsoWorldRenderer {
   private wallElapsed = 0;
   private elapsed = 0;
   private simElapsed = 0;
+  private roadPendingDirty = true;
+  private lastRoadRebuildTime = -10;
+  private lastRoadMapRef: unknown = null;
+  private lastRoadHfRef: IsoTerrainHeightfield | null = null;
+  private lastRoadBlockerCount = -1;
   private cachedBuildSpots: Array<{ x: number; y: number; kind: 'small' | 'medium' | 'large' | 'mine' }> = [];
   private cachedBuildKey = '';
   private unitMotionTracks = new Map<number, UnitMotionTrack>();
@@ -330,6 +336,7 @@ export class IsoWorldRenderer {
     this.app = new Application();
     this.terrainPool = new SpritePool(this.terrainLayer);
     this.blendPool = new SpritePool(this.blendLayer);
+    this.roadLayer.addChild(this.roadGfx);
     this.roadPool = new SpritePool(this.roadLayer);
     this.helpPool = new SpritePool(this.helpLayer);
     this.worldPool = new SpritePool(this.worldLayer);
@@ -679,54 +686,9 @@ export class IsoWorldRenderer {
           }
         }
 
-        // Organic Settlers IV automatic worn footpaths & slender connected cobblestone lanes
+        // Organic footpaths are rendered via cached continuous splines in syncOrganicFootpaths()
         const roadWear = loop.roadNetwork.getWear(tx, ty);
         const isMainRoad = roadWear >= PACKED_ROAD_WEAR_THRESHOLD;
-        if (roadWear >= FOOTPATH_VISIBLE_WEAR) {
-          const dirtConn = computeRoadConnections(
-            (rx, ry) => loop.roadNetwork.getWear(rx, ry) >= FOOTPATH_VISIBLE_WEAR,
-            tx,
-            ty,
-          );
-          const dirtT = Math.min(
-            1,
-            (roadWear - FOOTPATH_VISIBLE_WEAR) / (PACKED_ROAD_WEAR_THRESHOLD - FOOTPATH_VISIBLE_WEAR),
-          );
-          const dirtAlpha = isMainRoad ? 0.82 : 0.30 + dirtT * 0.56;
-          const dirtSp = this.roadPool.acquire(this.sprites.get(`road_dirt_${dirtConn.cardinalMask}`));
-          dirtSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-          dirtSp.position.set(pos.x, pos.y);
-          dirtSp.alpha = dirtAlpha;
-          for (const diag of dirtConn.diagonals) {
-            const dSp = this.roadPool.acquire(this.sprites.get(`road_dirt_${diag}`));
-            dSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            dSp.position.set(pos.x, pos.y);
-            dSp.alpha = dirtAlpha;
-          }
-
-          if (isMainRoad) {
-            const stoneConn = computeRoadConnections(
-              (rx, ry) => loop.roadNetwork.getWear(rx, ry) >= PACKED_ROAD_WEAR_THRESHOLD,
-              tx,
-              ty,
-            );
-            const stoneT = Math.min(
-              1,
-              (roadWear - PACKED_ROAD_WEAR_THRESHOLD) / (1 - PACKED_ROAD_WEAR_THRESHOLD),
-            );
-            const stoneAlpha = 0.74 + stoneT * 0.24;
-            const stoneSp = this.roadPool.acquire(this.sprites.get(`road_stone_${stoneConn.cardinalMask}`));
-            stoneSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-            stoneSp.position.set(pos.x, pos.y);
-            stoneSp.alpha = stoneAlpha;
-            for (const diag of stoneConn.diagonals) {
-              const sSp = this.roadPool.acquire(this.sprites.get(`road_stone_${diag}`));
-              sSp.anchor.set(0.5, TERRAIN_ANCHOR_Y);
-              sSp.position.set(pos.x, pos.y);
-              sSp.alpha = stoneAlpha;
-            }
-          }
-        }
 
         // Animated Nature, Living Trees (Sapling -> Mature / Stump), Shrinking Stone Boulders & Continuous 60 FPS Wind
         const blocked = map.isBlockedByBuilding(tx, ty) || isMainRoad;
@@ -1719,6 +1681,9 @@ export class IsoWorldRenderer {
       }
     }
 
+    // ── 7b. Cached Organic Slender Footpaths & Packed Cobble Lanes ──
+    this.syncOrganicFootpaths(loop, hf);
+
     // ── 8. Subtle Drifting Sunlit Cloud Shadows ──────────────────────
     this.renderDriftingClouds(camera);
 
@@ -1744,6 +1709,154 @@ export class IsoWorldRenderer {
       this.app.screen.height,
       this.unitMotionTracks,
     );
+  }
+
+  private syncOrganicFootpaths(loop: GameLoop, hf: IsoTerrainHeightfield): void {
+    if (loop.roadNetwork.consumeDirty()) {
+      this.roadPendingDirty = true;
+    }
+    let aliveCount = 0;
+    for (const b of loop.economy.buildings) {
+      if (b.hp > 0) aliveCount++;
+    }
+    const blockerSig = loop.economy.buildings.length * 1024 + aliveCount;
+    const forceRebuild =
+      this.lastRoadMapRef !== loop.map ||
+      this.lastRoadHfRef !== hf ||
+      this.lastRoadBlockerCount !== blockerSig;
+
+    if (!forceRebuild && (!this.roadPendingDirty || this.wallElapsed - this.lastRoadRebuildTime < 0.20)) {
+      return;
+    }
+
+    this.roadPendingDirty = false;
+    this.lastRoadRebuildTime = this.wallElapsed;
+    this.lastRoadMapRef = loop.map;
+    this.lastRoadHfRef = hf;
+    this.lastRoadBlockerCount = blockerSig;
+
+    const g = this.roadGfx;
+    g.clear();
+
+    const geom = buildFootpathGeometry(loop.roadNetwork, loop.map);
+    if (
+      geom.chains.length === 0 &&
+      geom.junctions.length === 0 &&
+      geom.isolated.length === 0 &&
+      geom.details.length === 0
+    ) {
+      return;
+    }
+
+    const proj = (wx: number, wy: number) => tileToIso(wx, wy, hf.getElevationAt(wx, wy));
+
+    const wearT = (w: number): number =>
+      Math.max(0, Math.min(1, (w - FOOTPATH_VISIBLE_WEAR) / (PACKED_ROAD_WEAR_THRESHOLD - FOOTPATH_VISIBLE_WEAR)));
+
+    const drawRibbonPass = (
+      layer: 'verge' | 'dirt' | 'core',
+      colorFn: (w: number) => number,
+      alphaFn: (w: number, taper: number) => number,
+    ): void => {
+      const halfL = (s: FootpathSample): number =>
+        layer === 'verge' ? s.vergeHalfL : layer === 'dirt' ? s.dirtHalfL : s.coreHalfL;
+      const halfR = (s: FootpathSample): number =>
+        layer === 'verge' ? s.vergeHalfR : layer === 'dirt' ? s.dirtHalfR : s.coreHalfR;
+
+      for (const chain of geom.chains) {
+        const pts = chain.samples;
+        const m = pts.length;
+        if (m < 2) continue;
+        const segCount = chain.closed ? m : m - 1;
+        for (let i = 0; i < segCount; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % m];
+          const w = (a.wear + b.wear) * 0.5;
+          const taper = (a.taper + b.taper) * 0.5;
+          const alpha = alphaFn(w, taper);
+          if (alpha <= 0.01) continue;
+
+          const la = proj(a.wx + a.nx * halfL(a), a.wy + a.ny * halfL(a));
+          const ra = proj(a.wx - a.nx * halfR(a), a.wy - a.ny * halfR(a));
+          const lb = proj(b.wx + b.nx * halfL(b), b.wy + b.ny * halfL(b));
+          const rb = proj(b.wx - b.nx * halfR(b), b.wy - b.ny * halfR(b));
+
+          g.poly([la.x, la.y, lb.x, lb.y, rb.x, rb.y, ra.x, ra.y]);
+          g.fill({ color: colorFn(w), alpha });
+        }
+      }
+    };
+
+    const drawOrganicHub = (
+      wx: number,
+      wy: number,
+      radius: number,
+      seed: number,
+      color: number,
+      alpha: number,
+      sides = 10,
+    ): void => {
+      if (alpha <= 0.01 || radius <= 0.005) return;
+      const poly: number[] = [];
+      for (let i = 0; i < sides; i++) {
+        const ang = (i / sides) * Math.PI * 2;
+        const r = radius * (0.90 + 0.14 * Math.sin(ang * 3 + seed));
+        const p = proj(wx + Math.cos(ang) * r, wy + Math.sin(ang) * r);
+        poly.push(p.x, p.y);
+      }
+      g.poly(poly);
+      g.fill({ color, alpha });
+    };
+
+    // Pass 1 — Soft Grass-to-Dirt Verge
+    drawRibbonPass(
+      'verge',
+      () => 0x7a6c3c,
+      (w, taper) => (0.16 + wearT(w) * 0.14) * Math.min(1, 0.35 + taper * 0.65),
+    );
+    for (const j of geom.junctions) {
+      drawOrganicHub(j.wx, j.wy, j.vergeRadius, j.tx * 3.1 + j.ty * 5.7, 0x7a6c3c, 0.18 + wearT(j.wear) * 0.14);
+    }
+    for (const iso of geom.isolated) {
+      drawOrganicHub(iso.wx, iso.wy, iso.radius * 1.45, iso.angle, 0x7a6c3c, 0.14 + wearT(iso.wear) * 0.12, 8);
+    }
+
+    // Pass 2 — Slender Main Beaten-Earth Track
+    drawRibbonPass(
+      'dirt',
+      (w) => (w >= PACKED_ROAD_WEAR_THRESHOLD ? 0x9b8053 : w >= 0.45 ? 0x94794d : 0x856d41),
+      (w, taper) => (0.36 + wearT(w) * 0.46) * Math.min(1, 0.25 + taper * 0.75),
+    );
+    for (const j of geom.junctions) {
+      const col = j.wear >= PACKED_ROAD_WEAR_THRESHOLD ? 0x9b8053 : j.wear >= 0.45 ? 0x94794d : 0x856d41;
+      drawOrganicHub(j.wx, j.wy, j.dirtRadius, j.tx * 2.3 + j.ty * 4.1, col, 0.38 + wearT(j.wear) * 0.44);
+    }
+    for (const iso of geom.isolated) {
+      drawOrganicHub(iso.wx, iso.wy, iso.radius, iso.angle, 0x8c7146, 0.30 + wearT(iso.wear) * 0.36, 8);
+    }
+
+    // Pass 3 — Sunlit Dusty Center Track
+    drawRibbonPass(
+      'core',
+      () => 0xae9163,
+      (w, taper) => (0.20 + wearT(w) * 0.32) * Math.min(1, 0.2 + taper * 0.8),
+    );
+    for (const j of geom.junctions) {
+      drawOrganicHub(j.wx, j.wy, j.coreRadius, j.tx * 4.7 + j.ty * 1.9, 0xae9163, 0.22 + wearT(j.wear) * 0.30, 8);
+    }
+
+    // Pass 4 — Sparse Surface Pebbles & Packed-Road Flagstones
+    for (const d of geom.details) {
+      const p = proj(d.wx, d.wy);
+      const rxPx = d.rx * ISO_HALF_W * 1.4;
+      const ryPx = d.ry * ISO_HALF_H * 1.4;
+      if (d.isCobble) {
+        g.ellipse(p.x, p.y + 0.5, rxPx + 0.65, ryPx + 0.45);
+        g.fill({ color: d.rimColor, alpha: d.alpha * 0.62 });
+      }
+      g.ellipse(p.x, p.y, rxPx, ryPx);
+      g.fill({ color: d.color, alpha: d.alpha });
+    }
   }
 
   private renderPortalGate(
