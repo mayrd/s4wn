@@ -19,6 +19,10 @@ import { Map as GameMap } from '../game/Map';
 import { Unit } from '../game/Unit';
 import { Terrain, UnitKind, UnitState } from '../game/types';
 import { BuildingType, ResourceType } from '../economy/types';
+import { ViewCuller } from '../core/ViewCuller';
+import { GameLoop } from '../game/GameLoop';
+import { SaveManager, SaveData } from '../core/SaveManager';
+import { Path } from '../game/Pathfinder';
 
 function createTestMap(width = 20, height = 20): GameMap {
   return new GameMap(width, height, 'demo');
@@ -162,7 +166,7 @@ describe('ConstructionManager', () => {
       expect(building).not.toBeNull();
       if (!building) return;
       const site = cm.registerSite(building.index, building.kind, building.x, building.y, building.ownerId, map);
-      const settler = addSettler(unitManager, 10, 10);
+      const settler = addSettler(unitManager, 5, 7);
       cm.tick(unitManager, economy, map);
       expect(site.diggerAssigned).toBe(settler.id);
       expect(settler.constructionRole).toBe('digger');
@@ -178,7 +182,7 @@ describe('ConstructionManager', () => {
       expect(building).not.toBeNull();
       if (!building) return;
       const site = cm.registerSite(building.index, building.kind, building.x, building.y, building.ownerId, map);
-      const settler = addSettler(unitManager, 10, 10);
+      const settler = addSettler(unitManager, 5, 7);
       settler.assignedBuilding = 999;
       cm.tick(unitManager, economy, map);
       expect(site.diggerAssigned).toBeNull();
@@ -193,7 +197,7 @@ describe('ConstructionManager', () => {
       expect(building).not.toBeNull();
       if (!building) return;
       const site = cm.registerSite(building.index, building.kind, building.x, building.y, building.ownerId, map);
-      const s1 = addSettler(unitManager, 10, 10);
+      const s1 = addSettler(unitManager, 5, 7);
       cm.tick(unitManager, economy, map);
       expect(site.diggerAssigned).toBe(s1.id);
       // Kill the digger
@@ -203,7 +207,7 @@ describe('ConstructionManager', () => {
       cm.tick(unitManager, economy, map);
       expect(site.diggerAssigned).toBeNull();
       // Add a replacement and tick again to assign
-      const s2 = addSettler(unitManager, 10, 11);
+      const s2 = addSettler(unitManager, 6, 7);
       cm.tick(unitManager, economy, map);
       expect(site.diggerAssigned).toBe(s2.id);
     });
@@ -216,7 +220,7 @@ describe('ConstructionManager', () => {
       if (!building) return;
       const site = cm.registerSite(building.index, building.kind, building.x, building.y, building.ownerId, map);
       site.phase = 'building';
-      const settler = addSettler(unitManager, 10, 10);
+      const settler = addSettler(unitManager, 5, 7);
       cm.tick(unitManager, economy, map);
       expect(site.builderAssigned).toBe(settler.id);
       expect(settler.constructionRole).toBe('builder');
@@ -367,6 +371,7 @@ describe('ConstructionManager', () => {
             t.terrain = Terrain.Grass;
             t.elevation = 0;
             t.territory = ownerId;
+            t.resource = null;
           }
         }
       }
@@ -558,6 +563,241 @@ describe('ConstructionManager', () => {
       };
       expect(evaluateBuildingStatus({ ...base, constructionPaused: false }, 0)).toBe('building');
       expect(evaluateBuildingStatus({ ...base, constructionPaused: true }, 0)).toBe('paused');
+    });
+  });
+
+  describe('stall & regression fixes', () => {
+    function makeGrassMap(w = 48, h = 48, owner = 1): GameMap {
+      const m = new GameMap(w, h, 'demo');
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const t = m.get(x, y);
+          if (!t) continue;
+          t.terrain = Terrain.Grass;
+          t.elevation = 0;
+          t.territory = owner;
+          t.resource = null;
+        }
+      }
+      return m;
+    }
+
+    it('never chooses Water/DeepWater as builderAdjacentTile for shoreline buildings and finishes building', () => {
+      const gmap = makeGrassMap(20, 20, 1);
+      // Surround west & north sides of (10, 10) with Water (which map.isPassable() still returns true for!)
+      gmap.get(9, 10)!.terrain = Terrain.Water;
+      gmap.get(10, 9)!.terrain = Terrain.DeepWater;
+      gmap.get(9, 9)!.terrain = Terrain.Water;
+      gmap.get(9, 11)!.terrain = Terrain.Water;
+      gmap.get(11, 9)!.terrain = Terrain.DeepWater;
+
+      const house = economy.tryPlaceBuilding(BuildingType.SmallResidence, 10, 10, gmap, 1)!;
+      expect(house).not.toBeNull();
+      const site = cm.registerSite(house.index, house.kind, house.x, house.y, 1, gmap);
+      for (const c of site.requiredMaterials) {
+        house.inputBuffer[c.resource as number] = c.amount;
+      }
+
+      const builder = unitManager.spawnUnit(UnitKind.Settler, 13, 12);
+      builder.ownerId = 1;
+
+      for (let t = 0; t < 200; t++) {
+        unitManager.tick(gmap);
+        cm.tick(unitManager, economy, gmap);
+        if (site.builderAdjacentTile) {
+          const tile = gmap.get(site.builderAdjacentTile.x, site.builderAdjacentTile.y)!;
+          expect(tile.terrain).not.toBe(Terrain.Water);
+          expect(tile.terrain).not.toBe(Terrain.DeepWater);
+        }
+        if (house.constructionProgress >= 1.0) break;
+      }
+
+      expect(house.constructionProgress).toBe(1.0);
+      expect(cm.sites.has(house.index)).toBe(false);
+    });
+
+    it('re-routes builder if builderAdjacentTile becomes blocked mid-walk and completes construction', () => {
+      const gmap = makeGrassMap(24, 24, 1);
+      const house = economy.tryPlaceBuilding(BuildingType.SmallResidence, 10, 10, gmap, 1)!;
+      const site = cm.registerSite(house.index, house.kind, house.x, house.y, 1, gmap);
+      for (const c of site.requiredMaterials) {
+        house.inputBuffer[c.resource as number] = c.amount;
+      }
+      const builder = unitManager.spawnUnit(UnitKind.Settler, 16, 10);
+      builder.ownerId = 1;
+
+      // First tick transitions materials -> building and assigns builder immediately
+      cm.tick(unitManager, economy, gmap);
+      expect(site.phase).toBe('building');
+      expect(site.builderAdjacentTile).not.toBeNull();
+      const oldTarget = { ...site.builderAdjacentTile! };
+
+      // Block the chosen adjacent tile mid-walk (e.g. another building or water)
+      gmap.get(oldTarget.x, oldTarget.y)!.terrain = Terrain.Water;
+
+      for (let t = 0; t < 250; t++) {
+        unitManager.tick(gmap);
+        cm.tick(unitManager, economy, gmap);
+        if (house.constructionProgress >= 1.0) break;
+      }
+
+      expect(site.builderAdjacentTile).not.toEqual(oldTarget);
+      expect(house.constructionProgress).toBe(1.0);
+      expect(cm.sites.has(house.index)).toBe(false);
+    });
+
+    it('advances off-screen builders at full speed under ViewCuller culling', () => {
+      const gmap = makeGrassMap(80, 80, 1);
+      const culler = new ViewCuller();
+      culler.setCenter(5, 5);
+      culler.setRadius(10); // (60, 60) is far outside view radius
+
+      const house = economy.tryPlaceBuilding(BuildingType.SmallResidence, 60, 60, gmap, 1)!;
+      const site = cm.registerSite(house.index, house.kind, house.x, house.y, 1, gmap);
+      for (const c of site.requiredMaterials) {
+        house.inputBuffer[c.resource as number] = c.amount;
+      }
+      const builder = unitManager.spawnUnit(UnitKind.Settler, 50, 60);
+      builder.ownerId = 1;
+
+      for (let t = 0; t < 160; t++) {
+        unitManager.tickCulled(gmap, culler);
+        cm.tick(unitManager, economy, gmap);
+        if (house.constructionProgress >= 1.0) break;
+      }
+
+      expect(house.constructionProgress).toBe(1.0);
+      expect(cm.sites.has(house.index)).toBe(false);
+    });
+
+    it('assigns the nearest idle settler as builder instead of a far settler', () => {
+      const gmap = makeGrassMap(30, 30, 1);
+      const house = economy.tryPlaceBuilding(BuildingType.SmallResidence, 10, 10, gmap, 1)!;
+      const site = cm.registerSite(house.index, house.kind, house.x, house.y, 1, gmap);
+      site.phase = 'building';
+
+      const farSettler = unitManager.spawnUnit(UnitKind.Settler, 28, 28);
+      farSettler.ownerId = 1;
+      const nearSettler = unitManager.spawnUnit(UnitKind.Settler, 11, 11);
+      nearSettler.ownerId = 1;
+
+      cm.tick(unitManager, economy, gmap);
+      expect(site.builderAssigned).toBe(nearSettler.id);
+      expect(farSettler.constructionRole).toBeNull();
+    });
+
+    it('releases assigned builder on removeSite(idx, unitManager) and resets state on Unit.unassign()', () => {
+      const gmap = makeGrassMap(20, 20, 1);
+      const house = economy.tryPlaceBuilding(BuildingType.SmallResidence, 10, 10, gmap, 1)!;
+      const site = cm.registerSite(house.index, house.kind, house.x, house.y, 1, gmap);
+      site.phase = 'building';
+
+      const builder = unitManager.spawnUnit(UnitKind.Settler, 12, 10);
+      builder.ownerId = 1;
+      cm.tick(unitManager, economy, gmap);
+      expect(builder.constructionRole).toBe('builder');
+
+      cm.removeSite(house.index, unitManager);
+      expect(builder.constructionRole).toBeNull();
+      expect(builder.constructionTargetSite).toBeNull();
+      expect(builder.state).toBe(UnitState.Idle);
+
+      const worker = unitManager.spawnUnit(UnitKind.Settler, 10, 12);
+      worker.assignedBuilding = 7;
+      worker.isInsideBuilding = true;
+      worker.state = UnitState.Working;
+      worker.carrying = { resource: ResourceType.Wood, amount: 1 };
+      worker.unassign();
+      expect(worker.assignedBuilding).toBeNull();
+      expect(worker.isInsideBuilding).toBe(false);
+      expect(worker.state).toBe(UnitState.Idle);
+      expect(worker.carrying).toBeNull();
+      expect(worker.path).toBeNull();
+    });
+
+    it('claims freshly-idle settlers for building phase before logistics carriers starve it in GameLoop', () => {
+      const gmap = makeGrassMap(24, 24, 1);
+      const loop = new GameLoop(gmap);
+      loop.disableEnemyAI = true;
+      loop.state.showFullMap = true;
+      loop.localPlayerId = 1;
+
+      const yard = loop.economy.tryPlaceBuilding(BuildingType.StorageYard, 18, 12, gmap, 1)!;
+      yard.constructionProgress = 1.0;
+      yard.isActive = true;
+      // Heavy carrier demand from far-away crates
+      for (let i = 0; i < 8; i++) {
+        loop.economy.logistics.spawnItem(ResourceType.Stone, 4, 4 + i);
+      }
+
+      const house = loop.economy.tryPlaceBuilding(BuildingType.SmallResidence, 10, 10, gmap, 1)!;
+      const site = loop.constructionManager.registerSite(house.index, house.kind, house.x, house.y, 1, gmap);
+      for (const c of site.requiredMaterials) {
+        house.inputBuffer[c.resource as number] = c.amount;
+      }
+
+      // Single settler finishing its final step right next to the house (turns Idle inside unitManager.tick())
+      const s = loop.unitManager.spawnUnit(UnitKind.Settler, 12, 10);
+      s.ownerId = 1;
+      s.state = UnitState.Moving;
+      s.moveAlong(new Path([{ x: 12, y: 10 }]));
+
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
+      expect(site.phase).toBe('building');
+      expect(site.builderAssigned).toBe(s.id);
+    });
+
+    it('sanitizes frozen free civilians in SaveManager.restoreUnits while preserving garrisoned soldiers', () => {
+      const save: SaveData = {
+        version: 2,
+        timestamp: Date.now(),
+        gameState: { gameTime: 10, ticks: 25, dayPhase: 0.25, isPaused: false, gameSpeed: 1.0, showFullMap: false },
+        map: {},
+        economy: {},
+        units: {
+          nextUnitId: 10,
+          units: [
+            {
+              id: 1,
+              kind: UnitKind.Settler,
+              ownerId: 1,
+              x: 10,
+              y: 10,
+              hp: 50,
+              state: UnitState.Moving,
+              isInsideBuilding: true,
+              carrying: { resource: ResourceType.Wood, amount: 1 },
+              assignedBuilding: null,
+              garrisonBuildingIndex: null,
+              specialistMission: null,
+            },
+            {
+              id: 2,
+              kind: UnitKind.Swordsman,
+              ownerId: 1,
+              x: 5,
+              y: 5,
+              hp: 100,
+              state: UnitState.Idle,
+              carrying: { resource: ResourceType.IronOre, amount: 1 },
+              assignedBuilding: null,
+              garrisonBuildingIndex: 3,
+              specialistMission: null,
+            },
+          ],
+        },
+      };
+
+      const restored = SaveManager.restoreUnits(save);
+      const settler = restored.getUnit(1)!;
+      expect(settler.state).toBe(UnitState.Idle);
+      expect(settler.isInsideBuilding).toBe(false);
+      expect(settler.carrying).toBeNull();
+      expect(settler.isIdle()).toBe(true);
+
+      const soldier = restored.getUnit(2)!;
+      expect(soldier.garrisonBuildingIndex).toBe(3);
+      expect(soldier.carrying?.resource).toBe(ResourceType.IronOre);
     });
   });
 });

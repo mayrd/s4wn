@@ -420,6 +420,11 @@ export class Unit {
 
   unassign(): void {
     this.assignedBuilding = null;
+    this.path = null;
+    this.state = UnitState.Idle;
+    this.carrying = null;
+    this.logisticsTargetItemId = null;
+    this.logisticsTargetBuildingIndex = null;
     this.isInsideBuilding = false;
     this.workPhase = 'idle';
     this.workTool = null;

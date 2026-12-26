@@ -259,9 +259,6 @@ export class GameLoop {
       this.map.syncBuildingBlockers(blockers);
     }
 
-    // Construction manager — handles digger, materials, builder phases
-    this.constructionManager.tick(this.unitManager, this.economy, this.map);
-
     // Notify external subscribers (UI panels, debug tools)
     for (const fn of this.tickSubscribers) {
       fn(this);
@@ -320,6 +317,10 @@ export class GameLoop {
     if (typeof this.unitManager.tickGarrisons === 'function') {
       this.unitManager.tickGarrisons(this.economy, (a, b) => this.diplomacy.isHostile(a, b));
     }
+
+    // Construction manager runs after unit movement (so newly-arrived settlers become Idle)
+    // and before WorkerAI logistics (so sites claim idle diggers/builders before carriers).
+    this.constructionManager.tick(this.unitManager, this.economy, this.map);
 
     // Record organic Settlers IV footpath/road wear under moving settlers
     for (const u of this.unitManager.getAliveUnits()) {

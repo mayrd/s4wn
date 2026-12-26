@@ -37,7 +37,9 @@ import {
   hasDecorationBuildingClearance,
   hasOutdoorWorkArea,
   isBuildingCompatibleWithTile,
+  isMineBuilding,
 } from '../game/BuildCapabilities';
+import { Pathfinder } from '../game/Pathfinder';
 import { computeCameraBiomeWeights } from '../game/AudioEcology';
 import { computeBuildingProductionInfo, resolveDoorwayDropTile } from '../game/WorkerActivity';
 import { type FoleySoundId } from '../audio/FoleySynth';
@@ -1086,8 +1088,18 @@ export class IsoGameSession {
             const unit = this.loop.unitManager.getUnit(unitId);
             if (!unit || !unit.isAlive()) continue;
             if (unit.assignedBuilding === buildingIndex) {
-              unit.assignedBuilding = null;
-              unit.workPhase = 'idle';
+              const wasInside = unit.isInsideBuilding;
+              unit.unassign();
+              if (wasInside) {
+                const originX = target ? dropOriginX : unit.x;
+                const originY = target ? dropOriginY : unit.y;
+                const allowMountain =
+                  (target ? isMineBuilding(target.kind) : false) ||
+                  Pathfinder.isMountainTile(this.loop.map, originX, originY);
+                const drop = resolveDoorwayDropTile(this.loop.map, originX, originY, allowMountain);
+                unit.x = drop.x;
+                unit.y = drop.y;
+              }
             }
             if (unit.isGarrisoned() && unit.garrisonBuildingIndex === buildingIndex) {
               unit.ungarrison();
