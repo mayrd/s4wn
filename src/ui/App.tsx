@@ -172,7 +172,14 @@ export function App({ store }: { store: GameStore }) {
       )}
 
       {/* Floating Toast Notification */}
-      {state.toast && <div class="m-toast">{state.toast}</div>}
+      {state.toast && (
+        <div
+          class={`m-toast ${state.resourceDrawerOpen ? 'm-toast-bottom' : ''}`}
+          data-testid="hud-toast"
+        >
+          {state.toast}
+        </div>
+      )}
 
       {/* Floating Confirm / Cancel Bar for Placement */}
       {isPlacing && (

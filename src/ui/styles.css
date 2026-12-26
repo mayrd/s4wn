@@ -722,7 +722,7 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
   pointer-events: none;
-  z-index: 20;
+  z-index: 32;
 }
 
 .m-res-strip {
@@ -798,6 +798,7 @@ button:disabled {
   align-items: flex-start;
   justify-content: center;
   padding-top: calc(58px + var(--safe-top));
+  z-index: 30;
 }
 
 .m-res-grid {
@@ -914,6 +915,11 @@ button:disabled {
   text-overflow: ellipsis;
   box-shadow: var(--panel-shadow);
   z-index: 50;
+}
+
+.m-toast.m-toast-bottom {
+  top: auto;
+  bottom: calc(82px + var(--safe-bottom));
 }
 
 /* ── Placement Confirm Bar ────────────────────────────────────────── */
