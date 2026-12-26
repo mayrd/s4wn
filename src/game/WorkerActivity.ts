@@ -138,9 +138,18 @@ const FIELD_JOBS: Partial<Record<BuildingType, FieldJobSpec>> = {
     insideTicks: 8,
     workTicks: 18,
   },
+  [BuildingType.Apiary]: {
+    tool: 'scythe',
+    resource: ResourceType.Honey,
+    targetTerrain: Terrain.Grass,
+    chipKind: 'grain',
+    searchRadius: 6,
+    insideTicks: 8,
+    workTicks: 18,
+  },
   [BuildingType.AgaveFarm]: {
     tool: 'scythe',
-    resource: ResourceType.Grain,
+    resource: ResourceType.Agave,
     targetTerrain: Terrain.Grass,
     chipKind: 'grain',
     searchRadius: 6,
@@ -228,6 +237,7 @@ export function buildingDoorSuffix(kind: BuildingType): BuildingDoorSuffix {
     case BuildingType.TrojanFarm:
     case BuildingType.AgaveFarm:
     case BuildingType.Vineyard:
+    case BuildingType.Apiary:
     case BuildingType.MushroomFarm:
       return 'farm';
     case BuildingType.Mill:
@@ -245,6 +255,7 @@ export function buildingDoorSuffix(kind: BuildingType): BuildingDoorSuffix {
       return 'ranch';
     case BuildingType.Brewery:
     case BuildingType.MeadMaker:
+    case BuildingType.Distillery:
       return 'brewery';
     case BuildingType.Smelter:
     case BuildingType.IronSmelter:
@@ -433,6 +444,7 @@ export function getBuildingWorkLayout(
       };
     case BuildingType.Brewery:
     case BuildingType.MeadMaker:
+    case BuildingType.Distillery:
       return {
         doorThreshold,
         doorFront,
@@ -501,6 +513,7 @@ export function getBuildingWorkLayout(
     case BuildingType.Farm:
     case BuildingType.TrojanFarm:
     case BuildingType.Vineyard:
+    case BuildingType.Apiary:
     case BuildingType.AgaveFarm:
     case BuildingType.MushroomFarm:
       return {

@@ -52,6 +52,7 @@ BUILDING_KEYS = (
     "barracks",
     "healer",
 )
+EXTRA_BUILDING_KEYS = ("romans_vineyard", "vikings_apiary", "mayans_agave")
 NUM_BANDS = 8
 
 
@@ -145,6 +146,12 @@ def extract_all() -> Dict[str, Dict[str, object]]:
                 (frame["x"], frame["y"], frame["x"] + frame["w"], frame["y"] + frame["h"])
             )
             out[key] = measure_silhouette(np.asarray(crop), scale)
+    for key in EXTRA_BUILDING_KEYS:
+        frame = atlas["frames"][key]["frame"]
+        crop = sheet.crop(
+            (frame["x"], frame["y"], frame["x"] + frame["w"], frame["y"] + frame["h"])
+        )
+        out[key] = measure_silhouette(np.asarray(crop), scale)
     return out
 
 
@@ -396,9 +403,13 @@ def format_ts(silhouettes: Dict[str, Dict[str, object]]) -> str:
             "      return 'waterworks';",
             "    case BuildingType.Farm:",
             "    case BuildingType.TrojanFarm:",
-            "    case BuildingType.AgaveFarm:",
-            "    case BuildingType.Vineyard:",
             "      return 'farm';",
+            "    case BuildingType.Vineyard:",
+            "      return 'vineyard';",
+            "    case BuildingType.Apiary:",
+            "      return 'apiary';",
+            "    case BuildingType.AgaveFarm:",
+            "      return 'agave';",
             "    case BuildingType.Mill:",
             "      return 'mill';",
             "    case BuildingType.Bakery:",
@@ -414,6 +425,7 @@ def format_ts(silhouettes: Dict[str, Dict[str, object]]) -> str:
             "      return 'ranch';",
             "    case BuildingType.Brewery:",
             "    case BuildingType.MeadMaker:",
+            "    case BuildingType.Distillery:",
             "      return 'brewery';",
             "    case BuildingType.Smelter:",
             "    case BuildingType.IronSmelter:",
@@ -450,6 +462,9 @@ def format_ts(silhouettes: Dict[str, Dict[str, object]]) -> str:
             "  kind: BuildingType,",
             "  nation: 'romans' | 'vikings' | 'mayans',",
             "): string {",
+            "  if (kind === BuildingType.Vineyard) return 'romans_vineyard';",
+            "  if (kind === BuildingType.Apiary) return 'vikings_apiary';",
+            "  if (kind === BuildingType.AgaveFarm) return 'mayans_agave';",
             "  return `${nation}_${buildingSpriteSuffix(kind)}`;",
             "}",
             "",

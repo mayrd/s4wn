@@ -29,10 +29,12 @@ export enum ResourceType {
   Wine = 18,
   Livestock = 19,
   Beer = 20,
+  Agave = 21,
+  Tequila = 22,
 }
-export const RESOURCE_COUNT = 29; // max discriminant + 1 (21 valid + 8 gaps)
+export const RESOURCE_COUNT = 29; // max discriminant + 1 (23 valid + 6 gaps)
 
-/** All 21 valid resource types in logical economy display order. */
+/** All 23 valid resource types in logical economy display order. */
 export const ALL_RESOURCES: readonly ResourceType[] = [
   ResourceType.Wood,
   ResourceType.Planks,
@@ -53,6 +55,8 @@ export const ALL_RESOURCES: readonly ResourceType[] = [
   ResourceType.Honey,
   ResourceType.Mead,
   ResourceType.Wine,
+  ResourceType.Agave,
+  ResourceType.Tequila,
   ResourceType.Tools,
   ResourceType.Weapons,
 ] as const;
@@ -227,7 +231,7 @@ export function resourceName(r: ResourceType | number): string {
     5: "Sulfur", 6: "Fish", 7: "Grain", 8: "Meat", 9: "Water",
     10: "Honey", 11: "Planks", 12: "Tools", 13: "Weapons", 14: "Bread",
     15: "Flour", 16: "Iron Ingots", 17: "Mead", 18: "Wine", 19: "Livestock",
-    20: "Beer",
+    20: "Beer", 21: "Agave", 22: "Tequila",
   };
   const disc = typeof r === 'number' ? r : (r as number);
   return names[disc] || `Resource#${disc}`;
@@ -404,7 +408,9 @@ export function buildingInputs(kind: BuildingType): ProdIO[] {
       { resource: ResourceType.Sulfur, amount: 1 }, { resource: ResourceType.Coal, amount: 1 },
     ];
     case BuildingType.MeadMaker: return [{ resource: ResourceType.Honey, amount: 1 }];
-    case BuildingType.Distillery: return [{ resource: ResourceType.Water, amount: 1 }]; // Tequila: Agave + Water
+    case BuildingType.Distillery: return [
+      { resource: ResourceType.Agave, amount: 1 }, { resource: ResourceType.Water, amount: 1 },
+    ];
     // ── Other ──
     case BuildingType.SiegeWorkshop: return [
       { resource: ResourceType.IronIngots, amount: 2 }, { resource: ResourceType.Wood, amount: 3 },
@@ -470,11 +476,12 @@ export function buildingOutputs(kind: BuildingType): ProdIO[] {
     case BuildingType.Vineyard: return [{ resource: ResourceType.Wine, amount: 1 }];
     case BuildingType.Apiary: return [{ resource: ResourceType.Honey, amount: 1 }];
     case BuildingType.MeadMaker: return [{ resource: ResourceType.Mead, amount: 1 }];
-    case BuildingType.Distillery: return [{ resource: ResourceType.Water, amount: 1 }]; // Tequila simplified
+    case BuildingType.Distillery: return [{ resource: ResourceType.Tequila, amount: 1 }];
     // ── Other ──
     case BuildingType.DarkGarden:
+      return [{ resource: ResourceType.Grain, amount: 2 }];
     case BuildingType.AgaveFarm:
-      return [{ resource: ResourceType.Grain, amount: 2 }]; // Agaves
+      return [{ resource: ResourceType.Agave, amount: 1 }];
     default: return [];
   }
 }
@@ -547,7 +554,7 @@ export function productionInterval(kind: BuildingType): number {
     case BuildingType.TrojanFarm: return 15;
     case BuildingType.Marketplace: return 20;
     case BuildingType.LandingDock: return 20;
-    case BuildingType.Vineyard: return 15;
+    case BuildingType.Vineyard: return 24;
     case BuildingType.StorageYard: return 12;
     case BuildingType.SmallResidence: return 12;
     case BuildingType.MediumResidence: return 15;

@@ -410,7 +410,7 @@ describe('Economy — StorageYard capacity', () => {
     yard.inputBuffer[ResourceType.Stone] = 3;
 
     const inv = economy.getStorageInventory(yard.index);
-    expect(inv).toHaveLength(21);
+    expect(inv).toHaveLength(23);
     expect(inv.find(i => i.resource === ResourceType.Wood)).toEqual({
       resource: ResourceType.Wood,
       stored: 7,
@@ -418,7 +418,7 @@ describe('Economy — StorageYard capacity', () => {
     });
     expect(inv.find(i => i.resource === ResourceType.Stone)?.stored).toBe(3);
 
-    // Tick registers demands for all 21 allowed resources
+    // Tick registers demands for all 23 allowed resources
     economy.tick(1.0);
     expect(
       economy.logistics.getDemands().some(d => d.buildingIndex === yard.index && d.type === ResourceType.Wood),
@@ -444,7 +444,7 @@ describe('Economy — StorageYard capacity', () => {
 
     economy.setAllStorageResourcesAllowed(yard.index, true);
     economy.tick(1.0);
-    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(21);
+    expect(economy.logistics.getDemands().filter(d => d.buildingIndex === yard.index)).toHaveLength(23);
 
     // Save/load preserves storageAllowed settings
     economy.setStorageResourceAllowed(yard.index, ResourceType.Coal, false);
@@ -688,9 +688,9 @@ describe('Economy — deferred-material construction (Settlers IV)', () => {
     expect(yard.constructionProgress).toBe(1.0);
     expect(yard.isActive).toBe(true);
 
-    // Build materials were consumed — freshly built StorageYard must show 0 stored for all 21 goods
+    // Build materials were consumed — freshly built StorageYard must show 0 stored for all 23 goods
     const freshInv = economy.getStorageInventory(yard.index);
-    expect(freshInv).toHaveLength(21);
+    expect(freshInv).toHaveLength(23);
     expect(freshInv.every(e => e.stored === 0 && e.allowed)).toBe(true);
 
     // Subsequent deliveries appear accurately and decrement when dispatched

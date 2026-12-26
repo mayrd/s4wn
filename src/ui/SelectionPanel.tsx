@@ -447,6 +447,40 @@ export function SelectionPanel({ state, store }: { state: GameStoreState; store:
                 </button>
               </div>
             </div>
+            {b.towerMedicine && (
+              <div
+                class={`m-tower-medicine-row ${b.towerMedicine.woundedCount > 0 ? 'needs-med' : ''}`}
+                data-testid="tower-medicine-status"
+              >
+                <span class="m-tower-med-left">
+                  <ResourceIcon resource={b.towerMedicine.resource} size={15} />
+                  <span>
+                    {t('m.tower.medicineLabel', {
+                      res: tResourceName(b.towerMedicine.resource, locale),
+                    })}
+                  </span>
+                  <b>{b.towerMedicine.buffered}</b>
+                  {b.towerMedicine.enRoute > 0 && (
+                    <small class="m-enroute-pill">+{b.towerMedicine.enRoute}</small>
+                  )}
+                </span>
+                <span class="m-tower-med-right">
+                  <small class="m-muted">
+                    {t('m.tower.medicineHealRate', { hp: b.towerMedicine.healPerBarrel })}
+                  </small>
+                  {b.towerMedicine.woundedCount > 0 ? (
+                    <span class="m-med-need-pill">
+                      {t('m.tower.medicineNeed', {
+                        count: b.towerMedicine.woundedCount,
+                        barrels: b.towerMedicine.barrelsNeeded,
+                      })}
+                    </span>
+                  ) : (
+                    <span class="m-med-ok-pill">{t('m.tower.medicineHealthy')}</span>
+                  )}
+                </span>
+              </div>
+            )}
             {b.garrisonRoster.length > 0 && (
               <div class="m-roster-pills">
                 {b.garrisonRoster.map((r) => (

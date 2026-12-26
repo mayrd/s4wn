@@ -112,6 +112,9 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     await page.getByTestId('build-subtab-military').click();
     await expect(page.getByTestId('build-btn-18')).toBeVisible(); // GuardTower
     await expect(page.getByTestId('build-btn-16')).toBeVisible(); // Barracks
+    await expect(page.getByTestId('build-btn-72')).toHaveCount(0); // Healer replaced by medicine chain
+    await expect(page.getByTestId('build-btn-27')).toBeVisible(); // Apiary (Vikings)
+    await expect(page.getByTestId('build-btn-28')).toBeVisible(); // MeadMaker (Vikings)
     await page.getByTestId('build-subtab-decor').click();
     await expect(page.getByTestId('build-btn-road')).toHaveCount(0);
     await page.getByTestId('build-subtab-raw').click();
@@ -228,6 +231,7 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
       s.syncStore();
     });
     await expect(page.getByTestId('tower-garrison-card')).toBeVisible();
+    await expect(page.getByTestId('tower-medicine-status')).toBeVisible();
     await page.getByTestId('btn-tower-sword-plus').click();
     await expect(page.getByTestId('tower-sword-target')).toHaveText('3');
     await page.getByTestId('btn-tower-bow-plus').click();

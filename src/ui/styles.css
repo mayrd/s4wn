@@ -2943,6 +2943,52 @@ button:disabled {
   border: 1px solid rgba(216, 176, 98, 0.26);
 }
 
+.m-tower-medicine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(16, 13, 10, 0.6);
+  border: 1px solid rgba(220, 184, 108, 0.22);
+  font-size: 11.5px;
+}
+
+.m-tower-medicine-row.needs-med {
+  border-color: rgba(242, 138, 72, 0.55);
+  background: rgba(46, 24, 16, 0.72);
+}
+
+.m-tower-med-left,
+.m-tower-med-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-main);
+}
+
+.m-med-need-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #ffd7b3;
+  background: rgba(209, 78, 52, 0.34);
+  border: 1px solid rgba(242, 138, 72, 0.55);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+.m-med-ok-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9be8b0;
+  background: rgba(52, 160, 86, 0.24);
+  border: 1px solid rgba(98, 214, 130, 0.4);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
 .m-attack-launch-btn {
   flex: 1;
   min-height: 44px;

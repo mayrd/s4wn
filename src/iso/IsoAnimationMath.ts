@@ -848,6 +848,7 @@ export function classifyBuildingMechanism(kind: BuildingType): BuildingMechanism
     case BuildingType.TrojanFarm:
     case BuildingType.AgaveFarm:
     case BuildingType.Vineyard:
+    case BuildingType.Apiary:
       return 'farm';
     case BuildingType.Fisherman:
       return 'fisherman';
@@ -862,6 +863,7 @@ export function classifyBuildingMechanism(kind: BuildingType): BuildingMechanism
       return 'ranch';
     case BuildingType.Brewery:
     case BuildingType.MeadMaker:
+    case BuildingType.Distillery:
       return 'brewery';
     case BuildingType.SmallResidence:
     case BuildingType.MediumResidence:

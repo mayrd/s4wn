@@ -132,6 +132,7 @@ import {
   planTowerAssault,
   setTowerGarrisonTarget,
 } from '../game/TowerWarfare';
+import { getTowerMedicineStatus } from '../game/TowerMedicine';
 
 export interface ActiveMpContext {
   client: MultiplayerClient;
@@ -2492,6 +2493,15 @@ export class IsoGameSession {
           enRouteSwordsmen: gb.enRouteSwordsmen,
           enRouteBowmen: gb.enRouteBowmen,
           garrisonRoster,
+          towerMedicine:
+            b.ownerId === localId && b.constructionProgress >= 1.0 && isTowerBuilding(b.kind)
+              ? getTowerMedicineStatus(
+                  b,
+                  this.loop.economy,
+                  this.loop.unitManager,
+                  this.loop.seatNations[b.ownerId] ?? 'romans',
+                )
+              : null,
           castlePromotionGroups,
           assaultPlan: rawPlan
             ? { sourceTowerCount: rawPlan.sourceTowerCount, maxAttackers: rawPlan.maxAttackers }

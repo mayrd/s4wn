@@ -62,9 +62,10 @@ describe('BuildingSilhouettes & Shape-Matched Progressive Construction', () => {
       }
     }
     expect(allKeys).toHaveLength(69);
-    expect(Object.keys(BUILDING_SILHOUETTES)).toHaveLength(72);
+    const extraKeys = ['romans_vineyard', 'vikings_apiary', 'mayans_agave'] as const;
+    expect(Object.keys(BUILDING_SILHOUETTES)).toHaveLength(75);
 
-    for (const key of allKeys) {
+    for (const key of [...allKeys, ...extraKeys]) {
       const sil = BUILDING_SILHOUETTES[key];
       expect(sil).toBeDefined();
       const frame = atlas.frames[key];
