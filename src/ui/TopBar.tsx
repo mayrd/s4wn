@@ -109,8 +109,8 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
       </header>
 
       {state.resourceDrawerOpen && (
-        <div class="m-res-popover" onClick={toggleDrawer}>
-          <div class="m-res-grid" onClick={(e) => e.stopPropagation()}>
+        <div class="m-res-popover" data-testid="resource-popover" onClick={toggleDrawer}>
+          <div class="m-res-grid" data-testid="resource-grid" onClick={(e) => e.stopPropagation()}>
             {EXPANDED_RESOURCES.map((r) => (
               <div class="m-res-cell" key={r}>
                 <ResourceIcon resource={r} size={16} />

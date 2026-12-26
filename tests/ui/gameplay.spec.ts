@@ -93,6 +93,82 @@ test.describe('S4WN v3 — Mobile Isometric Settlers IV (Portrait & Desktop E2E)
     expect(bgAdvance.deltaTicks).toBeGreaterThanOrEqual(30);
     expect(bgAdvance.deltaTime).toBeGreaterThanOrEqual(14);
 
+    // 4d. Verify opening the top resource menu layers cleanly above alert pills & moves toast out of the way
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          loop: {
+            state: { ticks: number };
+            alertInbox: { push: (input: Record<string, unknown>, cooldownTicks?: number) => unknown };
+          };
+          store: { showToast: (msg: string, durationMs?: number) => void };
+        };
+      }).s4wnSession;
+      if (!s) throw new Error('Missing window.s4wnSession');
+      s.loop.alertInbox.push(
+        {
+          category: 'economy',
+          title: 'Test Alert Banner',
+          detail: 'Overlap check',
+          x: 10,
+          y: 10,
+          tick: s.loop.state.ticks,
+          dedupeKey: 'e2e-resource-popover-overlap',
+        },
+        0,
+      );
+      s.store.showToast('Test Toast Banner', 5000);
+    });
+    await expect(page.getByTestId('alert-pill')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('hud-toast')).toBeVisible();
+    await page.getByTestId('topbar-resources').click();
+    await expect(page.getByTestId('resource-popover')).toBeVisible();
+    await expect(page.getByTestId('resource-grid')).toBeVisible();
+
+    const layering = await page.evaluate(() => {
+      const topbar = document.querySelector('.m-topbar') as HTMLElement | null;
+      const popover = document.querySelector('[data-testid="resource-popover"]') as HTMLElement | null;
+      const grid = document.querySelector('[data-testid="resource-grid"]') as HTMLElement | null;
+      const alertPill = document.querySelector('[data-testid="alert-pill"]') as HTMLElement | null;
+      const toast = document.querySelector('[data-testid="hud-toast"]') as HTMLElement | null;
+      if (!topbar || !popover || !grid || !alertPill || !toast) {
+        throw new Error('Missing HUD elements for layering check');
+      }
+      const alertRect = alertPill.getBoundingClientRect();
+      const gridRect = grid.getBoundingClientRect();
+      const toastRect = toast.getBoundingClientRect();
+      const sampleX = alertRect.left + alertRect.width * 0.5;
+      const sampleY = alertRect.top + alertRect.height * 0.5;
+      const hit = document.elementFromPoint(sampleX, sampleY);
+      return {
+        topbarZ: Number(getComputedStyle(topbar).zIndex),
+        popoverZ: Number(getComputedStyle(popover).zIndex),
+        alertZ: Number(getComputedStyle(alertPill).zIndex),
+        hitInsidePopover: Boolean(hit?.closest('[data-testid="resource-popover"]')),
+        hitInsideAlert: Boolean(hit?.closest('[data-testid="alert-pill"]')),
+        toastOverlapsGrid: !(toastRect.top >= gridRect.bottom || toastRect.bottom <= gridRect.top),
+        toastClassBottom: toast.classList.contains('m-toast-bottom'),
+      };
+    });
+    expect(layering.popoverZ).toBeGreaterThan(layering.alertZ);
+    expect(layering.topbarZ).toBeGreaterThan(layering.popoverZ);
+    expect(layering.hitInsidePopover).toBe(true);
+    expect(layering.hitInsideAlert).toBe(false);
+    expect(layering.toastClassBottom).toBe(true);
+    expect(layering.toastOverlapsGrid).toBe(false);
+
+    // Topbar remains clickable above popover to close it cleanly
+    await page.getByTestId('topbar-resources').click();
+    await expect(page.getByTestId('resource-popover')).not.toBeVisible();
+    await page.evaluate(() => {
+      const s = (window as unknown as {
+        s4wnSession?: {
+          store: { update: (patch: { toast: string | null }) => void };
+        };
+      }).s4wnSession;
+      s?.store.update({ toast: null });
+    });
+
     // 5. Open Build Drawer, verify separated Food/Smiths and Town/Military categories & no road button, choose Woodcutter
     await page.getByTestId('dock-build').click();
     await expect(page.getByTestId('build-drawer')).toBeVisible();
