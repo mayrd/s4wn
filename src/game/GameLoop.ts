@@ -17,7 +17,7 @@ import { ViewCuller } from '../core/ViewCuller';
 import { ConstructionManager, type PauseConstructionResult } from './ConstructionManager';
 import { DifficultyLevel, EnemyAI, type ProjectileEvent } from './EnemyAI';
 import { BuildingType, buildingName, ResourceType, resourceName } from '../economy/types';
-import { RoadNetwork } from './RoadNetwork';
+import { RoadNetwork, shouldUnitLeaveFootpath } from './RoadNetwork';
 import { EconomyDistribution } from './EconomyDistribution';
 import { GeologistSystem, isMountainTerrain } from './GeologistSystem';
 import { SCOUT_VISION_RADIUS, tickHQSpecialists } from './HQSpecialists';
@@ -322,9 +322,9 @@ export class GameLoop {
     // and before WorkerAI logistics (so sites claim idle diggers/builders before carriers).
     this.constructionManager.tick(this.unitManager, this.economy, this.map);
 
-    // Record organic Settlers IV footpath/road wear under moving settlers
+    // Record organic Settlers IV footpath/road wear under free moving settlers (never forest/field workers or specialists)
     for (const u of this.unitManager.getAliveUnits()) {
-      if (u.state === UnitState.Moving && !u.isInsideBuilding) {
+      if (shouldUnitLeaveFootpath(u)) {
         const wearStep = u.carrying ? 0.018 : 0.013;
         this.roadNetwork.recordFootstep(u.x, u.y, wearStep, this.map);
       }

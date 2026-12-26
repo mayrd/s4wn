@@ -1,7 +1,8 @@
 import { Map as GameMap } from '../Map';
-import { Terrain } from '../types';
+import { Terrain, UnitKind, UnitState } from '../types';
 import { BuildingType, ResourceType } from '../../economy/types';
 import {
+  FOOTPATH_VISIBLE_WEAR,
   FOOTPATH_WEAR_THRESHOLD,
   PACKED_ROAD_WEAR_THRESHOLD,
   ROAD_BIT_E,
@@ -10,6 +11,7 @@ import {
   ROAD_BIT_W,
   RoadNetwork,
   computeRoadConnections,
+  shouldUnitLeaveFootpath,
 } from '../RoadNetwork';
 import { Pathfinder } from '../Pathfinder';
 import { EconomyDistribution } from '../EconomyDistribution';
@@ -225,5 +227,106 @@ describe('Settlement Systems (Roads, Distribution, Geologist)', () => {
 
     active.add('6,5');
     expect(computeRoadConnections(has, 5, 5)).toEqual({ cardinalMask: ROAD_BIT_E, diagonals: [] });
+  });
+
+  test('shouldUnitLeaveFootpath excludes building workers and specialists while allowing free carriers', () => {
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Moving, isInsideBuilding: false, assignedBuilding: null, kind: UnitKind.Settler }),
+    ).toBe(true);
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Moving, isInsideBuilding: false, assignedBuilding: null, kind: UnitKind.Worker }),
+    ).toBe(true);
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Moving, isInsideBuilding: false, assignedBuilding: 3, kind: UnitKind.Settler }),
+    ).toBe(false);
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Moving, isInsideBuilding: false, assignedBuilding: null, kind: UnitKind.Geologist }),
+    ).toBe(false);
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Moving, isInsideBuilding: false, assignedBuilding: null, kind: UnitKind.Scout }),
+    ).toBe(false);
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Idle, isInsideBuilding: false, assignedBuilding: null, kind: UnitKind.Settler }),
+    ).toBe(false);
+    expect(
+      shouldUnitLeaveFootpath({ state: UnitState.Moving, isInsideBuilding: true, assignedBuilding: null, kind: UnitKind.Settler }),
+    ).toBe(false);
+  });
+
+  test('Woodcutter and Forester leave zero footpath wear in forests while free carriers carve visible paths', () => {
+    const { GameLoop } = require('../GameLoop');
+    const map = new GameMap(28, 28, 'demo');
+    for (let y = 0; y < 28; y++) {
+      for (let x = 0; x < 28; x++) {
+        const t = map.get(x, y)!;
+        t.terrain = Terrain.Grass;
+        t.elevation = 0;
+        t.territory = 1;
+        t.resource = null;
+      }
+    }
+    // Seed a mature grove around (11..14, 8..11)
+    for (let y = 8; y <= 11; y++) {
+      for (let x = 11; x <= 14; x++) {
+        map.setTerrain(x, y, Terrain.Forest);
+      }
+    }
+
+    const loop = new GameLoop(map);
+    loop.disableEnemyAI = true;
+    loop.state.showFullMap = true;
+    loop.localPlayerId = 1;
+    loop.economy.resources[ResourceType.Tools] = 5;
+
+    const wc = loop.economy.tryPlaceBuilding(BuildingType.Woodcutter, 8, 10, map, 1)!;
+    wc.constructionProgress = 1.0;
+    wc.isActive = true;
+    const forester = loop.economy.tryPlaceBuilding(BuildingType.Forester, 8, 15, map, 1)!;
+    forester.constructionProgress = 1.0;
+    forester.isActive = true;
+
+    const uWc = loop.unitManager.spawnUnit(UnitKind.Settler, 8, 11);
+    uWc.ownerId = 1;
+    uWc.assignedBuilding = wc.index;
+    wc.assignedSettlers.push(uWc.id);
+
+    const uFor = loop.unitManager.spawnUnit(UnitKind.Settler, 8, 16);
+    uFor.ownerId = 1;
+    uFor.assignedBuilding = forester.index;
+    forester.assignedSettlers.push(uFor.id);
+
+    for (let t = 0; t < 200; t++) {
+      loop.update(GameLoop.BASE_TICK_INTERVAL);
+    }
+
+    // Confirm zero wear accrued anywhere on the map from Woodcutter & Forester walking
+    let maxForestWear = 0;
+    for (let i = 0; i < loop.roadNetwork.wear.length; i++) {
+      if (loop.roadNetwork.wear[i] > maxForestWear) {
+        maxForestWear = loop.roadNetwork.wear[i];
+      }
+    }
+    expect(maxForestWear).toBe(0);
+
+    // Now march free carriers back and forth along y = 21 and verify they DO carve a visible footpath
+    const carriers = [];
+    for (let i = 0; i < 4; i++) {
+      const c = loop.unitManager.spawnUnit(UnitKind.Settler, 6, 21);
+      c.ownerId = 1;
+      c.carrying = { resource: ResourceType.Wood, amount: 1 };
+      carriers.push(c);
+    }
+    let right = true;
+    for (let cycle = 0; cycle < 8; cycle++) {
+      const tx = right ? 12 : 6;
+      for (const c of carriers) {
+        loop.unitManager.moveUnitTo(c.id, tx, 21, map);
+      }
+      right = !right;
+      for (let t = 0; t < 40; t++) {
+        loop.update(GameLoop.BASE_TICK_INTERVAL);
+      }
+    }
+    expect(loop.roadNetwork.getWear(9, 21)).toBeGreaterThanOrEqual(FOOTPATH_VISIBLE_WEAR);
   });
 });

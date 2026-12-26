@@ -10,7 +10,29 @@
  */
 
 import { Map as GameMap } from './Map';
-import { Terrain } from './types';
+import { Terrain, UnitKind, UnitState } from './types';
+
+export interface FootpathWalkerLike {
+  state: UnitState;
+  isInsideBuilding: boolean;
+  assignedBuilding: number | null;
+  kind: UnitKind;
+}
+
+/**
+ * Determine whether a moving unit should carve organic footpath wear.
+ * - Building-assigned workers (Foresters, Woodcutters, Stonecutters, Farmers,
+ *   Fishermen, Workshop workers) never trample paths through forests, fields,
+ *   or around their own doorways.
+ * - Wilderness HQ specialists (Geologist, Scout) leave no trails.
+ * - Free carriers, builders, diggers, and garrison transfers between hubs carve paths.
+ */
+export function shouldUnitLeaveFootpath(unit: FootpathWalkerLike): boolean {
+  if (unit.state !== UnitState.Moving || unit.isInsideBuilding) return false;
+  if (unit.assignedBuilding !== null) return false;
+  if (unit.kind === UnitKind.Geologist || unit.kind === UnitKind.Scout) return false;
+  return true;
+}
 
 /** Wear level where a faint beaten-earth footpath becomes visible. */
 export const FOOTPATH_VISIBLE_WEAR = 0.22;
@@ -170,6 +192,10 @@ export class RoadNetwork {
       }
     }
     if (changed) this.dirty = true;
+  }
+
+  isDirty(): boolean {
+    return this.dirty;
   }
 
   consumeDirty(): boolean {
