@@ -223,6 +223,24 @@ function renderResourceGlyph(resource: ResourceType) {
           <rect x="5.8" y="8.4" width="4.4" height="2.6" rx="0.4" fill="#f0d9a8" />
         </>
       );
+    case ResourceType.Agave:
+      return (
+        <>
+          <path d="M8 13 L3 7.5 L6.5 9.2 L5.2 3.8 L8 8 L10.8 3.8 L9.5 9.2 L13 7.5 Z" fill="#4f9e95" stroke="#1f4f49" stroke-width="0.9" stroke-linejoin="round" />
+          <ellipse cx="8" cy="10.2" rx="2.7" ry="3.1" fill="#e6cf85" stroke="#7d6522" stroke-width="0.9" />
+          <path d="M6.3 9.2 L9.7 11.4 M9.7 9.2 L6.3 11.4" stroke="#a68a3c" stroke-width="0.7" />
+        </>
+      );
+    case ResourceType.Tequila:
+      return (
+        <>
+          <rect x="6.4" y="2" width="3.2" height="2.6" rx="0.6" fill="#d4b079" stroke="#664b22" stroke-width="0.8" />
+          <path d="M10.4 5.2 H12.2 C13.2 5.2 13.5 6.8 12.2 8.2 H10.8" stroke="#c79e5e" stroke-width="1.2" fill="none" />
+          <path d="M5.6 5.8 C4.2 7.2 3.8 10.6 4.8 13 C5.2 13.8 6.4 14.1 8 14.1 C9.6 14.1 10.8 13.8 11.2 13 C12.2 10.6 11.8 7.2 10.4 5.8 Z" fill="#cf7f3d" stroke="#5e3210" stroke-width="0.9" />
+          <path d="M4.5 9.6 L6.2 8.4 L8 9.8 L9.8 8.4 L11.5 9.6" stroke="#4eb5a8" stroke-width="1.1" fill="none" stroke-linejoin="round" />
+          <circle cx="9.2" cy="11.6" r="0.9" fill="#ffd966" />
+        </>
+      );
     case ResourceType.Tools:
       return (
         <>

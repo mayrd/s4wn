@@ -18,7 +18,7 @@ describe('Building menu categories catalog', () => {
     ]);
   });
 
-  test('covers all 25 buildable structures without duplicates across categories', () => {
+  test('covers all 25 base buildable structures without duplicates across categories', () => {
     const allKinds: BuildingType[] = [];
     for (const tab of BUILD_SUBTAB_ORDER) {
       if (tab === 'decor') continue;
@@ -26,8 +26,8 @@ describe('Building menu categories catalog', () => {
         allKinds.push(item.kind);
       }
     }
-    expect(allKinds.length).toBe(26);
-    expect(new Set(allKinds).size).toBe(26);
+    expect(allKinds.length).toBe(25);
+    expect(new Set(allKinds).size).toBe(25);
   });
 
   test('separates food buildings from smelters and smiths', () => {
@@ -75,7 +75,7 @@ describe('Building menu categories catalog', () => {
     expect(getBuildMenuItems('food', 'romans').some((b) => b.kind === BuildingType.SheepRanch)).toBe(true);
   });
 
-  test('separates town buildings from military fortifications and barracks', () => {
+  test('separates town buildings from military fortifications and replaces Healer with faction medicine chains', () => {
     const townKinds = BUILD_MENU_ITEMS.settlement.map((b) => b.kind);
     const militaryKinds = BUILD_MENU_ITEMS.military.map((b) => b.kind);
 
@@ -88,7 +88,28 @@ describe('Building menu categories catalog', () => {
       BuildingType.GuardTower,
       BuildingType.Fortress,
       BuildingType.Barracks,
-      BuildingType.Healer,
+    ]);
+    expect(militaryKinds).not.toContain(BuildingType.Healer);
+
+    expect(getBuildMenuItems('military', 'romans').map((b) => b.kind)).toEqual([
+      BuildingType.GuardTower,
+      BuildingType.Fortress,
+      BuildingType.Barracks,
+      BuildingType.Vineyard,
+    ]);
+    expect(getBuildMenuItems('military', 'vikings').map((b) => b.kind)).toEqual([
+      BuildingType.GuardTower,
+      BuildingType.Fortress,
+      BuildingType.Barracks,
+      BuildingType.Apiary,
+      BuildingType.MeadMaker,
+    ]);
+    expect(getBuildMenuItems('military', 'mayans').map((b) => b.kind)).toEqual([
+      BuildingType.GuardTower,
+      BuildingType.Fortress,
+      BuildingType.Barracks,
+      BuildingType.AgaveFarm,
+      BuildingType.Distillery,
     ]);
     for (const k of militaryKinds) {
       expect(townKinds).not.toContain(k);

@@ -34,6 +34,10 @@ import {
   tickTowerStaffing,
 } from './TowerWarfare';
 import {
+  registerTowerMedicineDemands,
+  tickTowerMedicineHealing,
+} from './TowerMedicine';
+import {
   type CampaignRuntimeState,
   type PortalGate,
   restoreCampaignState,
@@ -244,6 +248,8 @@ export class GameLoop {
       (r, b) => this.distribution.getPriority(r, b),
       (r) => this.distribution.isTargetMet(r, this.economy.getResource(r)),
     );
+    // Queue high-priority medicine barrel deliveries ONLY for towers/fortresses with wounded stationed soldiers
+    registerTowerMedicineDemands(this.economy, this.unitManager, this.seatNations);
 
     // Keep building footprints (and optional Ancient Portal Gate) blocked so settlers walk around them
     if (typeof this.map.syncBuildingBlockers === 'function' && Array.isArray(this.economy.buildings)) {
@@ -761,7 +767,7 @@ export class GameLoop {
 
   /**
    * Settlers II × IV hybrid military & defense rules:
-   * 1. Completed Healer huts heal nearby wounded friendly soldiers (+12 HP every 20 ticks).
+   * 1. Garrisoned towers/fortresses consume faction medicine barrels (+70 HP each) to heal wounded stationed soldiers.
    * 2. Garrisoned Bowmen fire real elevated arrows (with crit & double-shot) across all factions.
    * 3. GuardTowers/Fortresses auto-staff from owner's Castle & route idle soldiers back indoors.
    * 4. Strict 1:1 Swordsman duels outside attacked towers/castles & breach capture when Swordsmen fall.
@@ -772,24 +778,15 @@ export class GameLoop {
     for (const u of alive) {
       if (u.garrisonCooldownTicks > 0) u.garrisonCooldownTicks--;
     }
-    const completeBuildings = this.economy.buildings.filter(
-      (b) => b.hp > 0 && b.constructionProgress >= 1.0,
-    );
 
-    // 1. Healer huts restore HP to nearby wounded friendly soldiers
-    if (this.state.ticks % 20 === 0) {
-      for (const b of completeBuildings) {
-        if (b.kind !== BuildingType.Healer || !b.isActive) continue;
-        for (const u of alive) {
-          if (u.ownerId !== b.ownerId || !u.canFight() || u.isGarrisoned()) continue;
-          const max = u.getMaxHp();
-          if (u.hp < max && Math.hypot(u.x - b.x, u.y - b.y) <= 10) {
-            u.hp = Math.min(max, u.hp + 12);
-            this.combatVisualEvents.push({ type: 'heal', x: u.x, y: u.y, ownerId: u.ownerId });
-          }
-        }
-      }
-    }
+    // 1. Faction-specific medicine barrels heal wounded soldiers stationed in towers/fortresses
+    tickTowerMedicineHealing(
+      this.economy,
+      this.unitManager,
+      this.seatNations,
+      this.state.ticks,
+      this.combatVisualEvents,
+    );
 
     // 2. Elevated Bowmen arrow volleys fired by real garrisoned archers (all factions)
     tickTowerArcherFire(

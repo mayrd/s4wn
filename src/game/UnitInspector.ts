@@ -133,6 +133,7 @@ function professionForBuilding(kind: BuildingType): SettlerProfessionKey {
     case BuildingType.TrojanFarm:
     case BuildingType.AgaveFarm:
     case BuildingType.Vineyard:
+    case BuildingType.Apiary:
       return 'farmer';
     case BuildingType.Mill:
       return 'miller';
@@ -140,6 +141,7 @@ function professionForBuilding(kind: BuildingType): SettlerProfessionKey {
       return 'baker';
     case BuildingType.Brewery:
     case BuildingType.MeadMaker:
+    case BuildingType.Distillery:
       return 'brewer';
     case BuildingType.Butcher:
     case BuildingType.Slaughterhouse:
@@ -178,6 +180,7 @@ function workingActivityForBuilding(kind: BuildingType): UnitActivityCode {
     case BuildingType.TrojanFarm:
     case BuildingType.AgaveFarm:
     case BuildingType.Vineyard:
+    case BuildingType.Apiary:
       return 'harvesting_grain';
     case BuildingType.Fisherman:
       return 'fishing';

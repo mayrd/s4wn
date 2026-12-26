@@ -110,6 +110,9 @@ export const BUILDING_SILHOUETTES: Readonly<Record<string, BuildingSilhouette>> 
   mayans_fortress: { frameW: 148, frameH: 138, contentTop: 38.5, contentBottom: 137, bands: [[-33, 26.5], [-52.5, 50], [-62.5, 61.5], [-67.5, 67], [-60.5, 59.5], [-58, 57.5], [-33.5, 33], [-13.5, 13.5]] },
   mayans_barracks: { frameW: 120, frameH: 114, contentTop: 32.5, contentBottom: 113, bands: [[-24.5, 22], [-42, 38.5], [-53, 53], [-50, 50], [-47, 47.5], [-38, 27], [-20, 21.5], [-1, 16.5]] },
   mayans_healer: { frameW: 106, frameH: 101, contentTop: 22, contentBottom: 100, bands: [[-17, 17], [-33.5, 33.5], [-47, 46.5], [-43, 43], [-32.5, 39], [-29.5, 25], [-22.5, 22], [-9.5, 16.5]] },
+  romans_vineyard: { frameW: 120, frameH: 114, contentTop: 33.5, contentBottom: 113, bands: [[-23, 14], [-41, 30], [-53.5, 46.5], [-49, 53], [-47, 49.5], [-47, 35.5], [-33, 17], [-22.5, -0.5]] },
+  vikings_apiary: { frameW: 106, frameH: 101, contentTop: 11.5, contentBottom: 100, bands: [[-31.5, 27.5], [-44, 43], [-47, 47.5], [-37, 41.5], [-35, 37.5], [-26.5, 34.5], [-23, 28], [-10, 26]] },
+  mayans_agave: { frameW: 120, frameH: 114, contentTop: 23, contentBottom: 113, bands: [[-18.5, 17.5], [-37, 36], [-53, 52], [-47, 49], [-34, 34], [-30.5, 32.5], [-18.5, 24], [-3.5, 18]] },
 };
 
 export function getBuildingSilhouette(key: string): BuildingSilhouette {
@@ -304,9 +307,13 @@ export function buildingSpriteSuffix(kind: BuildingType): string {
       return 'waterworks';
     case BuildingType.Farm:
     case BuildingType.TrojanFarm:
-    case BuildingType.AgaveFarm:
-    case BuildingType.Vineyard:
       return 'farm';
+    case BuildingType.Vineyard:
+      return 'vineyard';
+    case BuildingType.Apiary:
+      return 'apiary';
+    case BuildingType.AgaveFarm:
+      return 'agave';
     case BuildingType.Mill:
       return 'mill';
     case BuildingType.Bakery:
@@ -322,6 +329,7 @@ export function buildingSpriteSuffix(kind: BuildingType): string {
       return 'ranch';
     case BuildingType.Brewery:
     case BuildingType.MeadMaker:
+    case BuildingType.Distillery:
       return 'brewery';
     case BuildingType.Smelter:
     case BuildingType.IronSmelter:
@@ -358,5 +366,8 @@ export function buildingSpriteKey(
   kind: BuildingType,
   nation: 'romans' | 'vikings' | 'mayans',
 ): string {
+  if (kind === BuildingType.Vineyard) return 'romans_vineyard';
+  if (kind === BuildingType.Apiary) return 'vikings_apiary';
+  if (kind === BuildingType.AgaveFarm) return 'mayans_agave';
   return `${nation}_${buildingSpriteSuffix(kind)}`;
 }

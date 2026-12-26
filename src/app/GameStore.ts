@@ -24,6 +24,9 @@ import type { BuildSubTab } from '../economy/buildCategories';
 import type { MineralType } from '../game/GeologistSystem';
 import type { SelectedUnitDetail } from '../game/UnitInspector';
 import type { HQSpecialistStatus } from '../game/HQSpecialists';
+import type { TowerMedicineStatus } from '../game/TowerMedicine';
+
+export type { TowerMedicineStatus };
 
 export interface LatestPingInfo {
   id: number;
@@ -98,6 +101,7 @@ export interface SelectedBuildingSnapshot {
   enRouteSwordsmen: number;
   enRouteBowmen: number;
   garrisonRoster: GarrisonRosterEntry[];
+  towerMedicine: TowerMedicineStatus | null;
   castlePromotionGroups: CastlePromotionGroup[];
   assaultPlan: TowerAssaultSummary | null;
   workArea: { x: number; y: number } | null;

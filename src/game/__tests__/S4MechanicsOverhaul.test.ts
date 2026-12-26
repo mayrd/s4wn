@@ -230,18 +230,19 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
     expect(r3.reason).toContain('free Settler');
   });
 
-  test('Phase 3b: Healer heals wounded soldiers, garrisoned player tower fires arrows, and empty tower is captured', () => {
+  test('Phase 3b: Faction medicine barrel heals wounded garrisoned soldiers, garrisoned player tower fires arrows, and empty tower is captured', () => {
     const loop = createRomanSkirmish();
+    loop.seatNations[PLAYER_ID] = 'romans';
     const castle = loop.economy.buildings.find(b => b.ownerId === PLAYER_ID && b.kind === BuildingType.Castle)!;
 
-    // Place a completed Healer and a wounded friendly Swordsman nearby
-    loop.economy.buildings.push({
+    // Place a completed Roman GuardTower with a wounded Swordsman and 1 barrel of Wine medicine
+    const medTower = {
       index: loop.economy.nextBuildingIndex++,
-      kind: BuildingType.Healer,
-      x: castle.x + 3,
-      y: castle.y,
-      hp: 200,
-      maxHp: 200,
+      kind: BuildingType.GuardTower,
+      x: castle.x,
+      y: castle.y + 12,
+      hp: 300,
+      maxHp: 300,
       constructionProgress: 1.0,
       isActive: true,
       productionProgress: 0,
@@ -249,15 +250,21 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
       inputBuffer: new Array(RESOURCE_COUNT).fill(0),
       outputBuffer: new Array(RESOURCE_COUNT).fill(0),
       assignedSettlers: [],
-      maxSettlers: 1,
+      maxSettlers: 0,
       destructionTimer: null,
       destructionProgress: null,
       ownerId: PLAYER_ID,
-      garrisonUnitIds: [],
-    });
-    const wounded = loop.unitManager.spawnUnit(UnitKind.Swordsman, castle.x + 4, castle.y);
+      garrisonUnitIds: [] as number[],
+    };
+    medTower.inputBuffer[ResourceType.Wine] = 1;
+    loop.economy.addResource(ResourceType.Wine, 1, PLAYER_ID);
+    loop.economy.buildings.push(medTower);
+
+    const wounded = loop.unitManager.spawnUnit(UnitKind.Swordsman, medTower.x, medTower.y);
     wounded.ownerId = PLAYER_ID;
     wounded.hp = 40;
+    loop.economy.garrisonUnit(medTower.index, wounded.id);
+    wounded.garrison(medTower.index);
 
     // Place an enemy intruder near Player Castle -> Castle fires arrow on tick % 15 === 0
     const intruder = loop.unitManager.spawnUnit(UnitKind.Swordsman, castle.x + 5, castle.y);
@@ -304,7 +311,8 @@ describe('Settlers IV Gameplay & Mechanics Overhaul', () => {
 
     loop.state.ticks = 20;
     loop.tickPlayerDefenseAndHealing();
-    expect(wounded.hp).toBeGreaterThan(40);
+    expect(wounded.hp).toBe(110); // 40 + 70 HP from 1 Wine barrel
+    expect(medTower.inputBuffer[ResourceType.Wine]).toBe(0);
     const healEvents = loop.drainCombatVisualEvents();
     expect(healEvents.some(e => e.type === 'heal')).toBe(true);
     expect(loop.drainCombatVisualEvents()).toHaveLength(0);

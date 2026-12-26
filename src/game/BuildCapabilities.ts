@@ -404,6 +404,7 @@ export function hasOutdoorWorkArea(kind: BuildingType): boolean {
     case BuildingType.AgaveFarm:
     case BuildingType.MushroomFarm:
     case BuildingType.Vineyard:
+    case BuildingType.Apiary:
       return true;
     default:
       return false;

@@ -1359,6 +1359,11 @@ def build_buildings_atlas() -> Dict[str, Image.Image]:
                 ART_DIR / "decor" / f"{faction}_monument.webp", dw, dh, anchor_y=0.80,
             )
 
+    # Faction-unique medicine production buildings
+    frames["romans_vineyard"] = fit_building_to_frame(b_dir / "romans_vineyard.webp", 240, 228)
+    frames["vikings_apiary"] = fit_building_to_frame(b_dir / "vikings_apiary.webp", 212, 202)
+    frames["mayans_agave"] = fit_building_to_frame(b_dir / "mayans_agave.webp", 240, 228)
+
     # Animated fountain (136x144)
     fnt_base = fit_building_to_frame(ART_DIR / "decor" / "fountain.webp", 136, 144, anchor_y=0.80)
     for f in range(4):
@@ -1532,7 +1537,8 @@ def build_units_atlases() -> Tuple[Dict[str, Image.Image], Dict[str, Image.Image
 
     for wkey in (
         "wood", "planks", "stone", "coal", "ironore", "iron", "gold",
-        "grain", "flour", "bread", "fish", "livestock", "meat", "water", "beer", "tools", "weapons",
+        "grain", "flour", "bread", "fish", "livestock", "meat", "water", "beer",
+        "wine", "honey", "mead", "agave", "tequila", "tools", "weapons",
     ):
         frames[f"ware_{wkey}"] = make_painted_ware(wkey)
 

@@ -4,8 +4,9 @@ import { ResourceIcon, SettlerIcon } from './ResourceIcon';
 import { GearIcon } from './MenuIcons';
 import { useTranslation } from '../i18n/i18n';
 import { tResourceName } from '../i18n/gameNames';
+import { getMedicineChainResourcesForNation } from '../game/TowerMedicine';
 
-const EXPANDED_RESOURCES: ResourceType[] = [
+const BASE_EXPANDED_RESOURCES: ResourceType[] = [
   ResourceType.Wood,
   ResourceType.Planks,
   ResourceType.Stone,
@@ -20,6 +21,7 @@ const EXPANDED_RESOURCES: ResourceType[] = [
   ResourceType.Livestock,
   ResourceType.Meat,
   ResourceType.Water,
+  ResourceType.Beer,
   ResourceType.Tools,
   ResourceType.Weapons,
 ];
@@ -27,6 +29,10 @@ const EXPANDED_RESOURCES: ResourceType[] = [
 export function TopBar({ state, store }: { state: GameStoreState; store: GameStore }) {
   const { locale, t } = useTranslation();
   const res = state.resources;
+  const expandedResources: ResourceType[] = [
+    ...BASE_EXPANDED_RESOURCES,
+    ...getMedicineChainResourcesForNation(state.nation),
+  ];
   const toggleDrawer = () => store.update({ resourceDrawerOpen: !state.resourceDrawerOpen });
 
   return (
@@ -111,7 +117,7 @@ export function TopBar({ state, store }: { state: GameStoreState; store: GameSto
       {state.resourceDrawerOpen && (
         <div class="m-res-popover" onClick={toggleDrawer}>
           <div class="m-res-grid" onClick={(e) => e.stopPropagation()}>
-            {EXPANDED_RESOURCES.map((r) => (
+            {expandedResources.map((r) => (
               <div class="m-res-cell" key={r}>
                 <ResourceIcon resource={r} size={16} />
                 <span class="m-res-label">{tResourceName(r, locale)}</span>
