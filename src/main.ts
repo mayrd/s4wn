@@ -376,6 +376,7 @@ store.commands = {
   togglePause: () => {
     if (!session) return;
     session.loop.togglePause();
+    session.recordUiAction('toggle_pause', { isPaused: session.loop.state.isPaused });
     session.syncStore();
   },
   cycleGameSpeed: () => {
@@ -386,6 +387,7 @@ store.commands = {
     const next = speeds[(idx === -1 ? 0 : idx + 1) % speeds.length];
     session.loop.state.isPaused = false;
     session.loop.setGameSpeed(next);
+    session.recordUiAction('cycle_game_speed', { gameSpeed: next });
     session.syncStore();
   },
 
@@ -432,6 +434,7 @@ store.commands = {
 
   setDistributionPriority: (resource, building, weight) => {
     session?.loop.distribution.setPriority(resource, building, weight);
+    session?.recordUiAction('set_distribution_priority', { resource, building, weight });
     session?.syncStore();
   },
   getDistributionSnapshot: () => {
@@ -554,6 +557,23 @@ store.commands = {
     if (!session) return;
     session.sound.nextMusicTrack();
     store.update({ musicTrackLabel: session.sound.getCurrentTrackLabel() });
+  },
+  downloadDebugDump: () => {
+    session?.downloadDebugDump();
+  },
+  reportGitHubIssue: () => {
+    session?.openGitHubBugReport();
+  },
+  getDebugDumpBundle: () => {
+    const b = session?.getDebugDumpBundle();
+    return b
+      ? {
+          filename: b.filename,
+          issueUrl: b.issueUrl,
+          actionCount: b.dump.actionLog.totalRecorded,
+          json: b.json,
+        }
+      : null;
   },
   getMinimapData: () => session?.getMinimapData() ?? null,
 };

@@ -29,7 +29,7 @@ import {
   isBuildingUnlockedInCampaign,
   markCampaignCompleted,
 } from '../game/CampaignMissions';
-import { BuildingType, ResourceType, garrisonCapacity } from '../economy/types';
+import { BuildingType, ResourceType, buildingName, garrisonCapacity, resourceName } from '../economy/types';
 import { Terrain, UnitKind, UnitStance, UnitState } from '../game/types';
 import { DecorationTier } from '../game/Decorations';
 import {
@@ -43,6 +43,15 @@ import { computeBuildingProductionInfo, resolveDoorwayDropTile } from '../game/W
 import { type FoleySoundId } from '../audio/FoleySynth';
 import { SoundManager } from '../audio/SoundManager';
 import { BackgroundSimClock, formatCatchUpDuration } from '../core/BackgroundSimClock';
+import {
+  ActionRecorder,
+  buildDebugDump,
+  buildGitHubIssueUrl,
+  formatDebugDumpFilename,
+  serializeDebugDump,
+  type GameDebugDump,
+} from '../core/DebugDump';
+import { logger } from '../core/Logger';
 import { SaveManager } from '../core/SaveManager';
 import { i18n } from '../i18n/store';
 import { tBuildingName, tBuildingStatus, tDecorationError, tDemolishError, tResourceName } from '../i18n/gameNames';
@@ -60,7 +69,7 @@ import {
   buildMatchStandings,
   executeAllyResourceGift,
 } from '../game/CouchCoopActions';
-import { spriteNationKey } from './AssetManifest';
+import { ASSET_VERSION, spriteNationKey } from './AssetManifest';
 import { isMountainTerrain } from '../game/GeologistSystem';
 import {
   SCOUT_EXPLORE_RADIUS,
@@ -139,7 +148,10 @@ export class IsoGameSession {
     catchUpThresholdSec: 0.25,
     subStepSec: 0.4,
   });
+  public readonly actionRecorder = new ActionRecorder();
 
+  private readonly matchConfig: CouchMatchConfig;
+  private readonly loadedFromSave: boolean;
   private input: IsoInputController | null = null;
   private rafId: number | null = null;
   private resizeRafId: number | null = null;
@@ -195,6 +207,8 @@ export class IsoGameSession {
     mpContext?: ActiveMpContext,
     campaignMissionId?: CampaignMissionId,
   ) {
+    this.matchConfig = config;
+    this.loadedFromSave = loadSaved;
     this.loop =
       campaignMissionId && !loadSaved
         ? createCampaignMatch(campaignMissionId)
@@ -217,6 +231,31 @@ export class IsoGameSession {
       this.loop.localPlayerId = mpContext.playerId;
       this.loop.territoryManager.currentNationId = mpContext.playerId;
     }
+
+    this.actionRecorder.record({
+      tick: this.loop.state.ticks,
+      gameTime: this.loop.state.gameTime,
+      source: 'system',
+      ownerId: this.loop.localPlayerId,
+      type: 'session_start',
+      payload: {
+        mode: this.loop.campaignState ? 'campaign' : this.mp ? 'couch_mp' : 'solo',
+        nation: this.loop.seatNations[this.loop.localPlayerId] ?? 'romans',
+        mapWidth: this.loop.map.width,
+        mapHeight: this.loop.map.height,
+        mapSeed: config.seed ?? null,
+        loadedFromSave: loadSaved,
+        campaignMissionId: this.loop.campaignState?.missionId ?? null,
+        seats: config.seats.map((s) => ({
+          playerId: s.playerId,
+          kind: s.kind,
+          nation: s.nation,
+          team: s.team,
+          difficulty: s.difficulty,
+        })),
+      },
+      result: 'ok',
+    });
 
     this.sound.generateDefaults();
     this.sound.setNation(this.loop.seatNations[this.loop.localPlayerId] ?? 'romans');
@@ -339,6 +378,15 @@ export class IsoGameSession {
     }
 
     if (simulated > 0) {
+      this.actionRecorder.record({
+        tick: this.loop.state.ticks,
+        gameTime: this.loop.state.gameTime,
+        source: 'system',
+        ownerId: this.loop.localPlayerId,
+        type: 'bg_catch_up',
+        payload: { simulatedSec: Math.round(simulated * 100) / 100, newTick: this.loop.state.ticks },
+        result: 'ok',
+      });
       const outcome = this.loop.campaignState
         ? evaluateCampaignOutcome(this.loop, localId)
         : evaluateCouchMatchOutcome(this.loop, localId);
@@ -750,6 +798,15 @@ export class IsoGameSession {
   /** A remote couch player dropped mid-match: unblock lockstep so the table keeps playing. */
   handlePeerDisconnected(playerId: PlayerSlotId): void {
     this.lockstep?.removeRemotePeer(playerId);
+    this.actionRecorder.record({
+      tick: this.loop.state.ticks,
+      gameTime: this.loop.state.gameTime,
+      source: 'system',
+      ownerId: playerId,
+      type: 'mp_peer_disconnected',
+      payload: { playerId },
+      result: 'ok',
+    });
     this.store.showToast(i18n.t('m.couch.peerDisconnected', { player: playerId }), 3600);
   }
 
@@ -822,6 +879,7 @@ export class IsoGameSession {
 
   private applyCommand(ownerId: SeatPlayerId, cmd: ReplayCommand): void {
     const p = cmd.payload;
+    let actionResult = 'ok';
     switch (cmd.type) {
       case 'place_building': {
         const kind = p.kind as BuildingType;
@@ -831,6 +889,7 @@ export class IsoGameSession {
           ownerId === this.loop.localPlayerId &&
           !isBuildingUnlockedInCampaign(kind, this.loop.campaignState)
         ) {
+          actionResult = 'rejected:locked';
           const stage = getBuildingUnlockStage(kind, this.loop.campaignState!.missionId);
           this.sound.play('error', 0.55);
           this.store.showToast(i18n.t('m.campaign.lockedToast', { stage }));
@@ -838,6 +897,7 @@ export class IsoGameSession {
         }
         const created = this.loop.economy.tryPlaceBuilding(kind, x, y, this.loop.map, ownerId);
         if (created) {
+          actionResult = `ok:b#${created.index}`;
           this.loop.constructionManager.registerSite(created.index, kind, x, y, ownerId, this.loop.map);
           this.groundMarkers.push({ x, y, color: 0x52e07a, age: 0, kind: 'move' });
           if (ownerId === this.loop.localPlayerId) {
@@ -845,9 +905,12 @@ export class IsoGameSession {
             this.selectedBuildingIndex = created.index;
             this.selectedVeinCoord = null;
           }
-        } else if (ownerId === this.loop.localPlayerId) {
-          this.sound.play('error', 0.55);
-          this.store.showToast(i18n.t('m.toast.cannotBuild'));
+        } else {
+          actionResult = 'rejected:cannot_build';
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('error', 0.55);
+            this.store.showToast(i18n.t('m.toast.cannotBuild'));
+          }
         }
         break;
       }
@@ -859,6 +922,7 @@ export class IsoGameSession {
           ownerId === this.loop.localPlayerId &&
           !areDecorationsUnlockedInCampaign(this.loop.campaignState)
         ) {
+          actionResult = 'rejected:locked';
           this.sound.play('error', 0.55);
           this.store.showToast(i18n.t('m.campaign.lockedToast', { stage: 5 }));
           break;
@@ -866,11 +930,15 @@ export class IsoGameSession {
         const nat = this.loop.seatNations[ownerId] ?? 'romans';
         const res = this.loop.decorations.placeDecoration(tier, nat, x, y, ownerId, this.loop.economy, this.loop.map);
         if (res.ok) {
+          actionResult = 'ok';
           this.groundMarkers.push({ x, y, color: 0xf4c44e, age: 0, kind: 'heal' });
           if (ownerId === this.loop.localPlayerId) this.sound.play('build', 0.65);
-        } else if (ownerId === this.loop.localPlayerId && res.reason) {
-          this.sound.play('error', 0.55);
-          this.store.showToast(tDecorationError(res.reasonCode, res.cost, res.reason));
+        } else {
+          actionResult = `rejected:${res.reasonCode ?? 'failed'}`;
+          if (ownerId === this.loop.localPlayerId && res.reason) {
+            this.sound.play('error', 0.55);
+            this.store.showToast(tDecorationError(res.reasonCode, res.cost, res.reason));
+          }
         }
         break;
       }
@@ -1041,9 +1109,12 @@ export class IsoGameSession {
             this.sound.play('destroy', 0.68);
             this.store.showToast(i18n.t('m.toast.demolished'));
           }
-        } else if (ownerId === this.loop.localPlayerId && res.reason) {
-          this.sound.play('error', 0.55);
-          this.store.showToast(tDemolishError(res.reasonCode, res.reason));
+        } else {
+          actionResult = `rejected:${res.reasonCode ?? 'failed'}`;
+          if (ownerId === this.loop.localPlayerId && res.reason) {
+            this.sound.play('error', 0.55);
+            this.store.showToast(tDemolishError(res.reasonCode, res.reason));
+          }
         }
         break;
       }
@@ -1166,8 +1237,9 @@ export class IsoGameSession {
           kind,
           fromRank,
         );
-        if (ownerId === this.loop.localPlayerId) {
-          if (res.ok && res.newRank !== undefined) {
+        if (res.ok && res.newRank !== undefined) {
+          actionResult = `ok:rank${res.newRank + 1}`;
+          if (ownerId === this.loop.localPlayerId) {
             const castle = this.loop.economy.getBuilding(castleIdx);
             if (castle) {
               this.groundMarkers.push({ x: castle.x, y: castle.y, color: 0xffd740, age: 0, kind: 'heal' });
@@ -1176,7 +1248,10 @@ export class IsoGameSession {
             this.store.showToast(
               i18n.t('m.toast.soldierPromoted', { level: res.newRank + 1 }),
             );
-          } else {
+          }
+        } else {
+          actionResult = 'rejected:promote_failed';
+          if (ownerId === this.loop.localPlayerId) {
             this.sound.play('error', 0.55);
             this.store.showToast(i18n.t('m.toast.promoteFail'));
           }
@@ -1197,6 +1272,7 @@ export class IsoGameSession {
         );
         const target = this.loop.economy.getBuilding(targetIdx);
         if (res.ok) {
+          actionResult = `ok:${res.dispatchedCount}`;
           if (target) {
             this.groundMarkers.push({ x: target.x, y: target.y, color: 0xff5a5a, age: 0, kind: 'attack' });
           }
@@ -1209,9 +1285,12 @@ export class IsoGameSession {
               }),
             );
           }
-        } else if (ownerId === this.loop.localPlayerId) {
-          this.sound.play('error', 0.55);
-          this.store.showToast(i18n.t('m.toast.noAttackersInRange'));
+        } else {
+          actionResult = 'rejected:no_attackers';
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('error', 0.55);
+            this.store.showToast(i18n.t('m.toast.noAttackersInRange'));
+          }
         }
         break;
       }
@@ -1220,6 +1299,7 @@ export class IsoGameSession {
         const ty = Number(p.y);
         const res = dispatchGeologistToMountain(this.loop, ownerId, tx, ty);
         if (res.ok) {
+          actionResult = 'ok';
           if (ownerId === this.loop.localPlayerId) {
             this.groundMarkers.push({
               x: res.targetX ?? tx,
@@ -1231,17 +1311,20 @@ export class IsoGameSession {
             this.sound.play('select', 0.55);
             this.store.showToast(i18n.t('m.toast.geologistDispatched'));
           }
-        } else if (ownerId === this.loop.localPlayerId) {
-          this.sound.play('error', 0.55);
-          const key =
-            res.reason === 'no_castle'
-              ? 'm.toast.geologistNoCastle'
-              : res.reason === 'not_mountain'
-                ? 'm.toast.geologistNotMountain'
-                : res.reason === 'unreachable'
-                  ? 'm.toast.geologistUnreachable'
-                  : 'm.toast.specialistMissing';
-          this.store.showToast(i18n.t(key));
+        } else {
+          actionResult = `rejected:${res.reason ?? 'failed'}`;
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('error', 0.55);
+            const key =
+              res.reason === 'no_castle'
+                ? 'm.toast.geologistNoCastle'
+                : res.reason === 'not_mountain'
+                  ? 'm.toast.geologistNotMountain'
+                  : res.reason === 'unreachable'
+                    ? 'm.toast.geologistUnreachable'
+                    : 'm.toast.specialistMissing';
+            this.store.showToast(i18n.t(key));
+          }
         }
         break;
       }
@@ -1250,6 +1333,7 @@ export class IsoGameSession {
         const ty = Number(p.y);
         const res = dispatchScoutToBorderStone(this.loop, ownerId, tx, ty);
         if (res.ok) {
+          actionResult = 'ok';
           if (ownerId === this.loop.localPlayerId) {
             this.groundMarkers.push({
               x: res.targetX ?? tx,
@@ -1261,17 +1345,20 @@ export class IsoGameSession {
             this.sound.play('select', 0.55);
             this.store.showToast(i18n.t('m.toast.scoutDispatched'));
           }
-        } else if (ownerId === this.loop.localPlayerId) {
-          this.sound.play('error', 0.55);
-          const key =
-            res.reason === 'already_explored'
-              ? 'm.toast.scoutAlreadyExplored'
-              : res.reason === 'no_castle'
-                ? 'm.toast.geologistNoCastle'
-                : res.reason === 'unreachable'
-                  ? 'm.toast.scoutUnreachable'
-                  : 'm.toast.specialistMissing';
-          this.store.showToast(i18n.t(key));
+        } else {
+          actionResult = `rejected:${res.reason ?? 'failed'}`;
+          if (ownerId === this.loop.localPlayerId) {
+            this.sound.play('error', 0.55);
+            const key =
+              res.reason === 'already_explored'
+                ? 'm.toast.scoutAlreadyExplored'
+                : res.reason === 'no_castle'
+                  ? 'm.toast.geologistNoCastle'
+                  : res.reason === 'unreachable'
+                    ? 'm.toast.scoutUnreachable'
+                    : 'm.toast.specialistMissing';
+            this.store.showToast(i18n.t(key));
+          }
         }
         break;
       }
@@ -1284,10 +1371,28 @@ export class IsoGameSession {
             this.sound.play('click', 0.45);
             this.store.showToast(i18n.t('m.toast.specialistRecalled'));
           }
+        } else {
+          actionResult = 'rejected:missing';
         }
         break;
       }
     }
+    const enrichedPayload: Record<string, unknown> = { ...p };
+    if (cmd.type === 'place_building' && typeof p.kind === 'number') {
+      enrichedPayload.kindName = buildingName(p.kind);
+    }
+    if (typeof p.resource === 'number') {
+      enrichedPayload.resourceName = resourceName(p.resource);
+    }
+    this.actionRecorder.record({
+      tick: cmd.tick,
+      gameTime: this.loop.state.gameTime,
+      source: this.lockstep ? (ownerId === this.loop.localPlayerId ? 'local' : 'remote') : 'local',
+      ownerId,
+      type: cmd.type,
+      payload: enrichedPayload,
+      result: actionResult,
+    });
     this.syncStore();
   }
 
@@ -2105,8 +2210,111 @@ export class IsoGameSession {
   saveGame(slot = 0): void {
     const nat = this.loop.seatNations[this.loop.localPlayerId] ?? 'romans';
     const ok = this.loop.save(slot, nat);
+    this.actionRecorder.record({
+      tick: this.loop.state.ticks,
+      gameTime: this.loop.state.gameTime,
+      source: 'ui',
+      ownerId: this.loop.localPlayerId,
+      type: 'session_save',
+      payload: { slot, ok },
+      result: ok ? 'ok' : 'failed',
+    });
     this.store.update({ hasSave: SaveManager.hasSave() });
     this.store.showToast(i18n.t(ok ? 'm.toast.saved' : 'm.toast.saveFailed'));
+  }
+
+  recordUiAction(type: string, payload?: Record<string, unknown>): void {
+    this.actionRecorder.record({
+      tick: this.loop.state.ticks,
+      gameTime: this.loop.state.gameTime,
+      source: 'ui',
+      ownerId: this.loop.localPlayerId,
+      type,
+      payload,
+      result: 'ok',
+    });
+  }
+
+  getDebugDumpBundle(): {
+    dump: GameDebugDump;
+    json: string;
+    filename: string;
+    issueUrl: string;
+  } {
+    const centerTile = this.camera.screenToTile(this.camera.viewportW * 0.5, this.camera.viewportH * 0.5);
+    const mode: 'campaign' | 'couch_mp' | 'solo' = this.loop.campaignState
+      ? 'campaign'
+      : this.mp
+        ? 'couch_mp'
+        : 'solo';
+    const dump = buildDebugDump({
+      loop: this.loop,
+      actionRecorder: this.actionRecorder,
+      recentLogs: logger.getRecentLogs(200),
+      assetVersion: ASSET_VERSION,
+      locale: i18n.getLocale(),
+      mode,
+      seats: this.matchConfig.seats,
+      mapSeed: this.matchConfig.seed ?? null,
+      loadedFromSave: this.loadedFromSave,
+      outcome: this.lastOutcome,
+      camera: {
+        x: Math.round(this.camera.x * 100) / 100,
+        y: Math.round(this.camera.y * 100) / 100,
+        zoom: Math.round(this.camera.zoom * 100) / 100,
+        centerTile: { x: Math.round(centerTile.x * 100) / 100, y: Math.round(centerTile.y * 100) / 100 },
+      },
+      viewport:
+        typeof window !== 'undefined'
+          ? {
+              width: window.innerWidth,
+              height: window.innerHeight,
+              dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+              isFullscreen: this.store.state.isFullscreen,
+              isStandalonePwa: this.store.state.isStandalonePwa,
+            }
+          : null,
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    });
+    const filename = formatDebugDumpFilename(dump);
+    const json = serializeDebugDump(dump);
+    const issueUrl = buildGitHubIssueUrl(dump, filename, i18n.getLocale());
+    return { dump, json, filename, issueUrl };
+  }
+
+  private triggerJsonDownload(filename: string, json: string): void {
+    if (typeof document === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) return;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  downloadDebugDump(): { filename: string; actionCount: number } {
+    const { dump, json, filename } = this.getDebugDumpBundle();
+    this.triggerJsonDownload(filename, json);
+    this.sound.play('click', 0.55);
+    this.store.showToast(
+      i18n.t('m.toast.debugDumpDownloaded', { count: dump.actionLog.totalRecorded }),
+    );
+    return { filename, actionCount: dump.actionLog.totalRecorded };
+  }
+
+  openGitHubBugReport(): { filename: string; issueUrl: string; actionCount: number } {
+    const { dump, json, filename, issueUrl } = this.getDebugDumpBundle();
+    this.triggerJsonDownload(filename, json);
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(issueUrl, '_blank', 'noopener,noreferrer');
+    }
+    this.sound.play('click', 0.55);
+    this.store.showToast(i18n.t('m.toast.debugIssueOpened', { filename }), 4800);
+    return { filename, issueUrl, actionCount: dump.actionLog.totalRecorded };
   }
 
   getMinimapData() {

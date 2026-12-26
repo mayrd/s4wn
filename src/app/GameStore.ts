@@ -304,10 +304,13 @@ export interface GameCommands {
   returnToCouchLobby: () => void;
   leaveCouchRoom: () => void;
 
-  // Save & Audio
+  // Save, Audio & Diagnostics
   saveGame: (slot?: number) => void;
   setAudioVolumes: (sfx: number, ambience: number, music: number, muted: boolean) => void;
   nextMusicTrack: () => void;
+  downloadDebugDump: () => void;
+  reportGitHubIssue: () => void;
+  getDebugDumpBundle: () => { filename: string; issueUrl: string; actionCount: number; json: string } | null;
 
   // Minimap data accessor
   getMinimapData: () => {
